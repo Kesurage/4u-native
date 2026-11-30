@@ -151,6 +151,10 @@ partida se copia a mano.
   controles táctiles, el engranaje también; hazlo otra vez en cualquier lugar para que vuelvan. Arrastrar la cámara,
   mantener un botón o un segundo dedo nunca los ocultan. Activado por defecto: engranaje, **Controles**, **Controles
   táctiles**, **Pulsación larga oculta los controles**
+- **Acomodar el HUD para el táctil:** mientras los controles táctiles están en la pantalla de un teléfono 20:9 o
+  19,5:9, el mapa que el juego dibuja en la pantalla principal va a la izquierda de los botones de arriba a la derecha
+  en vez de quedar debajo. Activado por defecto: engranaje, **Controles**, **Controles táctiles**, **Acomodar el HUD
+  para el táctil**
 - **Deslizar entre botones:** un pulgar que se desliza de un botón a otro deja los dos apretados, como dos dedos (R a A es
   R + A, R a X es R + X, como pide la glaive insecto); al volver al primero, ese solo. Activado por defecto: engranaje,
   **Controles**, **Botones en la pantalla**, **Deslizar entre botones: los dos apretados**

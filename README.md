@@ -141,6 +141,9 @@ in and out by hand.
 - **Hide the controls:** hold one finger still for a moment on an empty spot (no button there) and every touch control
   hides, the gear too; do it again anywhere to bring them back. A camera drag, a hold on a button or a second finger never
   hides them. On by default: gear, **Controls**, **Touch controls**, **Long press hides the controls**
+- **Move the HUD for touch:** while the touch controls are on the screen of a 20:9 or 19.5:9 phone, the map the game
+  draws on the main screen goes left of the buttons at the top right instead of under them. On by default: gear,
+  **Controls**, **Touch controls**, **Move the HUD for touch**
 - **Slide between buttons:** a thumb that slides from one button onto another keeps both pressed, as two fingers would
   (R onto A is R + A, R onto X is R + X, as the Insect Glaive needs); slid back onto the first, that one alone. On by
   default: gear, **Controls**, **Buttons on the screen**, **Slide between buttons: both pressed**
