@@ -63,7 +63,7 @@ APK=$(ls android/app/build/outputs/apk/*/*.apk 2>/dev/null | head -n 1)
 [ -n "$APK" ] || { echo "no APK under android/app/build/outputs/apk/" >&2; exit 1; }
 echo "built: $APK ($(wc -c <"$APK") bytes)"
 TAG="g100-${GITHUB_RUN_NUMBER:-$(date -u +%Y%m%d%H%M)}"
-NOTES="The G100 fixes of 4u-native #55 and #104, built by this run: anisotropic filtering (Off to 16x, 16x as the app comes), FSR 1 on as the app comes, the two colour looks that come with the app (True HDR and GTI, under Graphics & Audio > Colour), and the frames' threads off the little cores."
+NOTES="1.1-g100, the final: the G100 fixes of 4u-native #55 and #104 (anisotropic filtering Off to 16x, 16x as it comes; FSR 1 as the default upscale; the two colour looks, True HDR and GTI, under Graphics & Audio > Colour; the frames' threads off the little cores) and, this build, the 1.1 visual set: SGSR 1 as an upscale choice beside FSR 1, the bloom (with its strength and threshold), the colour grade (ACES / Vibrant / Punch), the Wilds damage numbers as the style that comes (and Classic and the others still there), and the sub-50 FPS fractional cadence for smooth motion at 40-60 FPS."
 if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
     gh release create "$TAG" "$APK" --title "MH4U for the Helio G100 ($TAG)" --prerelease --notes "$NOTES" \
         || echo "[Warning] the release could not be made: the APK is in this run's artifacts"
