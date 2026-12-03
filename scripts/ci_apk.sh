@@ -20,8 +20,12 @@ cd "$ROOT"
 for p in patches/*.patch; do
     [ -f "$p" ] || continue
     echo "== $p"
-    git apply --check "$p"
-    git apply "$p"
+    # (1.1-g100: the G100 fixes are in the tree) a patch retired to a comment stub is skipped; an empty
+    # patch would fail git apply, and one whose fixes are committed already applies to nothing
+    if ! git apply --check "$p" 2>/dev/null && ! git apply --check --allow-empty "$p" 2>/dev/null; then
+        continue
+    fi
+    git apply --allow-empty "$p"
 done
 
 # The JDK 17 (a GitHub runner's own; /usr/lib/jvm without one)
