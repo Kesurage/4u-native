@@ -300,17 +300,15 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         // (after a hitch, a frame more than a period late, the next frame starts the cadence again, a vsync after the
         // hitch's at the least: the hitch already broke it, and kept the slots would stay late by the hitch's whole jump
         // until the phase took it back, 30 to 50 s after a load)
-        const int64_t want = p.last_frame_slot + (p.anew ? period : [&] {
-            int64_t step = n;
-            if (g_frac_step > 0.0) {  // (fractional cadence: the odd vsync of the average, kept round)
-                p.frac += g_frac_step;
-                if (p.frac >= 1.0) {
-                    p.frac -= 1.0;
-                    step += 1;
-                }
+        int64_t step = n;
+        if (g_frac_step > 0.0) {  // (fractional cadence: the odd vsync of the average, kept round)
+            p.frac += g_frac_step;
+            if (p.frac >= 1.0) {
+                p.frac -= 1.0;
+                step += 1;
             }
-            return step * period;
-        })();
+        }
+        const int64_t want = p.last_frame_slot + (p.anew ? period : step * period);
         late = p.last_frame_slot != 0 && want < earliest;
         if (late) jump = earliest - want;
         p.anew = late && jump > period;
