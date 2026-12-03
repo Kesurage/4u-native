@@ -214,7 +214,7 @@ struct Draft {
     std::string number_style = "wilds";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; wilds, 1.1: the default)
     std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
     std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|aces|vibrant|punch, 1.1: shared_screens.cpp)
-    bool bloom = false;                 // ([Graphics] Bloom, 1.1: the dual-Kawase bloom, topfx.h)
+    bool bloom_glow = false;             // ([Graphics] Bloom, 1.1: the dual-Kawase bloom of our own, topfx.h)
     int bloom_strength = 35, bloom_threshold = 60;  // (BloomStrength / BloomThreshold, 0..100)
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
@@ -927,7 +927,7 @@ Draft load() {
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
     d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
-    d.bloom = app_setting_bool("Graphics", "Bloom", false);
+    d.bloom_glow = app_setting_bool("Graphics", "Bloom", false);
     d.bloom_strength = std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100);
     d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
@@ -1162,7 +1162,7 @@ bool save() {
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
     if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
-    if (d.bloom != o.bloom) app_setting_set("Graphics", "Bloom", d.bloom ? "on" : "off");
+    if (d.bloom_glow != o.bloom_glow) app_setting_set("Graphics", "Bloom", d.bloom_glow ? "on" : "off");
     if (d.bloom_strength != o.bloom_strength) app_setting_set_int("Graphics", "BloomStrength", d.bloom_strength);
     if (d.bloom_threshold != o.bloom_threshold) app_setting_set_int("Graphics", "BloomThreshold", d.bloom_threshold);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
@@ -3671,10 +3671,10 @@ void rows_graphics_35(std::vector<Row>& r) {
                           "Cómo se escala la imagen 3D a la ventana. Suave: mezclada, como se vio siempre. Píxeles nítidos: cada píxel de la imagen un cuadrado nítido, todos del mismo tamaño (mejor con una resolución 3D baja). Vecino más cercano: el píxel más cercano, nítido pero desparejo en algunos tamaños. FSR 1 (AMD FidelityFX Super Resolution 1.0): mantiene los bordes nítidos y afila la imagen donde la ventana la muestra más grande de lo que la dibuja la resolución 3D, un poco más de trabajo para la GPU; mostrada a su tamaño o más chica, se dibuja como con Suave. El filtro PS1 y Ladrillo usan el suyo. El juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #endif
     // (1.1, the Phase 1 visuals) the bloom and the colour grade, beside the upscale filter
-    add_bool(r, "bloom", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom, "Bloom");
+    add_bool(r, "bloom.glow", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom_glow, "Bloom");
     r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick.",
                           "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo.");
-    if (c.bloom) {
+    if (c.bloom_glow) {
         add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
         r.back().help = en_es("How much glow the bloom adds to the bright parts: 0 % none, 100 % the most. 35 % as it comes.",
                               "Cuánto brillo agrega el bloom a las partes brillantes: 0 % nada, 100 % lo más. 35 % de fábrica.");
@@ -3696,7 +3696,7 @@ void rows_graphics_35(std::vector<Row>& r) {
 }
 void reset_graphics_35() {
     s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness;
-    s.draft.upscale = defaults().upscale, s.draft.bloom = defaults().bloom;
+    s.draft.upscale = defaults().upscale, s.draft.bloom_glow = defaults().bloom_glow;
     s.draft.bloom_strength = defaults().bloom_strength, s.draft.bloom_threshold = defaults().bloom_threshold;
     s.draft.colour_grade = defaults().colour_grade;
 #ifndef __ANDROID__
@@ -7540,7 +7540,7 @@ void settings_panel(bool* open) {
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, now.fsr1_sharpness / 100.0f);
         // (1.1: SGSR 1 and the bloom, the same, from the draft: the picture follows the rows at once)
-        topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), now.bloom,
+        topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), now.bloom_glow,
                          now.bloom_strength / 100.0f, now.bloom_threshold / 100.0f,
                          now.ps1_filter || now.low_end == LOW_END_BRICK);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
