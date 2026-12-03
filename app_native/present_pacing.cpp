@@ -65,6 +65,8 @@ struct Pacer {
     int64_t window = 2000000000;  // how long they must have been early for that
     bool anew = false;            // the next new frame starts the cadence again (after a hitch)
     double frac = 0;              // (fractional cadence) the part of a vsync carried over the last frames
+    std::int64_t last_frame_at = 0;  // (1.1.1) the last new game frame's time, for the measured rate
+    std::int64_t ema_ns = 0;         // (1.1.1) the game frames' interval, a slow average of it
 };
 Pacer g_pacer;
 bool g_active = false;  // the last present was paced (a limit of n >= 2 vsyncs a frame)
@@ -192,6 +194,13 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         }
     }
 
+    if (new_frame) {  // (1.1.1) the game's own rate: a slow average of its new frames' intervals
+        Pacer& p0 = g_pacer;
+        const std::int64_t dt = p0.last_frame_at != 0 ? now - p0.last_frame_at : 0;
+        if (dt > 1000000 && dt < 200000000)
+            p0.ema_ns = p0.ema_ns != 0 ? p0.ema_ns - p0.ema_ns / 10 + dt / 10 : dt;
+        p0.last_frame_at = now;
+    }
     g_active = false;
     if (set_time == nullptr || period <= 0 || vsync <= 0) {
         g_told_n.store(1, std::memory_order_relaxed);
@@ -258,6 +267,27 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
             g_frac_step = exact - static_cast<double>(n);
         }
     }
+    // (1.1.1, the G100's judder at 28 to 42 of a 60 cap, log.txt's own lines) the branches above chose a cadence
+    // from the cap and the VBlank - but the game cannot hold it: at n = 1 the buffers were left unpaced, at n >= 2
+    // they chased it, and either way showed for uneven vsyncs (16 and 25 ms in turn: the lag that reads as stutter
+    // though the fps counter is near the limit). The frames' own measured rate paces them instead - a whole n when
+    // it divides the refresh, else the fractional cadence of n and n + 1 (a 3:2 at 40 on 60 Hz) - and it gives way
+    // to the cap's own cadence whenever the game holds it again
+    if (g_pacer.ema_ns > 0) {
+        const double measured = 1e9 / static_cast<double>(g_pacer.ema_ns);
+        if (measured >= 20.0 && measured < refresh * 0.92 &&
+            (n == 1 || (fps_cap > 0 && measured < fps_cap * 0.9))) {
+            const double exact = refresh / measured;
+            const int k = std::max(1, static_cast<int>(std::lround(exact)));
+            if (std::fabs(refresh / k - measured) <= 0.02 * measured) {
+                n = k;
+                g_frac_step = 0.0;
+            } else if (exact >= 1.15) {
+                n = static_cast<int>(exact);
+                g_frac_step = exact - static_cast<double>(n);
+            }
+        }
+    }
     {  // (log.txt: how the buffers are timed, when that changes; at most a line every 5 s and 40 in all)
         static int told_n = -1, lines = 0;
         static int64_t told_period = 0, told_at = 0;
@@ -265,7 +295,10 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
             told_n = n, told_period = period, told_at = now, ++lines;
             std::fprintf(stderr, "[perf] the display's vsync every %.2f ms (presentation margin %.1f ms): %s\n",
                          static_cast<double>(period) / 1e6, static_cast<double>(margin) / 1e6,
-                         n >= 2 ? (std::to_string(n) + " vsyncs a game frame").c_str() : "each picture shown when ready");
+                         g_frac_step > 0.0
+                             ? (std::to_string(n) + " and " + std::to_string(n + 1) + " vsyncs a game frame").c_str()
+                             : n >= 2 ? (std::to_string(n) + " vsyncs a game frame").c_str()
+                                      : "each picture shown when ready");
         }
     }
     g_told_n.store(n, std::memory_order_relaxed);

@@ -19,7 +19,7 @@ namespace {
 // EdgeThreshold 8/255, EdgeSharpness 2.0), on this file's vertex (a fullscreen triangle's uv, as vec4, in their
 // in_TEXCOORD0). One pass: textureGather votes an edge's direction round each output pixel and a Lanczos-like
 // 12-tap scales and sharpens along it. Needs OpenGL ES 3.1 (textureGather).
-constexpr const char* kSgsrVertex = R"(#version 300 es
+constexpr const char* kSgsrVertex = R"(#version 310 es
 out highp vec4 in_TEXCOORD0;
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -27,7 +27,7 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 )";
-constexpr const char* kSgsrFragment = R"(#version 300 es
+constexpr const char* kSgsrFragment = R"(#version 310 es
 
 //                  Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.
 //                              SPDX-License-Identifier: BSD-3-Clause
@@ -439,11 +439,12 @@ void topfx_set() {
     topfx_set_values(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1,
                      app_setting_bool("Graphics", "Bloom", false) && !ps1,
                      std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100) / 100.0f,
-                     std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100) / 100.0f, ps1);
+                     std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 95) / 100.0f, ps1);
 }
 
 void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
     const int mode = sgsr && !ps1 ? 1 : 0;
+    thr = std::clamp(thr, 0.0f, 0.95f);  // (1.1.1: at 1.0 nothing is over it - no glow at all)
     bloom = bloom && !ps1;
     if (mode != g.mode) std::fprintf(stderr, "[Info] App: the top screen's scale %s\n", mode == 1 ? "SGSR 1 (when shown larger than its picture)" : "as before");
     if (bloom != g.bloom) std::fprintf(stderr, "[Info] App: bloom %s\n", bloom ? "on" : "off");

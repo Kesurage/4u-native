@@ -929,7 +929,7 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.bloom_glow = app_setting_bool("Graphics", "Bloom", false);
     d.bloom_strength = std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100);
-    d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100);
+    d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 95);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
@@ -3678,9 +3678,9 @@ void rows_graphics_35(std::vector<Row>& r) {
         add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
         r.back().help = en_es("How much glow the bloom adds to the bright parts: 0 % none, 100 % the most. 35 % as it comes.",
                               "Cuánto brillo agrega el bloom a las partes brillantes: 0 % nada, 100 % lo más. 35 % de fábrica.");
-        add_number(r, "bloom.threshold", en_es("Bloom threshold", "Umbral del bloom"), &c.bloom_threshold, 0, 100, 5, "%d%%", "BloomThreshold");
-        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 100 % only the very brightest. 60 % as it comes.",
-                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 100 % solo lo más brillante. 60 % de fábrica.");
+        add_number(r, "bloom.threshold", en_es("Bloom threshold", "Umbral del bloom"), &c.bloom_threshold, 0, 95, 5, "%d%%", "BloomThreshold");
+        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 95 % only the very brightest (100 % would glow nowhere). 60 % as it comes.",
+                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 95 % solo lo más brillante (100 % no brillaría nada). 60 % de fábrica.");
     }
     static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch"};
     add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 4, c.colour_grade),

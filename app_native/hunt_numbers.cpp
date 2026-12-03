@@ -78,8 +78,23 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleWilds ? .9f
                                                : 1.f;
+    // (1.1.1, the player's testing: the numbers never changed colour) the game tells no hitzone - MH4U's own damage
+    // moves with the part's hitzone, so the damage itself says what the hit was: a slow average of the hits, and a
+    // number's colour and size by its damage against it (a soft part's hit much over the run, a hard one's under it)
+    static std::uint32_t seen[16] = {};  // the ids counted already (a number is laid out every frame it lives)
+    static double ema = 0;
     for (const Port::HuntAids::Number& n : Port::HuntAids::Numbers()) {
         if (!n.shown) continue;
+        bool fresh = false;  // (a new number: it joins the average)
+        for (int j = 0; j < 16; ++j)
+            if (seen[j] == n.id) break;
+            else if (j == 15) fresh = true;
+        if (fresh) {
+            for (int j = 15; j > 0; --j) seen[j] = seen[j - 1];
+            seen[0] = n.id;
+            ema = ema > 0 ? ema * 0.8 + n.value * 0.2 : n.value;
+        }
+        const double rel = ema > 0 ? static_cast<double>(n.value) / ema : 1.0;
         const std::int64_t since = style == kStyleBurst ? n.last_ns : n.born_ns;  // (a run lasts from its last hit)
         float t = (float)((double)(now_ns - since) / 1e9 / life);
         if (t > 1) continue;
@@ -97,6 +112,13 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
+        // (Wilds, 1.1.1) the size by the damage - much over the run of them bigger, much under smaller - and the
+        // kind for the colour in the draw below (the player's size and colour rows do not apply to this style)
+        if (style == kStyleWilds) {
+            d.size = std::max(8.f, d.size * (rel >= 2.0 ? 1.30f : rel >= 1.25 ? 1.15f : rel <= 0.75 ? 0.85f : 1.0f));
+            d.kind = rel >= 1.25 ? Port::HuntAids::kHitWeak
+                     : rel <= 0.75 ? Port::HuntAids::kHitHard : Port::HuntAids::kHitNormal;
+        }
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
         if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
         d.value = n.value;
@@ -127,10 +149,13 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // (Wilds) the colour by what the hit was: a soft part yellow, a hard one white, fixed damage red; the player's
         // colour does not apply here
         ImU32 colour = look.colour;
+        // (1.1.1) the Wilds colours by the damage against the run: yellow much over it (a soft part), grey-white
+        // much under (a hard one), white in between - red stays for fixed damage when the game tells it
         if (look.style == kStyleWilds)
-            colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 214, 60, 0)
+            colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 208, 42, 0)
+                     : d.kind == Port::HuntAids::kHitHard  ? IM_COL32(190, 196, 210, 0)
                      : d.kind == Port::HuntAids::kHitFixed ? IM_COL32(235, 72, 58, 0)
-                                                           : IM_COL32(250, 250, 250, 0);
+                                                           : IM_COL32(252, 252, 252, 0);
         // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
         const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
                                               : look.style == kStyleCompact   ? .06f

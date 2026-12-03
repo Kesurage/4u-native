@@ -785,7 +785,12 @@ int main(int argc, char* argv[]) {
             while (!key.empty() && key.back() == ' ') key.pop_back();
             if (key == "fps") fps = static_cast<float>(std::atof(v.c_str()));
         }
-        display_set_frame_rate(window, fps > 0 ? fps : 30);
+        // (1.1.1) frame generation on: the display asked for twice the FPS limit, so the panel holds the
+        // higher rate the made pictures are shown at (a 60 cap on a 120 Hz panel: asking 60 pinned it there
+        // and no picture was made); without it the vote is the limit as before. Read here once, at the start
+        const bool frame_gen = app_setting_bool("Graphics", "FrameGen", false);
+        const float vote = fps > 0 ? fps : 30;
+        display_set_frame_rate(window, frame_gen && vote >= 20.0f ? vote * 2.0f : vote);
     }
     int win_w = 0, win_h = 0;
     SDL_GetRenderOutputSize(renderer, &win_w, &win_h);
