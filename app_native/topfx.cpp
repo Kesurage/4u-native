@@ -237,7 +237,7 @@ struct State {
     bool ps1 = false;
     int tried = 0;      // 1 the programs are made, -1 they can't be (said once)
     bool sgsr_ok = false;
-    GLuint sgsr = 0, down = 0, down_bright = 0, up = 0, combine = 0, copy = 0, fbo = 0;
+    GLuint sgsr = 0, down = 0, down_bright = 0, p_up = 0, combine = 0, copy = 0, fbo = 0;
     GLint sgsr_vp = -1, sgsr_t = -1, down_px = -1, down_t = -1, db_px = -1, db_thr = -1, db_t = -1, up_px = -1,
           up_t = -1, cb_t = -1, cb_b = -1, cb_gain = -1, copy_t = -1;
     Tex up, out, b0, b1, b2, comb;
@@ -312,16 +312,16 @@ bool Setup() {
     if (g.bloom) {
         g.down = Link(kBlurVertex, kDown);
         g.down_bright = Link(kBlurVertex, kDownBright);
-        g.up = Link(kBlurVertex, kUp);
+        g.p_up = Link(kBlurVertex, kUp);
         g.combine = Link(kBlurVertex, kCombine);
         g.copy = Link(kBlurVertex, kCopy);
-        if (!g.down || !g.down_bright || !g.up || !g.combine || !g.copy) {
+        if (!g.down || !g.down_bright || !g.p_up || !g.combine || !g.copy) {
             std::fprintf(stderr, "[Info] App: the bloom's shaders could not be made: no bloom\n");
         } else {
             g.down_px = glGetUniformLocation(g.down, "u_px"), g.down_t = glGetUniformLocation(g.down, "t");
             g.db_px = glGetUniformLocation(g.down_bright, "u_px"), g.db_thr = glGetUniformLocation(g.down_bright, "u_thr"),
             g.db_t = glGetUniformLocation(g.down_bright, "t");
-            g.up_px = glGetUniformLocation(g.up, "u_px"), g.up_t = glGetUniformLocation(g.up, "t");
+            g.up_px = glGetUniformLocation(g.p_up, "u_px"), g.up_t = glGetUniformLocation(g.p_up, "t");
             g.cb_t = glGetUniformLocation(g.combine, "t"), g.cb_b = glGetUniformLocation(g.combine, "t_bloom"),
             g.cb_gain = glGetUniformLocation(g.combine, "u_gain");
             g.copy_t = glGetUniformLocation(g.copy, "t");
@@ -331,7 +331,7 @@ bool Setup() {
     g.tried = 1;
     std::fprintf(stderr, "[Info] App: topfx ready (%s)%s%s\n", ver,
                  g.mode == 1 ? (g.sgsr_ok ? ", SGSR 1 on" : ", SGSR 1 unavailable") : "",
-                 g.bloom && g.down && g.up ? ", bloom on" : "");
+                 g.bloom && g.down && g.p_up ? ", bloom on" : "");
     return true;
 }
 void Free(Tex& t) {
@@ -395,7 +395,7 @@ struct GLSave {
 // The bloom chain on the picture `base` (its texture bound as it is), the result copied back into it. Call with SDL's
 // state taken (GLSave) and g's textures made.
 void BloomChain(const Tex& base, SDL_Renderer* renderer) {
-    if (!g.down_bright || !g.down || !g.up || !g.combine || !g.copy) return;
+    if (!g.down_bright || !g.down || !g.p_up || !g.combine || !g.copy) return;
     const int hw = std::max(1, base.w / 2), hh = std::max(1, base.h / 2);
     const int qw = std::max(1, base.w / 4), qh = std::max(1, base.h / 4);
     const int ew = std::max(1, base.w / 8), eh = std::max(1, base.h / 8);
@@ -412,9 +412,9 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
     glUniform2f(g.down_px, 1.0f / g.b1.w, 1.0f / g.b1.h);
     Pass(g.down, g.down_t, g.b1, g.b2, g.fbo);
     glUniform2f(g.up_px, 1.0f / g.b2.w, 1.0f / g.b2.h);
-    Pass(g.up, g.up_t, g.b2, g.b1, g.fbo);
+    Pass(g.p_up, g.up_t, g.b2, g.b1, g.fbo);
     glUniform2f(g.up_px, 1.0f / g.b1.w, 1.0f / g.b1.h);
-    Pass(g.up, g.up_t, g.b1, g.b0, g.fbo);
+    Pass(g.p_up, g.up_t, g.b1, g.b0, g.fbo);
     // the picture plus the bloom, and the copy back into it (the FSR's and SGSR's input is this texture)
     glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.comb.name, 0);
@@ -517,6 +517,6 @@ bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
 
 void topfx_reset() {
     g.up = g.out = g.b0 = g.b1 = g.b2 = g.comb = Tex{};  // (the textures went with the context: SDL makes its own again)
-    g.sgsr = g.down = g.down_bright = g.up = g.combine = g.copy = g.fbo = 0;
+    g.sgsr = g.down = g.down_bright = g.p_up = g.combine = g.copy = g.fbo = 0;
     g.tried = 0;
 }
