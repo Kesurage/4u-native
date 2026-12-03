@@ -132,6 +132,17 @@ const char* preset_key(int n) {
 bool app_colour_preset(int n, ColourAdjust* out) {
     if (n < 1 || n > kColourPresets) return false;
     const std::string v = app_setting("Colour", preset_key(n));
+    // (1.0.3, 4u-native #55) The two looks that come with the app, in the first two slots a settings file has not
+    // filled (its own value wins, and Save the current colour overwrites them): 1 True HDR, 2 GTI - both a mild step
+    // from the neutral picture, to try and to move any control of. slot: graphics/colour's rows say their names.
+    if (v.empty() && n <= 2 && out != nullptr) {
+        static const ColourAdjust looks[2] = {
+            {0, 0, 0, 6, 14, 16, 10},   // 1 True HDR: brighter mid-tones, deeper contrast, richer colour
+            {-6, 5, 0, 0, 18, 8, -4},   // 2 GTI: a touch of warmth, taut contrast, the colours held tight
+        };
+        *out = looks[n - 1];
+        return true;
+    }
     if (v.empty()) return false;
     int x[7], count = 0;
     const char* p = v.c_str();

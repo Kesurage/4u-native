@@ -12,6 +12,7 @@
 #include "app_settings.h"
 #include "audio/app_audio.h"
 #include "dsp_hle/mixers.h"
+#include "gpu/fragment/sampling/sampling.h"
 #include "gpu/native/native_gpu.h"
 #include "mh4n/registry.h"
 #include "mh4n/runtime.h"
@@ -46,9 +47,19 @@ extern "C" JNIEXPORT void JNICALL Java_com_mh4u_port_GameActivity_nativeMemoryLo
 void app_live_start() {
     app_live_reverb(app_setting_bool("Audio", "Reverb", true));
     app_live_shadows(app_setting_bool("Graphics", "Shadows", true));
+    app_live_anisotropy(app_setting_int("Graphics", "Anisotropy", 16));
     app_live_ps1(app_setting_bool("Graphics", "Ps1Filter", false),
                  app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
     app_live_text_outline(app_setting_bool("Graphics", "TextOutline", false));
+}
+
+// (1.0.3, 4u-native #55 and #104) [Graphics] Anisotropy = off|2x|4x|8x|16x: the host's anisotropic filtering over
+// the game's textures (mh4n gpu/fragment/sampling SetAnisotropy); the ground and the floors shimmered at a grazing
+// angle at 3x and more (a Helio G100's Mali-G57). The shaders made before a change keep theirs: the next start has it
+// everywhere at once.
+void app_live_anisotropy(int level) {
+    mh4n::gpu::fragment::sampling::SetAnisotropy(std::clamp(level, 0, 16));
+    std::fprintf(stderr, "[Info] App: anisotropic filtering %s\n", level > 1 ? "on" : "off");
 }
 
 // (1.0.2, GU#243) [Graphics] TextOutline: the renderer outlines the game's letters (mh4n gpu/native SetTextOutline)

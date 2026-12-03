@@ -59,9 +59,24 @@ struct SamplerParams {
     u32 border_color = 0;  // the register word: r in bits 0-7, g 8-15, b 16-23, a 24-31
     u32 lod_min = 0;       // the PICA's min_level
     u32 lod_max = 0;       // the PICA's max_level
+    // (1.0.3) The host's anisotropy (Anisotropy() below), a part of the cache key so a change makes its own samplers;
+    // 1 none. Not of the registers: it is not the PICA's.
+    int anisotropy = 1;
     friend bool operator==(const SamplerParams&, const SamplerParams&) = default;
     friend auto operator<=>(const SamplerParams&, const SamplerParams&) = default;
 };
+
+// (1.0.3, 4u-native #55 and #104: the ground shimmered at a grazing angle at 3x and more, a Helio G100's Mali-G57)
+// THE HOST'S ANISOTROPIC FILTERING, an app's own setting above the PICA's own filters (process-wide, any thread, read
+// at every shader generated and sampler made; the PICA has none of its own to be exact to). 1: off, the PICA's look
+// as before, byte for byte. 2 to 16: the game's 2D lookups take the implicit LOD, where the sampler's anisotropy
+// applies (Vulkan's textureLod is never anisotropic, so Azahar's own lookups never see a device's), with the PICA's
+// own LOD bias carried by the lookup (texture's bias argument, the same number the exact path adds to getLod's); the
+// strength is clamped to what the device offers (images.cpp CreateSampler: the backend's limits). The shaders and
+// samplers made before a change keep theirs (the setting is read where they are made, and the pipeline and SPIR-V
+// stores key the shader by its text): the next start has it everywhere at once.
+void SetAnisotropy(int level);  // 1..16 (less or more is clamped)
+int Anisotropy();
 
 // Unit 0, 1 or 2 out of the 0x300 internal registers (`PicaState::regs`).
 SamplerParams SamplerParamsOf(const u32* regs, u32 unit);

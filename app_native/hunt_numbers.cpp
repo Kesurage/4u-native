@@ -73,6 +73,7 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     auto step = [&](float k) { return std::max(8.f, std::floor(base * k + .5f)); };
     const float size = style == kStyleCompact ? step(.72f) : style == kStyleBurst ? step(1.1f) : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
+    const float crit_size = step(1.45f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
     const double life = style == kStyleCompact ? kCompactSeconds : Port::HuntAids::kNumberSeconds;
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleWilds ? .9f
@@ -86,15 +87,23 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         const float age = std::clamp((float)((double)(now_ns - n.born_ns) / 1e9 / life), 0.f, 1.f);
         const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age));  // (eased: fast at first)
         const float jitter = style == kStyleBurst ? 0.f : (float)((int)(n.id * 37u % 9u) - 4) * kJitter * top.w;
+        // (Wilds) the number's first tenth of a second: it pops in, from 65 % of its size with a quarter more alpha
+        // (a fade-up, not an appearance out of nowhere), and the crit's star sweeps in from a quarter size
+        const bool pop = style == kStyleWilds && now_ns - since < 100000000;
         HuntNumberDrawn d;
         d.x = top.x + n.x * top.w + jitter;
         d.y = top.y + n.y * top.h - rise;
-        d.size = (style == kStyleOutlined || style == kStyleBurst || style == kStyleWilds) && now_ns - since < kJumpNs ? big : size;
+        d.size = pop ? size * (.65f + .35f * (float)((double)(now_ns - since) / 100000000.0)) : size;
+        if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
+        if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
+        if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
+        if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
         d.value = n.value;
         d.hits = n.hits;
         d.kind = n.kind;
         d.crit = n.crit;
+        d.born_ns = n.born_ns;
         out.push_back(d);
     }
     return out;
@@ -137,9 +146,10 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         }
         dl->AddText(font, d.size, at, colour | IM_COL32(0, 0, 0, a), text);
         if (look.style == kStyleWilds && d.crit != 0) {
-            // (Wilds) the crit's marker: a small four-point star over the number on a positive crit (pink), under it on
-            // a negative one (blue)
-            const float s = std::max(3.f, d.size * .16f);
+            // (Wilds) the crit's marker: a four-point star over the number on a positive crit (pink), under it on a
+            // negative one (blue), sweeping in over the number's first tenth of a second (a quarter of its size up)
+            const float pop = (float)std::clamp((double)(now - d.born_ns) / 100000000.0, 0.25, 1.0);
+            const float s = std::max(3.f, d.size * .16f * pop);
             const float cy = d.crit > 0 ? at.y - s * 1.3f : at.y + size.y + s * 1.3f;
             const ImU32 mark = d.crit > 0 ? IM_COL32(255, 90, 130, a) : IM_COL32(100, 170, 255, a);
             dl->AddQuadFilled(ImVec2(d.x, cy - s), ImVec2(d.x + s, cy), ImVec2(d.x, cy + s), ImVec2(d.x - s, cy), mark);

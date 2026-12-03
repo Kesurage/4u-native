@@ -27,6 +27,9 @@ struct SharedScreenView;
 
 // The settings (read again when the settings panel closes, as ApplyFsr1 does)
 void topfx_set();
+// The same, from values (the settings' panel, live from its draft while it is open: sgsr = Upscale = sgsr1, bloom, the
+// strength 0..1 and the threshold 0..1, ps1 as ApplyFsr1's)
+void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1);
 // Draws `view` into `dst` of the window with SGSR 1 and/or bloom, and true; false (nothing drawn: draw it as before).
 // Handles [Graphics] Upscale = sgsr1, and bloom alone (any Upscale): upright picture, bloom chain, then SGSR or the
 // plain (bilinear) scale.

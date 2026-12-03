@@ -45,6 +45,7 @@
 #include "gpu/fragment/sampling/sampling.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "gpu/fragment/emitter.h"
@@ -112,6 +113,15 @@ std::string CoordOf(const Emitter& e, u32 unit) {
 void EmitLod2D(Emitter& e, u32 unit, const char* result) {
     e.Line("vec2 tcw = tc;");
     EmitNegativeRepeat(e, unit);
+    // (1.0.3, 4u-native #55 and #104; sampling.h SetAnisotropy) Above 1 the host's anisotropic filtering needs the
+    // implicit LOD (Vulkan's textureLod is never anisotropic, so the exact path below never sees the anisotropy a
+    // device offers), and the lod_free shortcut is left out with it: the derivatives the implicit LOD reads are what
+    // the anisotropy works on. The PICA's own LOD bias goes with the lookup (texture's bias argument, the same number
+    // the exact path adds to getLod's). 1: the exact path as before.
+    if (sampling::Anisotropy() > 1) {
+        e.Line("{} = texture(sampler2D(tex{}, samp{}), tcw, tex_lod_bias[{}]);", result, unit, unit, unit);
+        return;
+    }
     // Ours: a unit whose LOD changes nothing (TextureConfig::lod_free: one filter, and the renderer's images have level 0
     // alone) takes level 0 without the derivatives, the size query and the log2 (the same texel: the lookup reads level 0
     // whatever the LOD, and the filter of a magnification is that of a minification).
@@ -245,6 +255,17 @@ MH4N_REGISTER_FRAGMENT_FEATURE(Sampling)
 
 namespace sampling {
 
+// (1.0.3, 4u-native #55 and #104; sampling.h) The host's anisotropic filtering: 1 off, the strength 2 to 16.
+std::atomic<int> g_anisotropy{1};  // SetAnisotropy
+
+void SetAnisotropy(int level) {
+    g_anisotropy.store(std::clamp(level, 1, 16), std::memory_order_relaxed);
+}
+
+int Anisotropy() {
+    return g_anisotropy.load(std::memory_order_relaxed);
+}
+
 SamplerParams SamplerParamsOf(const u32* regs, u32 unit) {
     const u32 base = unit == 0 ? freg::kTexture0 : (unit == 1 ? freg::kTexture1 : freg::kTexture2);
     const u32 params = regs[base + freg::kTextureParams];
@@ -297,7 +318,7 @@ rhi::SamplerDesc SamplerDescOf(const SamplerParams& params, const rhi::Capabilit
     desc.min_lod = static_cast<float>(params.lod_min);
     desc.max_lod = static_cast<float>(params.lod_max < params.lod_min ? params.lod_min : params.lod_max);
     desc.mip_lod_bias = 0.0f;  // the bias is a uniform added in the shader (tex_lod_bias)
-    desc.max_anisotropy = 1.0f;
+    desc.max_anisotropy = static_cast<float>(std::max(1, params.anisotropy));
     return desc;
 }
 
@@ -305,6 +326,9 @@ rhi::Result<std::shared_ptr<rhi::Sampler>> SamplerCache::Get(const SamplerParams
     // Two parameter sets that make the same sampler are one key: the border colour matters only to a ClampToBorder axis of a
     // device that takes one.
     SamplerParams key = wanted;
+    // (1.0.3, sampling.h) The host's anisotropy is the setting's own word of the key, so a change makes its own
+    // samplers (1 is the PICA's own: the setting off, the same key as always).
+    key.anisotropy = std::clamp(Anisotropy(), 1, 16);
     const rhi::Capabilities& caps = backend_->Caps();
     if (!caps.custom_border_color || (key.wrap_s != kClampToBorder && key.wrap_t != kClampToBorder)) {
         key.border_color = 0;

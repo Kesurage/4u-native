@@ -307,6 +307,7 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
                 p.frac -= 1.0;
                 step += 1;
             }
+            if (p.anew) p.frac = 0;  // (the cadence starts again: the carried part starts at 0 too, not mid-cycle)
         }
         const int64_t want = p.last_frame_slot + (p.anew ? period : step * period);
         late = p.last_frame_slot != 0 && want < earliest;

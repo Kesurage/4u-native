@@ -436,13 +436,21 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 void topfx_set() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    const int mode = !strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1 ? 1 : 0;
-    const bool bloom = app_setting_bool("Graphics", "Bloom", false) && !ps1;
-    const float gain = std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100) / 100.0f;
-    const float thr = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100) / 100.0f;
+    topfx_set_values(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1,
+                     app_setting_bool("Graphics", "Bloom", false) && !ps1,
+                     std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100) / 100.0f,
+                     std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100) / 100.0f, ps1);
+}
+
+void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
+    const int mode = sgsr && !ps1 ? 1 : 0;
+    bloom = bloom && !ps1;
     if (mode != g.mode) std::fprintf(stderr, "[Info] App: the top screen's scale %s\n", mode == 1 ? "SGSR 1 (when shown larger than its picture)" : "as before");
     if (bloom != g.bloom) std::fprintf(stderr, "[Info] App: bloom %s\n", bloom ? "on" : "off");
     g.mode = mode, g.bloom = bloom, g.gain = gain, g.thr = thr, g.ps1 = ps1;
+    // (the settings' panel sets these live, from its draft: the programs are made once for the context, so a mode
+    // that came after a first build without it has its programs made the next time Setup runs)
+    if (g.tried == 1 && ((g.mode == 1 && !g.sgsr_ok) || (g.bloom && !g.down))) g.tried = 0;
 }
 
 bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h) {

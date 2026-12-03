@@ -15,3 +15,6 @@ void app_live_shadows(bool on);
 // and geometry (snapped, affine), Brick's textures (a sixteenth); none, as before
 void app_live_ps1(bool filter, bool brick);
 void app_live_text_outline(bool on);  // (1.0.2, GU#243) [Graphics] TextOutline
+// (1.0.3, 4u-native #55 and #104) [Graphics] Anisotropy = 0 (off) or 2, 4, 8, 16 (the strength): the host's
+// anisotropic filtering (mh4n gpu/fragment/sampling SetAnisotropy). Its shaders made before a change keep theirs.
+void app_live_anisotropy(int level);

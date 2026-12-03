@@ -60,6 +60,7 @@
 #include "first_run.h"
 #include "frame_gen.h"
 #include "fsr1.h"
+#include "topfx.h"
 #include "game_options.h"
 #include "gpu_driver.h"
 #include "second_screen.h"
@@ -210,7 +211,11 @@ struct Draft {
     std::string quick_items;         // (1.0.1.1: the touch screen's quick items on the main screen, quick_items.cpp)
     std::string bow_aim;             // (1.0.1.1: a bow's shot to the monster as it is let go, mh4n hooks.cpp BowAimStep)
     std::string number_size = "medium", number_colour = "white";  // ([Graphics] DamageNumberSize / DamageNumberColour)
-    std::string number_style = "classic";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp)
+    std::string number_style = "wilds";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; wilds, 1.1: the default)
+    std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
+    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|aces|vibrant|punch, 1.1: shared_screens.cpp)
+    bool bloom = false;                 // ([Graphics] Bloom, 1.1: the dual-Kawase bloom, topfx.h)
+    int bloom_strength = 35, bloom_threshold = 60;  // (BloomStrength / BloomThreshold, 0..100)
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
     int low_end = LOW_END_OFF;
@@ -222,10 +227,13 @@ struct Draft {
     bool frame_gen = false;  // [Graphics] FrameGen: a made-up picture between each two of the game's (frame_gen.h)
     bool ps1_filter = false;  // (1.0.1.1) [Graphics] Ps1Filter: the PS1 filter (settings_ps1.inc), off as the app comes
     // (1.0.2, S6) [Graphics] Upscale = smooth|fsr1 (fsr1.h: the top screen scaled up by FSR 1 where it is shown larger
-    // than its picture; smooth as it comes) and Fsr1Sharpness = 0..100 (%, 80 as it comes)
-    bool fsr1 = false;
+    // than its picture; 1.0.3: fsr1 as it comes) and Fsr1Sharpness = 0..100 (%, 80 as it comes)
+    bool fsr1 = true;
     int fsr1_sharpness = 80;
     bool text_outline = false;  // (1.0.2, GU#243) [Graphics] TextOutline: a dark outline round the game's letters (app_live)
+    // (1.0.3, 4u-native #55 and #104) [Graphics] Anisotropy = 0 (off) or 2, 4, 8, 16 (the strength, 16 as it comes):
+    // the host's anisotropic filtering over the game's textures (app_live_anisotropy)
+    int anisotropy = 16;
     bool fast_top = false;    // (1.0.2) [Graphics] FastTopScreen: the top screen scaled by the GPU's filter (shared_screens.h)
     bool adreno_fix = true;  // [Graphics] AdrenoFix: auto (first_run.h adreno_fix_applies; its row shows only there)
     bool screen_shown = true;
@@ -913,13 +921,19 @@ Draft load() {
     d.low_end = app_low_end_level(app_setting("Graphics", "LowEnd", "off"));
     d.stats = app_setting_bool("Graphics", "FpsCounter", false);
     d.shadows = app_setting_bool("Graphics", "Shadows", true);
+    d.anisotropy = std::clamp(app_setting_int("Graphics", "Anisotropy", 16), 0, 16);
     d.hd_half = app_setting("Graphics", "HdPackSize", "full") == "half";
     d.number_size = app_setting("Graphics", "DamageNumberSize", "medium");
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
-    d.number_style = app_setting("Graphics", "DamageNumberStyle", "classic");
+    d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
+    d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
+    d.bloom = app_setting_bool("Graphics", "Bloom", false);
+    d.bloom_strength = std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100);
+    d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 100);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
-    d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "fsr1");
+    d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
+    d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100);
     d.text_outline = app_setting_bool("Graphics", "TextOutline", false);
     d.fast_top = app_setting_bool("Graphics", "FastTopScreen", false);
@@ -1146,11 +1160,16 @@ bool save() {
     if (d.number_size != o.number_size) app_setting_set("Graphics", "DamageNumberSize", d.number_size);
     if (d.number_colour != o.number_colour) app_setting_set("Graphics", "DamageNumberColour", d.number_colour);
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
+    if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
+    if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
+    if (d.bloom != o.bloom) app_setting_set("Graphics", "Bloom", d.bloom ? "on" : "off");
+    if (d.bloom_strength != o.bloom_strength) app_setting_set_int("Graphics", "BloomStrength", d.bloom_strength);
+    if (d.bloom_threshold != o.bloom_threshold) app_setting_set_int("Graphics", "BloomThreshold", d.bloom_threshold);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
-    if (d.fsr1 != o.fsr1) app_setting_set("Graphics", "Upscale", d.fsr1 ? "fsr1" : "smooth");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
+    if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
     if (d.fast_top != o.fast_top) app_setting_set("Graphics", "FastTopScreen", d.fast_top ? "on" : "off");
     app_setting_set_int("Audio", "Volume", d.volume);
     app_setting_set("Audio", "Reverb", d.reverb ? "on" : "off");
@@ -1260,6 +1279,7 @@ bool save() {
         app_live_ps1(d.ps1_filter, d.low_end == LOW_END_BRICK);  // (the renderer's part: the textures and the geometry)
     if (d.frame_gen != o.frame_gen) frame_gen_set_enabled(d.frame_gen), frame_gen_to_activity(d.frame_gen);
     if (d.text_outline != o.text_outline) app_live_text_outline(d.text_outline);
+    if (d.anisotropy != o.anisotropy) app_live_anisotropy(d.anisotropy);
     perfstats_set(d.stats, fps, spanish());
 #ifndef __ANDROID__
     pc_stats_apply();
@@ -3625,14 +3645,22 @@ void rows_graphics_30(std::vector<Row>& r) {
 void reset_graphics_30() { s.draft.scale = defaults().scale; }
 MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 // (1.0.2, S6: Delta's thread and abelhk96's 4u-native #68) Upscale filter, beside the 3D resolution, as the MHGU port's:
-// Smooth (the screens' own blend, as always) or FSR 1 (fsr1.h), with its sharpness; it shows at once
+// Smooth (the screens' own blend, as always), FSR 1 (fsr1.h) or SGSR 1 (1.1, topfx.h: Qualcomm's Snapdragon Game Super
+// Resolution 1, tuned for phones' GPUs); with FSR 1's sharpness; it shows at once
 void rows_graphics_35(std::vector<Row>& r) {
     Draft& c = s.draft;
 #ifdef __ANDROID__
-    add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), c.fsr1 ? 1 : 0, {en_es("Smooth", "Suave"), "FSR 1"}, [](int v) { s.draft.fsr1 = v == 1; }, "Upscale");
-    r.back().value = c.fsr1 ? "FSR 1" : en_es("Smooth", "Suave");
-    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) keeps the edges sharp and sharpens the picture: a little more work for the GPU. It does nothing at 100 %, and not with the PS1 filter or Brick. The game draws its HUD and text into the same picture, so they are scaled with it.",
-                          "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) mantiene los bordes nítidos y afila la imagen: un poco más de trabajo para la GPU. No hace nada al 100 %, ni con el filtro PS1 o Ladrillo. El juego dibuja su HUD y su texto en la misma imagen, así que se agrandan con ella.");
+    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1"};
+    const int up = c.fsr1 ? 1 : !strcasecmp(c.upscale.c_str(), "sgsr1") ? 2 : 0;
+    add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), up,
+               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1"},
+               [](int v) {
+                   s.draft.fsr1 = v == 1;
+                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 2)];
+               }, "Upscale");
+    r.back().value = up == 1 ? "FSR 1" : up == 2 ? "SGSR 1" : en_es("Smooth", "Suave");
+    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution 1, made for phones' GPUs) keep the edges sharp and sharpen the picture: a little more work for the GPU. It does nothing at 100 %, and not with the PS1 filter or Brick. The game draws its HUD and text into the same picture, so they are scaled with it.",
+                          "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) y SGSR 1 (el Snapdragon Game Super Resolution 1 de Qualcomm, hecho para las GPUs de los teléfonos) mantienen los bordes nítidos y afilan la imagen: un poco más de trabajo para la GPU. No hace nada al 100 %, ni con el filtro PS1 o Ladrillo. El juego dibuja su HUD y su texto en la misma imagen, así que se agrandan con ella.");
 #else
     // (the PC: its picture filter of before - Smooth, Sharp pixels, Nearest, pc/settings_pc.inc - and FSR 1 in this one
     // row, [Graphics] Upscale = smooth, sharp, nearest or fsr1; PcDraft::upscale 3 is FSR 1)
@@ -3642,13 +3670,35 @@ void rows_graphics_35(std::vector<Row>& r) {
     r.back().help = en_es("How the 3D picture is scaled to the window. Smooth: blended, as the game always looked. Sharp pixels: each of the picture's pixels a crisp square, all the same size (best with a low 3D resolution). Nearest: the nearest pixel, crisp but uneven at some sizes. FSR 1 (AMD FidelityFX Super Resolution 1.0): keeps the edges sharp and sharpens the picture where the window shows it larger than the 3D resolution draws it, a little more work for the GPU; shown at its size or smaller, it is drawn as with Smooth. The PS1 filter and Brick use their own. The game draws its HUD and text into the same picture, so they are scaled with it.",
                           "Cómo se escala la imagen 3D a la ventana. Suave: mezclada, como se vio siempre. Píxeles nítidos: cada píxel de la imagen un cuadrado nítido, todos del mismo tamaño (mejor con una resolución 3D baja). Vecino más cercano: el píxel más cercano, nítido pero desparejo en algunos tamaños. FSR 1 (AMD FidelityFX Super Resolution 1.0): mantiene los bordes nítidos y afila la imagen donde la ventana la muestra más grande de lo que la dibuja la resolución 3D, un poco más de trabajo para la GPU; mostrada a su tamaño o más chica, se dibuja como con Suave. El filtro PS1 y Ladrillo usan el suyo. El juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #endif
-    if (!c.fsr1) return;
-    add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
-    r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
-                          "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
+    // (1.1, the Phase 1 visuals) the bloom and the colour grade, beside the upscale filter
+    add_bool(r, "bloom", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom, "Bloom");
+    r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick.",
+                          "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo.");
+    if (c.bloom) {
+        add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
+        r.back().help = en_es("How much glow the bloom adds to the bright parts: 0 % none, 100 % the most. 35 % as it comes.",
+                              "Cuánto brillo agrega el bloom a las partes brillantes: 0 % nada, 100 % lo más. 35 % de fábrica.");
+        add_number(r, "bloom.threshold", en_es("Bloom threshold", "Umbral del bloom"), &c.bloom_threshold, 0, 100, 5, "%d%%", "BloomThreshold");
+        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 100 % only the very brightest. 60 % as it comes.",
+                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 100 % solo lo más brillante. 60 % de fábrica.");
+    }
+    static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch"};
+    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 4, c.colour_grade),
+               {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto")},
+               [](int v) { s.draft.colour_grade = GRADE_KEYS[v]; }, "ColourGrade");
+    r.back().help = en_es("A colour grade over the game's two screens, as a film would grade them: ACES, the filmic tone curve (softer highlights, richer shadows); Vibrant, the colours stronger without the whites shifting; Punch, both. It applies at once, over the colour sliders below when they are on.",
+                          "Un etalonaje sobre las dos pantallas del juego, como lo haría una película: ACES, la curva de tono fílmica (luces más suaves, sombras más ricas); Vibrante, los colores más fuertes sin que se muevan los blancos; Impacto, ambos. Se aplica al momento, sobre los deslizadores de color de abajo cuando están encendidos.");
+    if (c.fsr1) {
+        add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
+        r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
+                              "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
+    }
 }
 void reset_graphics_35() {
     s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness;
+    s.draft.upscale = defaults().upscale, s.draft.bloom = defaults().bloom;
+    s.draft.bloom_strength = defaults().bloom_strength, s.draft.bloom_threshold = defaults().bloom_threshold;
+    s.draft.colour_grade = defaults().colour_grade;
 #ifndef __ANDROID__
     s.draft.pc.upscale = 0;  // (the PC's Smooth)
 #endif
@@ -3670,6 +3720,32 @@ MENU_ENTRY("graphics", 36, rows_graphics_36, reset_graphics_36);  // (Fast scali
 void rows_graphics_40(std::vector<Row>& r) { add_bool(r, "shadows", "Shadows", &s.draft.shadows, "Shadows"); }
 void reset_graphics_40() { s.draft.shadows = defaults().shadows; }
 MENU_ENTRY("graphics", 40, rows_graphics_40, reset_graphics_40);
+// (1.0.3, 4u-native #55 and #104) Anisotropic filtering, after the Shadows: the host's, over the game's own textures
+// (app_live_anisotropy), off or the strength. The choice's index: 0 off, 1 2x, 2 4x, 3 8x, 4 16x
+int aniso_index(int v) {
+    int i = 0;
+    for (int x = 2; x <= 16 && x < v; x *= 2) ++i;
+    return v < 2 ? 0 : i + 1;
+}
+void rows_graphics_45(std::vector<Row>& r) {
+    Draft& c = s.draft;
+    add_choice(r, "aniso", en_es("Anisotropic filtering", "Filtrado anisotrópico"), aniso_index(c.anisotropy),
+               {en_es("Off", "No"), "2x", "4x", "8x", "16x"}, [](int v) { s.draft.anisotropy = v ? (1 << v) : 0; },
+               "Anisotropy");
+    r.back().value = c.anisotropy < 2 ? en_es("Off", "No") : std::to_string(c.anisotropy) + "x";
+    r.back().help = en_es(
+        "The host's anisotropic filtering over the game's own textures: at a grazing angle (a floor, a road ahead) the "
+        "samples spread and shimmer, the more of them the higher the 3D resolution (3x and more). Off: the console's "
+        "exact look. 2x to 16x: the samples taken along the angle; 16x, as it comes, is the most. Its shaders are made "
+        "as the game draws its scenes, so it takes hold as they come, and everywhere at the next start.",
+        "El filtrado anisotrópico del dispositivo sobre las texturas del juego: en un ángulo rasante (un suelo, un "
+        "camino) las muestras se desparraman y titilan, más cuanto más alta la resolución 3D (3x y más). No: el aspecto "
+        "exacto de la consola. 2x a 16x: las muestras tomadas a lo largo del ángulo; 16x, de fábrica, es lo más. Sus "
+        "sombreadores se hacen según el juego dibuja sus escenas, así que toma efecto a medida que llegan, y en todo a "
+        "la próxima apertura.");
+}
+void reset_graphics_45() { s.draft.anisotropy = defaults().anisotropy; }
+MENU_ENTRY("graphics", 45, rows_graphics_45, reset_graphics_45);  // (Anisotropic filtering: after the Shadows)
 void rows_graphics_60(std::vector<Row>& r) { add_number(r, "volume", "Volume", &s.draft.volume, 0, 100, 1, "%d%%", "Volume"); }
 void reset_graphics_60() { s.draft.volume = defaults().volume; }
 MENU_ENTRY("graphics", 60, rows_graphics_60, reset_graphics_60);
@@ -3762,7 +3838,14 @@ std::string colour_preset_what(int n) {
 // The Colour page's rows of the three slots, under Reset colour
 void colour_preset_links(std::vector<Row>& r) {
     for (int n = 1; n <= kColourPresets; n++) {
-        action(r, "colour.p" + std::to_string(n), fmt(en_es("Preset %d", "Preset %d"), n), [n]() {
+        // (1.0.3, 4u-native #55) The two looks that come with the app (app_settings.cpp app_colour_preset's, in the
+        // first two slots a settings file has not filled): their names in the row's title, until a value of its own
+        // wins (Save the current colour overwrites the slot, and its look's name goes with it)
+        const bool own = !app_setting("Colour", fmt("Preset%d", n).c_str()).empty();
+        const char* look = own || n > 2 ? nullptr : (n == 1 ? "True HDR" : "GTI");
+        action(r, "colour.p" + std::to_string(n),
+               look ? fmt(en_es("Preset %d: %s", "Preset %d: %s"), n, look) : fmt(en_es("Preset %d", "Preset %d"), n),
+               [n]() {
             s_colour_preset = n, s_colour_arm.clear(), s_colour_said.clear();
             push(View::ColourPreset, "cp.use");
         });
@@ -5184,6 +5267,8 @@ const Help HELP[] = {
      "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo cuando el límite de FPS es la mitad de la frecuencia de la pantalla o menos (30 FPS en una pantalla de 60 Hz) y fuera de los menús del juego. Agrega un poco de retraso a los controles (más o menos un refresco de la pantalla), en los movimientos rápidos pueden verse defectos (manchas en los bordes de lo que se mueve) y le cuesta trabajo a la GPU: si con ella el juego baja de su límite de FPS unos segundos (un teléfono débil), se pausa sola. El HUD nunca se deforma. Apagado por defecto."},
     {"Shadows", "The shadows of the hunters, the monsters and the scenery. Off: none are drawn, faster on a weak phone. It applies at once.",
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},
+    {"Anisotropy", "The host's anisotropic filtering over the game's textures. The ground and the floors shimmer at a grazing angle (the 3D resolution at 3x and more, a Mali-G57's Helio G100 among them): off, the console's exact look; 2x to 16x, the samples taken along the angle. It builds with the game's shaders: at once at the next start.",
+     "El filtrado anisotrópico del dispositivo sobre las texturas del juego. El suelo y los pavimentos titilan en un ángulo rasante (la resolución 3D a 3x y más, un Helio G100 con Mali-G57 entre ellos): apagado, el aspecto exacto de la consola; de 2x a 16x, las muestras tomadas a lo largo del ángulo. Se construye con los sombreadores del juego: del todo a la próxima apertura."},
     // (1.0's S22 and S28: why the HUD softens with it, and why there is no 55 % or exact size as in MHGU: the game draws
     // the HUD into the 3D picture, and the renderer scales the 3DS's screen by whole times, render_scale_times)
     {"RenderScale", "The resolution the 3D picture is drawn at: 100 % is your phone's own, as sharp as its screen shows; less is lighter on the phone. In brackets, the times the 3DS's (400x240) it comes to. 3DS: the console's own, for the weakest phones. It can only be a whole number of times the 3DS's screen (1x, 2x, 3x...), so each percent comes to the nearest of them: a 55 % or an exact size can't be drawn as such. The game draws its HUD and text into the same picture, so they are as sharp as this resolution.",
@@ -7454,6 +7539,10 @@ void settings_panel(bool* open) {
         shared_screens_set_ps1(now.ps1_filter, now.low_end == LOW_END_BRICK);
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, now.fsr1_sharpness / 100.0f);
+        // (1.1: SGSR 1 and the bloom, the same, from the draft: the picture follows the rows at once)
+        topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), now.bloom,
+                         now.bloom_strength / 100.0f, now.bloom_threshold / 100.0f,
+                         now.ps1_filter || now.low_end == LOW_END_BRICK);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
     }
     {  // (1.0.2) Screen and HUD > HUD size: the game's HUD follows the row at once, before Save (mh4u.ini keeps it at Save;

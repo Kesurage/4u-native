@@ -287,8 +287,12 @@ Result<std::shared_ptr<Sampler>> Backend::CreateSampler(const SamplerDesc& desc)
     plume_desc.addressV = ToAddress(desc.address_v);
     plume_desc.addressW = ToAddress(desc.address_w);
     plume_desc.mipLODBias = desc.mip_lod_bias;
-    plume_desc.anisotropyEnabled = desc.max_anisotropy > 1.0f;
-    plume_desc.maxAnisotropy = static_cast<uint32_t>(std::max(desc.max_anisotropy, 1.0f));
+    // (1.0.3, 4u-native #55) The device's anisotropy limit (Vulkan's maxSamplerAnisotropy, in the backend's limits): a
+    // strength asked above it (the setting asks up to 16, sampling.h SetAnisotropy) is clamped to it, and a device with
+    // none at all (a limit of 1) gets no anisotropy.
+    const float aniso = std::clamp(std::max(1.0f, desc.max_anisotropy), 1.0f, impl_->limits.maxSamplerAnisotropy);
+    plume_desc.anisotropyEnabled = aniso > 1.0f;
+    plume_desc.maxAnisotropy = static_cast<uint32_t>(aniso);
     plume_desc.comparisonEnabled = false;  // never a compare sampler: shadow lookups compare in the shader (5.3)
     plume_desc.minLOD = desc.min_lod;
     plume_desc.maxLOD = desc.max_lod;

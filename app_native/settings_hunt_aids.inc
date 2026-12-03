@@ -30,7 +30,7 @@ void hunt_aids_rows(std::vector<Row>& r) {
     // White are the look they had when they came
     static const char* const SIZE_KEYS[] = {"small", "medium", "large"};
     static const char* const COLOUR_KEYS[] = {"white", "yellow", "red", "blue", "green"};
-    static const char* const STYLE_KEYS[] = {"classic", "outline", "compact", "burst"};
+    static const char* const STYLE_KEYS[] = {"classic", "outline", "compact", "burst", "wilds"};
     add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
                index_of(SIZE_KEYS, 3, s.draft.number_size),
                {en_es("Small", "Chico"), en_es("Medium", "Mediano"), en_es("Large", "Grande")},
@@ -47,18 +47,24 @@ void hunt_aids_rows(std::vector<Row>& r) {
                           "El color de los números de daño, siempre con un borde oscuro para que se lean sobre cualquier "
                           "fondo. Se aplica al momento.");
     add_choice(r, "hunt.numbers.style", en_es("Damage number style", "Estilo de los números de daño"),
-               index_of(STYLE_KEYS, 4, s.draft.number_style),
+               index_of(STYLE_KEYS, 5, s.draft.number_style),
                {en_es("Classic", "Clásico"), en_es("Outlined", "Con contorno"), en_es("Compact", "Compacto"),
-                en_es("Burst", "Ráfaga")},
+                en_es("Burst", "Ráfaga"), "Wilds"},
                [](int v) { s.draft.number_style = STYLE_KEYS[v]; }, "DamageNumberStyle", s.draft.number_style);
     r.back().help = en_es(
         "How the damage numbers look. It applies at once. Classic: as they came, rising and fading. Outlined: a thicker "
         "outline, and each number pops in. Compact: smaller and shorter. Burst: a run of hits on one monster adds up "
-        "in one number that grows with each hit, with how many hits it holds.",
+        "in one number that grows with each hit, with how many hits it holds. Wilds, as Monster Hunter Wilds shows them: "
+        "the colour by what the hit was (yellow on a soft part, white on a hard one, red for fixed damage), a small star "
+        "over the number on a critical hit and under it on a negative one, and the number pops in. The colour row above "
+        "does not apply to it: the hits colour it.",
         "Cómo se ven los números de daño. Se aplica al momento. Clásico: como venían, suben y se desvanecen. Con "
         "contorno: un borde más grueso, y cada número aparece con un salto. Compacto: más chicos y cortos. Ráfaga: una "
         "seguidilla de golpes a un monstruo se suma en un solo número que crece con cada golpe, con cuántos golpes "
-        "lleva.");
+        "lleva. Wilds, como los muestra Monster Hunter Wilds: el color según qué recibió el golpe (amarillo en una "
+        "parte blanda, blanco en una dura, rojo para daño fijo), una estrellita sobre el número en un golpe crítico y "
+        "debajo en uno negativo, y el número aparece con un salto. La fila del color no se aplica aquí: los golpes lo "
+        "colorean.");
     // the monsters' health bars (mh4u.ini monster_health_bar: mh4n's HuntAids::Healths(), drawn by hunt_bars.cpp)
     add_switch(r, "hunt.bar", en_es("Monster health bars", "Barra de vida de los monstruos"),
                &s.draft.monster_health_bar, "monster_health_bar");

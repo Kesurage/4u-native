@@ -580,7 +580,7 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "fsr1") && !ps1,
+    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1") && !ps1,
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
     topfx_set();  // (1.1: [Graphics] Upscale = sgsr1, Bloom, BloomStrength, BloomThreshold: topfx.h)
 }
@@ -830,6 +830,12 @@ int main(int argc, char* argv[]) {
     });
     perf_hint_thread(PERF_RENDER);
     thread_place_role(PLACE_PRESENT);
+    // (1.0.3, 4u-native #55: the stutters of 30-40 FPS on a Helio G100, whose game and renderer threads shared the
+    // little cores with everything else) The frames' threads at a nicer nice and off the little cores (thread_place.c's
+    // MH4N_PERF_NICE and MH4N_PERF_AFFINITY =2, both off until now): on until launch.txt's env= says otherwise (setenv's
+    // 0: a test run's own values win). Nothing is done on a SoC without small cores, or below what the system allows.
+    setenv("MH4N_PERF_NICE", "1", 0);
+    setenv("MH4N_PERF_AFFINITY", "2", 0);
     thread_place_init();  // (MH4N_PERF_NICE, MH4N_PERF_AFFINITY: off unless launch.txt's env= turns them on)
     // the game's frames start on its VBlank and the VBlank follows the display's vsync (hooks.cpp UpdateFrameTiming,
     // display_vsync.cpp): one picture a vsync, without the beat of three clocks; the limiter's spin is a sleep
