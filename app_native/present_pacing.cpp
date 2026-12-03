@@ -64,12 +64,14 @@ struct Pacer {
     int64_t moved_at = 0;         // when the slots last moved earlier
     int64_t window = 2000000000;  // how long they must have been early for that
     bool anew = false;            // the next new frame starts the cadence again (after a hitch)
+    double frac = 0;              // (fractional cadence) the part of a vsync carried over the last frames
 };
 Pacer g_pacer;
 bool g_active = false;  // the last present was paced (a limit of n >= 2 vsyncs a frame)
 std::atomic<int> g_told_n{0};  // the vsyncs a game frame of the last present (1: shown when ready; 0: none yet), for the minute's line
 int g_cadence = 1;      // (frame generation) the vsyncs a game frame took at the last present
 int g_follow = 0;       // (frame generation) the next new frame's buffer goes this many vsyncs after the last one
+double g_frac_step = 0;  // (fractional cadence) the part of a vsync over the cadence's n: 0 the cadence is whole
 
 int64_t (*g_deadline_query)() = nullptr;
 
@@ -219,6 +221,7 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
     // as soon as ready, one a vsync at most)
     const double refresh = 1e9 / static_cast<double>(period);
     int n = 1;
+    g_frac_step = 0;  // (fractional cadence off unless this present's cap asks for it)
     const int game_n = mh4n::pacing::g_frame_vblanks.load(std::memory_order_relaxed);
     const uint64_t vblank = mh4n::pacing::g_vblank_period_ns.load(std::memory_order_relaxed);
     if (game_n > 0 && vblank > 0 && mh4n::pacing::g_vblank_lock_ns.load(std::memory_order_relaxed) >= 0) {
@@ -238,8 +241,22 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         if (as_before) n = game_n;
         else if (k >= 1 && std::fabs(periods - static_cast<double>(k)) <= 0.03 * static_cast<double>(k)) n = static_cast<int>(k);
     } else if (fps_cap > 0 && fps_cap < refresh * 0.98) {
-        const int k = std::max(1, static_cast<int>(std::lround(refresh / fps_cap)));
-        if (std::fabs(refresh / k - fps_cap) <= 0.02 * fps_cap) n = k;
+        // (MH4U_FRAC_PACE=0: the fractional cadence off) A cap that is no whole fraction of the refresh (50 FPS on a
+        // 120 Hz panel: 2.4 vsyncs a frame) kept the buffers unpaced before, their spread read as judder. The slots now
+        // keep the average: n vsyncs and then n + 1, the part of a vsync carried over the frames (a 3:2 cadence at 50
+        // on 120). The n >= 2 check below lets a fractional 1.4 through: 1 and then 2 vsyncs.
+        static const bool frac_pace = [] {
+            const char* v = std::getenv("MH4U_FRAC_PACE");
+            return !(v != nullptr && std::strcmp(v, "0") == 0);
+        }();
+        const double exact = refresh / static_cast<double>(fps_cap);
+        const int k = std::max(1, static_cast<int>(std::lround(exact)));
+        if (std::fabs(refresh / k - fps_cap) <= 0.02 * fps_cap) {
+            n = k;
+        } else if (exact >= 1.15 && frac_pace) {
+            n = static_cast<int>(exact);
+            g_frac_step = exact - static_cast<double>(n);
+        }
     }
     {  // (log.txt: how the buffers are timed, when that changes; at most a line every 5 s and 40 in all)
         static int told_n = -1, lines = 0;
@@ -252,7 +269,7 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         }
     }
     g_told_n.store(n, std::memory_order_relaxed);
-    if (n < 2) {
+    if (n < 2 && g_frac_step <= 0.0) {
         // At the refresh rate (or a limit that does not divide it) there is no cadence to keep: each buffer is shown when
         // ready. Given times there, a GPU-bound Anbernic at 49 FPS of 60 had 6 % of its buffers dropped (two taken in one
         // vsync) and more frames shown twice.
@@ -283,7 +300,17 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         // (after a hitch, a frame more than a period late, the next frame starts the cadence again, a vsync after the
         // hitch's at the least: the hitch already broke it, and kept the slots would stay late by the hitch's whole jump
         // until the phase took it back, 30 to 50 s after a load)
-        const int64_t want = p.last_frame_slot + (p.anew ? period : n * period);
+        const int64_t want = p.last_frame_slot + (p.anew ? period : [&] {
+            int64_t step = n;
+            if (g_frac_step > 0.0) {  // (fractional cadence: the odd vsync of the average, kept round)
+                p.frac += g_frac_step;
+                if (p.frac >= 1.0) {
+                    p.frac -= 1.0;
+                    step += 1;
+                }
+            }
+            return step * period;
+        })();
         late = p.last_frame_slot != 0 && want < earliest;
         if (late) jump = earliest - want;
         p.anew = late && jump > period;

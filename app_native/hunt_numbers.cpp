@@ -47,8 +47,8 @@ const Style& style(std::int64_t now_ns) {
                                     {"small", "medium", "large"}, 1)];
         s.colour = kColours[key_index(app_setting("Graphics", "DamageNumberColour", "white"),
                                       {"white", "yellow", "red", "blue", "green"}, 0)];
-        s.style = key_index(app_setting("Graphics", "DamageNumberStyle", "classic"),
-                            {"classic", "outline", "compact", "burst"}, kStyleClassic);
+        s.style = key_index(app_setting("Graphics", "DamageNumberStyle", "wilds"),
+                            {"classic", "outline", "compact", "burst", "wilds"}, kStyleWilds);
     }
     return s;
 }
@@ -74,7 +74,9 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float size = style == kStyleCompact ? step(.72f) : style == kStyleBurst ? step(1.1f) : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
     const double life = style == kStyleCompact ? kCompactSeconds : Port::HuntAids::kNumberSeconds;
-    const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f : 1.f;
+    const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
+                        : style == kStyleWilds ? .9f
+                                               : 1.f;
     for (const Port::HuntAids::Number& n : Port::HuntAids::Numbers()) {
         if (!n.shown) continue;
         const std::int64_t since = style == kStyleBurst ? n.last_ns : n.born_ns;  // (a run lasts from its last hit)
@@ -87,10 +89,12 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         HuntNumberDrawn d;
         d.x = top.x + n.x * top.w + jitter;
         d.y = top.y + n.y * top.h - rise;
-        d.size = (style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs ? big : size;
+        d.size = (style == kStyleOutlined || style == kStyleBurst || style == kStyleWilds) && now_ns - since < kJumpNs ? big : size;
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
         d.value = n.value;
         d.hits = n.hits;
+        d.kind = n.kind;
+        d.crit = n.crit;
         out.push_back(d);
     }
     return out;
@@ -111,8 +115,18 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         const ImVec2 size = font->CalcTextSizeA(d.size, 1e9f, 0, text);
         const ImVec2 at(d.x - size.x * .5f, d.y - size.y * .5f);
         const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
-        // the outline, as the game's own white numbers on dark (Outlined: thicker, with a second ring of shadow)
-        const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f : look.style == kStyleCompact ? .06f : .07f));
+        // (Wilds) the colour by what the hit was: a soft part yellow, a hard one white, fixed damage red; the player's
+        // colour does not apply here
+        ImU32 colour = look.colour;
+        if (look.style == kStyleWilds)
+            colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 214, 60, 0)
+                     : d.kind == Port::HuntAids::kHitFixed ? IM_COL32(235, 72, 58, 0)
+                                                           : IM_COL32(250, 250, 250, 0);
+        // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
+        const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
+                                              : look.style == kStyleCompact   ? .06f
+                                              : look.style == kStyleWilds     ? .10f
+                                                                              : .07f));
         static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
         if (look.style == kStyleOutlined)
             for (int k = 0; k < 8; ++k)
@@ -121,7 +135,15 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         for (int k = 0; k < 8; ++k) {
             dl->AddText(font, d.size, ImVec2(at.x + DX[k] * o, at.y + DY[k] * o), IM_COL32(0, 0, 0, a * 3 / 4), text);
         }
-        dl->AddText(font, d.size, at, look.colour | IM_COL32(0, 0, 0, a), text);
+        dl->AddText(font, d.size, at, colour | IM_COL32(0, 0, 0, a), text);
+        if (look.style == kStyleWilds && d.crit != 0) {
+            // (Wilds) the crit's marker: a small four-point star over the number on a positive crit (pink), under it on
+            // a negative one (blue)
+            const float s = std::max(3.f, d.size * .16f);
+            const float cy = d.crit > 0 ? at.y - s * 1.3f : at.y + size.y + s * 1.3f;
+            const ImU32 mark = d.crit > 0 ? IM_COL32(255, 90, 130, a) : IM_COL32(100, 170, 255, a);
+            dl->AddQuadFilled(ImVec2(d.x, cy - s), ImVec2(d.x + s, cy), ImVec2(d.x, cy + s), ImVec2(d.x - s, cy), mark);
+        }
         if (look.style == kStyleBurst && d.hits > 1) {  // how many hits the run holds
             char k[16];
             std::snprintf(k, sizeof k, "x%d", d.hits);

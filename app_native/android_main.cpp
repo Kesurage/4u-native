@@ -58,6 +58,7 @@
 #include "first_run.h"
 #include "frame_gen.h"
 #include "fsr1.h"
+#include "topfx.h"
 #include "game_options.h"
 #include "gpu_driver.h"
 #include "perf_hint.h"
@@ -581,6 +582,7 @@ void ApplyFsr1() {
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
     fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "fsr1") && !ps1,
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
+    topfx_set();  // (1.1: [Graphics] Upscale = sgsr1, Bloom, BloomStrength, BloomThreshold: topfx.h)
 }
 
 }  // namespace
@@ -1251,6 +1253,7 @@ int main(int argc, char* argv[]) {
                 second_screen_reset();
                 frame_gen_reset();
                 fsr1_reset();
+                topfx_reset();
                 shown_sequence = 0;
                 Logf("the renderer's device was reset: the screens' textures are made again");
                 break;
@@ -1564,7 +1567,9 @@ int main(int argc, char* argv[]) {
                     made_view.top = true;
                     made_view.source = SDL_FRect{0, 0, fw, fh};
                     made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
-                    if (!fsr1_draw(renderer, made_view, top, win_w, win_h)) shared_screens_draw(made_view, top, win_w, win_h);
+                    if (!fsr1_draw(renderer, made_view, top, win_w, win_h) &&
+                        !topfx_draw(renderer, made_view, top, win_w, win_h))
+                        shared_screens_draw(made_view, top, win_w, win_h);
                 }
                 if (layout.bottom_shown) {
                     if (town_large) {
@@ -1598,7 +1603,8 @@ int main(int argc, char* argv[]) {
                 top.y -= row;
                 top.h += row;
             }
-            if (!fsr1_draw(renderer, top_view, top, win_w, win_h)) shared_screens_draw(top_view, top, win_w, win_h);  // (FSR 1: fsr1.h)
+            if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h))
+                shared_screens_draw(top_view, top, win_w, win_h);  // (FSR 1: fsr1.h; SGSR 1 and the bloom: topfx.h)
         }
         shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());
         if (layout.bottom_shown) {

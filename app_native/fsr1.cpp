@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "shared_screens.h"
+#include "topfx.h"
 
 namespace {
 
@@ -269,6 +270,7 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
+    topfx_bloom(renderer, g.up.sdl, pw, ph);  // ([Graphics] Bloom: on the upright picture, before EASU scales it)
     // (the GL state SDL's renderer leaves, put back after the passes: SDL keeps its own copy of it)
     GLint fbo = 0, prog = 0, active = 0, vp[4] = {}, tex0 = 0, buf = 0, attr[3] = {};
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);

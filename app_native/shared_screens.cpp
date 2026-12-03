@@ -12,6 +12,7 @@
 #include "shared_screens.h"
 
 #include "colour_filter.h"
+#include "app_settings.h"
 
 #include "mh4n/pacing_trace.h"
 
@@ -112,6 +113,7 @@ bool g_target_programs_tried = false;
 ColourAdjust g_colour{};
 bool g_colour_on = false;
 ColourMatrix g_colour_matrix{};
+float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch; kFilterCode's u_grade)
 TargetProgram g_filter_target_programs[2];  // (the render target's, with the filter: made the first time it is on)
 bool g_filter_target_tried = false;
 // A screen SDL would draw, with the filter: its quad, its part of the texture, its alpha mod
@@ -198,12 +200,38 @@ void main() {
     %sgl_FragColor = vec4(c, t.a * u_alpha);
 }
 )";
-// The filter in a fragment shader (GLSL ES 1.00): three rows and the gamma (colour_filter.h ColourMatrix)
+// The filter in a fragment shader (GLSL ES 1.00): three rows and the gamma (colour_filter.h ColourMatrix), and the
+// colour grade ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, in u_grade): the ACES filmic tonemap (Stephen
+// Hill's fit, as TheRealMJP/BakingLab's ACES.hlsl, MIT) round linear light, and a vibrant lift of the chroma round the
+// luma (Wilds-vibrant: the picture's colours stronger without the whites shifting)
 constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
+uniform float u_grade;
+vec3 Aces(vec3 c) {
+    mat3 to_rrt = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+    mat3 to_out = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+    vec3 v = to_rrt * c;
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(to_out * (a / b), 0.0, 1.0);
+}
 vec3 Filter(vec3 c) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
-    return clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
+    vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
+    if (u_grade > 0.5) {
+        vec3 g = r;
+        if (u_grade < 1.5 || u_grade > 2.5) {
+            g = pow(g, vec3(2.2));
+            g = Aces(g);
+            g = pow(g, vec3(1.0 / 2.2));
+        }
+        if (u_grade > 1.5) {
+            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+            g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
+        }
+        r = g;
+    }
+    return r;
 }
 )";
 constexpr const char* kTextureVertex = R"(
@@ -524,12 +552,22 @@ TextureProgram MakeTextureProgram(bool external) {
     return p;
 }
 
-// The colour filter's uniforms (the rows and the gamma: colour_filter.h) into the program in use
+// The colour filter's uniforms (the rows and the gamma: colour_filter.h, and the grade's u_grade) into the program in use
 void SetFilterUniforms(GLint f0, GLint f1, GLint f2, GLint fg) {
     glUniform4fv(f0, 1, g_colour_matrix.row[0]);
     glUniform4fv(f1, 1, g_colour_matrix.row[1]);
     glUniform4fv(f2, 1, g_colour_matrix.row[2]);
     glUniform1f(fg, g_colour_matrix.gamma);
+    // ([Graphics] ColourGrade) the filter's programs have u_grade; the others do not (-1, nothing set). A few calls a
+    // frame: the location looked up once per program, cached
+    static GLint prog = 0, grade = -1;
+    GLint cur = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
+    if (cur != prog) {
+        prog = cur;
+        grade = prog != 0 ? glGetUniformLocation(prog, "u_grade") : -1;
+    }
+    if (grade >= 0) glUniform1f(grade, g_grade);
 }
 
 bool HasExtension(const char* list, const char* name);
@@ -1644,9 +1682,17 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
 }
 
 void shared_screens_set_colour(const ColourAdjust& colour) {
-    if (!std::memcmp(&colour, &g_colour, sizeof colour)) return;
+    // ([Graphics] ColourGrade: off, aces, vibrant, punch) the grade rides the colour filter's programs, so it shows on
+    // every screen draw; on its own (the matrix neutral) it turns the filter's variant on with the rows neutral
+    const std::string grade = app_setting("Graphics", "ColourGrade", "off");
+    const float want = !strcasecmp(grade.c_str(), "aces") ? 1.0f
+                       : !strcasecmp(grade.c_str(), "vibrant") ? 2.0f
+                       : !strcasecmp(grade.c_str(), "punch")   ? 3.0f
+                                                               : 0.0f;
+    if (!std::memcmp(&colour, &g_colour, sizeof colour) && want == g_grade) return;
     g_colour = colour;
-    g_colour_on = !colour_neutral(&colour);
+    g_grade = want;
+    g_colour_on = !colour_neutral(&colour) || g_grade > 0.5f;
     if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
 }
 
