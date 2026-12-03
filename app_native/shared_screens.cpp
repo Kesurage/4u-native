@@ -14,6 +14,8 @@
 #include "colour_filter.h"
 #include "app_settings.h"
 
+#include <strings.h>  // strcasecmp
+
 #include "mh4n/pacing_trace.h"
 
 #include <EGL/egl.h>
