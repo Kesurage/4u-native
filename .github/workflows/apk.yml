@@ -1,0 +1,41 @@
+# The APK on GitHub's servers, for a phone with no PC of its own: the G100 patch of patches/
+# (4u-native #55 and #104) applied to the checkout, the app built by scripts/build_sdl3.sh and
+# scripts/build_apk.sh (as scripts/ci_apk.sh runs them), and the APK out as a pre-release of the
+# run (a phone's browser under Releases, no login) and as the run's artifact (a login's fallback).
+# The signing key, the same one every run, is the repo's own KEYSTORE_B64 secret; without it the
+# APK takes the runner's debug key, a new one each run (a reinstall between runs, with the saves
+# exported first: gear, System, Your game, Export save).
+name: APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: The signing key (the same one every run)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > android/mh4u.keystore
+            printf '%s\n' 'storePassword=mh4u-ci' 'keyAlias=mh4u' 'keyPassword=mh4u-ci' > android/keystore.properties
+          else
+            echo "no KEYSTORE_B64 secret: the APK takes the runner's debug key, a new one each run"
+          fi
+      - name: The APK (the patch applied, the app built, out as a pre-release of the run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci_apk.sh
+      - name: The APK as the run's artifact (a fallback of the pre-release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: android/app/build/outputs/apk/*/*.apk
+          if-no-files-found: error
