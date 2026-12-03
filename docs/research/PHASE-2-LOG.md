@@ -41,6 +41,18 @@ clean on HEAD; version bumped inside it)
 CI builds the APK from `main` on push (the G100 patch applied by `scripts/ci_apk.sh`), out as the run's pre-release
 (`g100-*`) with the artifact as fallback. This push is the final 1.1-g100 build.
 
+## The release (SHIPPED)
+The final build's tag: **g100-11** (run 47149219260, green) — `app-release.apk` 8 MB, prerelease, the notes saying
+what 1.1-g100 holds. Install it over the last build; the saves stay.
+
+Three iterations to green after the Phase-2 code (each a real find, all fixed):
+1. The G100 patch had absorbed the Phase-2 work (applied in the worktree while it was written), so it was redundant
+   against the tree — the CI's apply of it failed. Declared the fixes committed (they were), retired the patch to a
+   comment stub, and taught ci_apk.sh's loop `--allow-empty`.
+2. A duplicate member: the Draft already had a `bloom` of the game's own (the picture filters' switch, mh4u.ini's
+   bloom) — ours is `bloom_glow` now.
+3. The release notes now say the 1.1-g100 story, not just the G100 fixes.
+
 ## Earlier phases
 - Phase 0+1 (the fractional cadence, SGSR 1, bloom, colour grade, Wilds numbers): `PHASE-0-1-LOG.md`
 - Research: `RESEARCH-LOG.md`, `4u-native-research-report.docx/.pdf`
