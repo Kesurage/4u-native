@@ -14,19 +14,19 @@ index c2aaa92..2ff480c 100644
              abiFilters 'arm64-v8a'
          }
 diff --git a/app_native/android_main.cpp b/app_native/android_main.cpp
-index 565edd0..428a127 100644
+index 81c77eb..c67946a 100644
 --- a/app_native/android_main.cpp
 +++ b/app_native/android_main.cpp
-@@ -579,7 +579,7 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
+@@ -580,7 +580,7 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
  void ApplyFsr1() {
      const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                       app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
 -    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "fsr1") && !ps1,
 +    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1") && !ps1,
               std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
+     topfx_set();  // (1.1: [Graphics] Upscale = sgsr1, Bloom, BloomStrength, BloomThreshold: topfx.h)
  }
- 
-@@ -828,6 +828,12 @@ int main(int argc, char* argv[]) {
+@@ -830,6 +830,12 @@ int main(int argc, char* argv[]) {
      });
      perf_hint_thread(PERF_RENDER);
      thread_place_role(PLACE_PRESENT);
@@ -107,7 +107,7 @@ index 02a4e72..90e9e35 100644
      int x[7], count = 0;
      const char* p = v.c_str();
 diff --git a/app_native/settings_panel.cpp b/app_native/settings_panel.cpp
-index 83e13a9..30e67d9 100644
+index 83e13a9..b0f05c9 100644
 --- a/app_native/settings_panel.cpp
 +++ b/app_native/settings_panel.cpp
 @@ -222,10 +222,13 @@ struct Draft {
