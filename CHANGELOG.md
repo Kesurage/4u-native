@@ -2,6 +2,51 @@
 
 [Español más abajo](#español)
 
+## 1.1.6-g100
+
+It installs over 1.1.5; your code library stays valid.
+
+The bloom is YOUR plan this time, and the log you sent proved it: with the game's engine bloom on, your
+phone ran 39-43 FPS; the moment it went off, 54-57. The engine's bloom costs your MT6789 ~15 FPS - so it
+never runs again (the port skips its pass for good). The Bloom row (Screen filters, Gameplay's settings)
+now means OUR tuned bloom: on (as the app comes), the quarter-resolution chain with a VERTICAL mask, your
+own numbers - the sky's top band at an eighth of the strength ("a quarter of a half from native"), the
+ground's bottom band nothing at all, the middle (weapons, monsters, fires) in full; strength 90, threshold
+62 by default, both rows beside it. A weapon's shine glows plainly; the sky whispers; the ground stays
+dark. Off: neither bloom.
+
+The numbers' look is Wilds' own, alive: each one lands with a spring (easeOutBack: it pops past its size
+and settles back, a wobble as it lands) instead of a flat fade-up, at whole pixels (sharp - a touch
+smaller, 0.85 of the size, "not too small but sharp enough"). Fixed damage now reads in square brackets
+[25], a hard part wears a slashed ring (the null sign - a part that takes nothing), a negative crit gets
+its minus line and a positive one its star.
+
+Not finished this round (next release): the accuracy work (splitting same-frame multi-hit drops into
+per-hit numbers) and motion smoothing in frame generation - both documented in PHASE-8-LOG as the next
+steps; the damage math itself is unchanged from 1.1.5.
+
+## 1.1.6-g100
+
+Se instala encima de la 1.1.5; tu librería de código sigue sirviendo.
+
+El bloom es TU plan esta vez, y el log que mandaste lo probó: con el bloom del motor encendido, tu teléfono
+corría a 39-43 FPS; apenas lo apagaste, 54-57. El bloom del motor cuesta unos 15 FPS en tu MT6789 - así
+que nunca más corre (el port se salta su pase para siempre). La fila Bloom (filtros de pantalla, en
+Jugabilidad) ahora significa NUESTRO bloom ajustado: encendido (como viene la app), la cadena a un cuarto
+de resolución con la máscara VERTICAL, tus propios números - la banda del cielo a un octavo de la fuerza
+("un cuarto de la mitad del nativo"), la del suelo nada, el medio (armas, monstruos, fuegos) completo;
+fuerza 90, umbral 62 de fábrica, ambas filas al lado. El brillo de un arma se ve claro; el cielo susurra;
+el suelo queda oscuro. Apagado: ningún bloom.
+
+El look de los números es el de Wilds, vivo: cada uno aterriza con un resorte (easeOutBack: salta past su
+tamaño y se asienta, un vaivén al caer) en vez de un simple fundido, en píxeles enteros (nítido - un toque
+más chico, 0.85 del tamaño). El daño fijo va entre corchetes [25], una parte dura lleva su anillo tachado
+(el signo nulo), un crítico negativo su línea de menos y uno positivo su estrella.
+
+No terminado esta rueda (próxima entrega): la exactitud (separar los golpes múltiples del mismo cuadro en
+números por golpe) y el suavizado de movimiento en la generación de cuadros - ambos anotados en el
+PHASE-8-LOG como pasos siguientes; la matemática del daño sigue como en la 1.1.5.
+
 ## 1.1.5-g100
 
 It installs over 1.1.4; your code library stays valid.

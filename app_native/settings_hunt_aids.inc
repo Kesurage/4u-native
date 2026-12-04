@@ -73,10 +73,12 @@ void hunt_aids_rows(std::vector<Row>& r) {
         "una parte dice su blandura: amarillo muy por encima de la racha del monstruo, blanco-grisáceo muy por debajo, "
         "blanco entre medias), rojo para el daño fijo (los cartuchos de la lanza pistola, el Fuego de Wyvern, las "
         "bombas, el veneno - el daño que no toma parte), una estrellita sobre el número en un golpe crítico y debajo "
-        "en uno negativo, el número entra con un destello y un salto con el contorno grueso, y su tamaño por el daño "
-        "mismo (25 chico, 100 grande, 400 el más grande - la misma escala para todo monstruo y arma). Los primeros "
-        "tres golpes a una parte aún no dicen nada (blanco). Las filas del tamaño y el color no se muestran aquí: el "
-        "daño de cada golpe las define.");
+        "en uno negativo, el número aterriza con un resorte (salta past su tamaño y se asienta, un vaivén "
+        "al caer) en píxeles enteros (nítido, un poco más chico que antes), el daño fijo entre corchetes [25], "
+        "una parte dura con su anillo tachado, un crítico negativo con su línea de menos y uno positivo con su "
+        "estrella - y su tamaño por el daño mismo (25 chico, 100 grande, 400 el más grande - la misma escala "
+        "para todo monstruo y arma). Los primeros tres golpes a una parte aún no dicen nada (blanco). Las "
+        "filas del tamaño y el color no se muestran aquí: el daño de cada golpe las define.");
     // the monsters' health bars (mh4u.ini monster_health_bar: mh4n's HuntAids::Healths(), drawn by hunt_bars.cpp)
     add_switch(r, "hunt.bar", en_es("Monster health bars", "Barra de vida de los monstruos"),
                &s.draft.monster_health_bar, "monster_health_bar");

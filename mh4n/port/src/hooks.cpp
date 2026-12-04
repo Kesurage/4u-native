@@ -2231,7 +2231,13 @@ void FilterRender(RCtx* ctx, RFunc original) {
         if (SCREEN_FILTERS[i].vtable != vtable) {
             continue;
         }
-        if (SCREEN_FILTERS[i].option & options.filters_off) {
+        // (1.1.6) the ENGINE's bloom never runs: the app's tuned bloom (mh4u.ini's bloom row, app side -
+        // quarter-res chain, vertical mask) is the bloom when the row is on, and nothing when it is off;
+        // the engine's own pass cost the player's phone ~15 FPS (their log: 39-43 with it on, 54-57 off)
+        // for a glow our chain gives for a fraction of that. The bloom row turning the pass "off" is now
+        // the same thing twice over - the other filters keep their own rows.
+        const bool bloom_pass = SCREEN_FILTERS[i].option == FILTER_BLOOM;
+        if (bloom_pass || (SCREEN_FILTERS[i].option & options.filters_off)) {
             filters_skipped |= 1u << i;
             rc_hook_return(ctx);
             return;

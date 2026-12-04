@@ -72,10 +72,15 @@ std::int64_t steady_ns() {
 std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int64_t now_ns, float text_height, int style) {
     std::vector<HuntNumberDrawn> out;
     if (top.w <= 0 || top.h <= 0) return out;
-    // (the sizes: a few fixed steps of the player's, never one that changes every frame: each is baked once)
+    // (the sizes: a few fixed steps of the player's, never one that changes every frame: each is baked once.
+    // 1.1.6, Wilds: .85 of the base - the player's "a bit smaller, not too small but sharp enough" - with
+    // the pixel snap at the draw, which is what reads sharp: a whole number of pixels, no half-blurred edges)
     const float base = std::max(8.f, std::floor(text_height * top.h + .5f));
     auto step = [&](float k) { return std::max(8.f, std::floor(base * k + .5f)); };
-    const float size = style == kStyleCompact ? step(.72f) : style == kStyleBurst ? step(1.1f) : base;
+    const float size = style == kStyleCompact ? step(.72f)
+                       : style == kStyleBurst  ? step(1.1f)
+                       : style == kStyleWilds  ? step(.85f)  // (1.1.6: a touch smaller, the sharpness carries it)
+                                                : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
     const float crit_size = step(1.45f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
     const double life = style == kStyleCompact ? kCompactSeconds
@@ -98,16 +103,24 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         if (t > 1) continue;
         t = std::max(t, 0.f);
         const float age = std::clamp((float)((double)(now_ns - n.born_ns) / 1e9 / life), 0.f, 1.f);
-        const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age));  // (eased: fast at first)
+        // (1.1.6) the rise, EASED OUT: it travels its road in the first third and settles after (cubic
+        // ease-out: fast off the hit, gliding to rest) - the "fluid" the flat linear rise of before was not
+        const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age));
         const float jitter = style == kStyleBurst ? 0.f : (float)((int)(n.id * 37u % 9u) - 4) * kJitter * top.w;
         // (Wilds) the number's first sixth of a second (1.1.4: 0.16 s, 1.1's 0.10 was over in six frames at 60 and
         // read as "plain with no animations"): it pops in from 45 % of its size with a quarter more alpha (a fade-up,
-        // not an appearance out of nowhere, the punch of the hit), and the crit's star sweeps in from a quarter size
+        // not an appearance out of nowhere, the punch of the hit), and the crit's star sweeps in from a quarter size.
+        // (1.1.6) the pop is now an OVERSHOOT SPRING: easeOutBack, the number comes up past its size and settles
+        // back - the punch of a hit that lands, not a linear fade-up; and a wobble rides it in (a sine over the
+        // spring's window, damped out), so a number that lands reads as one thing moving, alive.
         const bool pop = style == kStyleWilds && now_ns - since < kWildsPopNs;
+        const float pk = pop ? (float)((double)(now_ns - since) / (double)kWildsPopNs) : 1.f;  // 0..1 of the pop
+        const float spring = 1.f + 2.7f * pk * pk * pk - 1.7f * pk * pk;  // (easeOutBack: overshoots ~1.1, settles 1)
+        const float wobble = pop ? std::sin(pk * 9.42477f) * (1.f - pk) * .06f : 0.f;  // (3 swings, dying out)
         HuntNumberDrawn d;
-        d.x = top.x + n.x * top.w + jitter;
+        d.x = top.x + n.x * top.w + jitter + wobble * top.w;  // (the wobble sways it as it lands)
         d.y = top.y + n.y * top.h - rise;
-        d.size = pop ? size * (.45f + .55f * (float)((double)(now_ns - since) / (double)kWildsPopNs)) : size;
+        d.size = pop ? size * (.45f + .55f * spring) : size;
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
@@ -140,9 +153,19 @@ void hunt_numbers_draw(const SDL_FRect& top) {
     dl->PushClipRect(ImVec2(top.x, top.y), ImVec2(top.x + top.w, top.y + top.h), true);
     for (const HuntNumberDrawn& d : numbers) {
         char text[16];
+        // (1.1.6, Wilds) the player's glyph asks, each hit-kind's own mark: fixed damage reads [25] (the
+        // square brackets of a fixed, unconditional number - Wilds' own way with them), a hard part wears
+        // the null sign (a slashed O: a part that takes nothing), a negative crit gets a minus line under it,
+        // a positive one keeps the star. Plain text for the rest - the mark is the kind, one look at it.
+        const bool brackets = look.style == kStyleWilds && d.kind == Port::HuntAids::kHitFixed;
         std::snprintf(text, sizeof text, "%d", d.value);
         const ImVec2 size = font->CalcTextSizeA(d.size, 1e9f, 0, text);
-        const ImVec2 at(d.x - size.x * .5f, d.y - size.y * .5f);
+        // (1.1.6) the pixel snap - "sharp enough": the glyphs drawn at whole pixels (the text's top left at
+        // an integer), so the font's own edges stay crisp at .85 of the size, where half-pixel offsets blur
+        ImVec2 at(d.x - (size.x + (brackets ? d.size * .84f : 0)) * .5f, d.y - size.y * .5f);
+        if (look.style == kStyleWilds) {
+            at.x = std::floor(at.x), at.y = std::floor(at.y);  // (the snap: whole pixels, sharp)
+        }
         const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
         // (Wilds) the colour by what the hit was: a soft part yellow, a hard one white, fixed damage red; the player's
         // colour does not apply here
@@ -170,6 +193,47 @@ void hunt_numbers_draw(const SDL_FRect& top) {
             dl->AddText(font, d.size, ImVec2(at.x + DX[k] * o, at.y + DY[k] * o), IM_COL32(0, 0, 0, a * 3 / 4), text);
         }
         dl->AddText(font, d.size, at, colour | IM_COL32(0, 0, 0, a), text);
+        // (1.1.6, Wilds) the glyphs, drawn as shapes (crisper than any font's bracket at this size):
+        // [25] for fixed damage - two bracket strokes either side, the number inside them, red as it is;
+        // a hard part wears the null sign, a ring with a slash (a part that takes nothing); a negative
+        // crit gets a short minus line under the number's left (the game's own -25 % roll); a positive
+        // one keeps the star above. The shapes follow the number's own colour and outline.
+        if (look.style == kStyleWilds) {
+            const ImU32 gcol = colour | IM_COL32(0, 0, 0, a);
+            const ImU32 gout = IM_COL32(0, 0, 0, a * 3 / 4);
+            const float h = size.y, w2 = std::max(2.f, d.size * .09f);  // (a stroke's width)
+            if (brackets) {  // [25]: a vertical stroke each side of the number, a short arm at its top
+                const float arm = h * .28f, gap = d.size * .16f;
+                const float sides[2] = {at.x - w2 - gap, at.x + size.x + gap};  // (left, right)
+                for (const float x : sides) {
+                    const bool left = x < at.x;
+                    for (int k = 0; k < 8; ++k)  // (the outline ring, then the strokes)
+                        dl->AddRectFilled(ImVec2(x + DX[k] - .5f, at.y + DY[k] - .5f),
+                                          ImVec2(x + w2 + DX[k] + .5f, at.y + h + DY[k] + .5f), gout);
+                    dl->AddRectFilled(ImVec2(x, at.y), ImVec2(x + w2, at.y + h), gcol);          // the stroke
+                    dl->AddRectFilled(ImVec2(left ? x - arm : x + w2, at.y),                     // the top arm
+                                      ImVec2(left ? x + w2 : x + w2 + arm, at.y + w2), gcol);
+                }
+            }
+            if (d.kind == Port::HuntAids::kHitHard) {  // the null sign: a ring, slashed
+                const float r = h * .34f;
+                const float ox = at.x - r * 2.2f, oy2 = at.y + h * .5f;  // (left of the number)
+                for (int k = 0; k < 8; ++k) {
+                    const float dx2 = DX[k] * w2, dy2 = DY[k] * w2;
+                    dl->AddCircle(ImVec2(ox + dx2, oy2 + dy2), r, gout, 16, w2 + 1.f);
+                }
+                dl->AddCircle(ImVec2(ox, oy2), r, gcol, 16, w2);
+                const float s = r * .7071f;  // (the slash, corner to corner)
+                dl->AddLine(ImVec2(ox - s, oy2 + s), ImVec2(ox + s, oy2 - s), gout, w2 + 1.f);
+                dl->AddLine(ImVec2(ox - s, oy2 + s), ImVec2(ox + s, oy2 - s), gcol, w2);
+            }
+            if (d.crit < 0) {  // a negative roll: the minus line, under the number's left
+                const float lw = h * .42f, x0 = at.x + size.x * .08f, y0 = at.y + h + h * .22f;
+                for (int k = 0; k < 8; ++k)
+                    dl->AddLine(ImVec2(x0 + DX[k], y0 + DY[k]), ImVec2(x0 + lw + DX[k], y0 + DY[k]), gout, w2 + 1.f);
+                dl->AddLine(ImVec2(x0, y0), ImVec2(x0 + lw, y0), gcol, w2);
+            }
+        }
         // (Wilds, 1.1.5) the hit's own flash: a soft ring where it landed, over the number's first quarter second,
         // fading out as the number settles - the punch Wilds' own numbers carry that a bare AddText never will
         // (the player: "the visuals and sprites of the numbers are plain"). Nothing but the one quad, no sprites.
@@ -182,13 +246,14 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 dl->AddCircleFilled(ImVec2(d.x, d.y), r * .35f, flash, 12);
             }
         }
-        if (look.style == kStyleWilds && d.crit != 0) {
-            // (Wilds) the crit's marker: a four-point star over the number on a positive crit (pink), under it on a
-            // negative one (blue), sweeping in over the number's first tenth of a second (a quarter of its size up)
+        if (look.style == kStyleWilds && d.crit > 0) {
+            // (Wilds) the crit's marker: a four-point STAR over the number on a positive crit (pink, its
+            // own sweep-in over the first tenth of a second); a negative one keeps the minus line (drawn
+            // above, blue) - the star and the line, one glance says which roll the hit took
             const float pop = (float)std::clamp((double)(now - d.born_ns) / 100000000.0, 0.25, 1.0);
             const float s = std::max(3.f, d.size * .16f * pop);
-            const float cy = d.crit > 0 ? at.y - s * 1.3f : at.y + size.y + s * 1.3f;
-            const ImU32 mark = d.crit > 0 ? IM_COL32(255, 90, 130, a) : IM_COL32(100, 170, 255, a);
+            const float cy = at.y - s * 1.3f;
+            const ImU32 mark = IM_COL32(255, 90, 130, a);
             dl->AddQuadFilled(ImVec2(d.x, cy - s), ImVec2(d.x + s, cy), ImVec2(d.x, cy + s), ImVec2(d.x - s, cy), mark);
         }
         if (look.style == kStyleBurst && d.hits > 1) {  // how many hits the run holds

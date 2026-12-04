@@ -225,7 +225,6 @@ void first_run_fill(const std::string& ini_path) {
     };
     static const std::pair<const char*, const char*> kDefaults[] = {{"fps", "60"}, {"widescreen", "match"}, {"kick", "ZR"}, {"target", "ZL"},
                                                                      {"single_screen", kSingleScreenDefault}};
-    std::string added;
     for (const auto& [key, value] : kDefaults) {
         if (has(key)) continue;
         lines.push_back(std::string(key) + " = " + value);
