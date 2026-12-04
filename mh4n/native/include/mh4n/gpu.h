@@ -89,6 +89,17 @@ public:
     virtual void VBlank(u32 screen) = 0;
 };
 
+// (1.1.9) The bloom's drawn brightness, as the renderer tones it (the app's "tone down its
+// intensity" side option): 1.0 exactly as the game draws it, less dimmer, more brighter. The game's
+// own bloom values are untouched; what the bloom's passes add to the picture is scaled where the
+// renderer composites them. The native GPU implements it; FindGpu<BloomToneControl> reaches it
+// through the renderer's queue wrapper.
+class BloomToneControl {
+public:
+    virtual ~BloomToneControl() = default;
+    virtual void SetBloomTone(float scale) = 0;
+};
+
 // A GPU that runs another one (the renderer thread's queue, gpu/queue): what it wraps, for the lookups made while
 // setting up (present::FindDisplay, the steps that attach to the GPU). Calling the wrapped GPU's own methods from
 // another thread is the wrapper's business; these lookups only take its address and, before frames flow, add sinks.

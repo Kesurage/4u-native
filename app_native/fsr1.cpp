@@ -9,7 +9,6 @@
 #include <cstring>
 
 #include "shared_screens.h"
-#include "topfx.h"
 
 namespace {
 
@@ -296,11 +295,10 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     // (1.1.2) the bloom's half-size result, for EASU to add as it scales: the old path ran the whole chain back into the
     // upright picture first (a combine and a copy-back pass, both the picture's full size, on top of the quarter-res
     // chain - the fps the player lost turning the bloom on). Gain 0 or the bloom off: none made, nothing added.
+    // (1.1.9) the tuned chain is gone: the bloom the picture carries is the game's own, drawn by the
+    // engine inside the picture (mh4u.ini's bloom, the Engine bloom rows); EASU adds nothing.
     GLuint bloom_tex = 0;
-    int bloom_w = 0, bloom_h = 0;
     float bloom_gain = 0.0f;
-    if (g.on)
-        topfx_bloom_result(renderer, g.up.sdl, pw, ph, &bloom_tex, &bloom_w, &bloom_h, &bloom_gain);
     // (the GL state SDL's renderer leaves, put back after the passes: SDL keeps its own copy of it)
     GLint fbo = 0, prog = 0, active = 0, vp[4] = {}, tex0 = 0, buf = 0, attr[3] = {};
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);

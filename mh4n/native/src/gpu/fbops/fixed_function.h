@@ -51,7 +51,10 @@ struct DynamicState {
 
     bool operator==(const DynamicState&) const = default;
 };
-DynamicState MakeDynamicState(const pica::PicaState& state);
+// `bloom_tone` (1.1.9) scales the blend constants (the bloom's passes add their glow with the
+// constant colour as their blend factor; 1.0: exactly as the game draws it). Calls with the
+// default leave the constants untouched.
+DynamicState MakeDynamicState(const pica::PicaState& state, float bloom_tone = 1.0f);
 
 // Calls SetBlendConstants, SetStencilReference and SetStencilMasks on the recorder (rhi.h: a draw whose pipeline blends
 // with a constant factor or tests the stencil must be preceded by them in its recorder; call it once per recorder

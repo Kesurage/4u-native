@@ -492,17 +492,13 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 void topfx_set() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    // (1.1.6) the tuned bloom, ONE key for it and the engine's pass: mh4u.ini's own bloom row. On: the
-    // ENGINE's pass never runs (the port's filter hook skips it for good - it cost the player's phone
-    // ~15 FPS, their log's own numbers) and OUR quarter-res chain with the vertical mask runs in its
-    // place. Off: neither. The strength and threshold stay the app ini's rows. (An old ini's Bloom=off
-    // from 1.1.5's save: the row reads it as off, honestly - turning the row on once writes bloom=on
-    // back, and the tuned chain comes with it.)
-    const std::string bloom_row = game_option_get("bloom", "on");  // (the row's own text: on unless off)
+    // (1.1.9) the tuned bloom is gone for good, per the player's word ("remove the bloom tuned and fix
+    // the bloom itself... through the original port"): the chain never runs now, whatever any old ini's
+    // rows say (Bloom=on of the tuned days, BloomStrength, BloomThreshold - none read). What glows is
+    // the game's own engine bloom (mh4u.ini's bloom, the Engine bloom rows; its pass restored in the
+    // port) toned by bloom_intensity. SGSR 1 stays: topfx_draw is its path, the bloom dead in it.
     topfx_set_values(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1,
-                     strcasecmp(bloom_row.c_str(), "off") != 0 && !ps1,
-                     std::clamp(app_setting_int("Graphics", "BloomStrength", 90), 0, 100) / 100.0f,
-                     std::clamp(app_setting_int("Graphics", "BloomThreshold", 62), 0, 95) / 100.0f, ps1);
+                     false, 0.0f, 0.6f, ps1);
 }
 
 void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {

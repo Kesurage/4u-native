@@ -847,7 +847,7 @@ void Ps1Downscale(const std::vector<u8>& rgba, u32 width, u32 height, u32 shift,
 
 // ---- the GPU --------------------------------------------------------------------------------------------------------
 
-class Impl final : public NativeGpu, public pica::Backend, public ScaledScreens {
+class Impl final : public NativeGpu, public BloomToneControl, public pica::Backend, public ScaledScreens {
 public:
     Impl(Host& host, const NativeOptions& options)
         : host_(host), options_(options), gx_(host), processor_(host, *this), registry_(&fragment::FeatureRegistry::Global()),
@@ -1693,6 +1693,19 @@ public:
             add(name, value);
         }
         return out;
+    }
+
+    // (1.1.9) The bloom's drawn brightness (BloomToneControl, gpu.h): the app's "tone down its
+    // intensity" side option. The game's own bloom values are untouched; what the bloom's passes
+    // add to the picture is scaled where the renderer composites them - the passes' composite
+    // draws blend with the PICA's constant colour (kBlendConst 0x103) as their factor, and that
+    // constant is the one thing the whole chain reads (each pass adds its fraction of it). 1.0:
+    // exactly as the game draws it; at 0 the glow adds nothing while the passes still run (their
+    // reads and the picture's own drawing unchanged); over 1 brightens past the game's own. Called
+    // from the app's thread before the frames that should show it; applied where the blend
+    // constants are read at each draw, so it needs no pipeline rebuild.
+    void SetBloomTone(float scale) override {
+        bloom_tone_.store(std::clamp(scale, 0.0f, 2.0f), std::memory_order_relaxed);
     }
 
     // The GPU's time per screen, from two timestamps around the work of each (DrawScaledScreen), read without a wait:
@@ -5651,7 +5664,7 @@ private:
         if (depth != nullptr) {
             const rhi::FixedFunctionState& ff = *s.ff;
             const bool stencil = static_cast<DepthFormat>(depth->format) == DepthFormat::D24S8;
-            const fbops::DynamicState dynamic = fbops::MakeDynamicState(*s.draw->state);
+            const fbops::DynamicState dynamic = fbops::MakeDynamicState(*s.draw->state, bloom_tone_.load(std::memory_order_relaxed));
             const bool stencil_written = !stencil || (ff.stencil_test && ff.stencil_front.pass == rhi::StencilOp::Replace &&
                                                       ff.stencil_back.pass == rhi::StencilOp::Replace &&
                                                       (dynamic.stencil_write_mask & 0xFF) == 0xFF);
@@ -6842,7 +6855,10 @@ private:
             // (design: the fragment key holds only the Min/Max halves): not generated. Counted; the pipeline draws without it.
             ++frame_.stubbed_blend_plan;
         }
-        fbops::DynamicState dynamic = fbops::MakeDynamicState(state);
+        // (1.1.9) the blend constants as this draw should read them: the bloom's tone applied (1.0:
+        // exactly the game's own), and the comparison with what the recorder last applied still
+        // catches every change of it - the row is live without a pipeline rebuild.
+        fbops::DynamicState dynamic = fbops::MakeDynamicState(state, bloom_tone_.load(std::memory_order_relaxed));
         if (!dynamic_applied_ || !(dynamic == last_dynamic_) || plan->constants_from_alpha != last_constants_from_alpha_) {
             fbops::ApplyDynamicState(*rec_, dynamic, plan->constants_from_alpha);
             last_dynamic_ = dynamic;
@@ -6976,7 +6992,7 @@ private:
                          regs[texture::kTexture0Format] & 0xF, pica::BitsOf(regs[texture::kTexture0 + 1], 16, 11),
                          pica::BitsOf(regs[texture::kTexture0 + 1], 0, 11), geometry.viewport.x, geometry.viewport.y, geometry.viewport.width, geometry.viewport.height);
                 if (ff.stencil_test) {
-                    const fbops::DynamicState dyn = fbops::MakeDynamicState(state);
+                    const fbops::DynamicState dyn = fbops::MakeDynamicState(state, bloom_tone_.load(std::memory_order_relaxed));
                     MH4N_LOG(Info, kLog, "DRAW   stencil front {}/{}/{} cmp {} back {}/{}/{} cmp {} ref {:x} cmask {:x} wmask {:x}",
                              static_cast<int>(ff.stencil_front.fail), static_cast<int>(ff.stencil_front.pass),
                              static_cast<int>(ff.stencil_front.depth_fail), static_cast<int>(ff.stencil_front.compare),
@@ -8248,6 +8264,7 @@ private:
     const u32 scale_;  // the internal resolution, 1 to kMaxScale
     const bool async_;  // --async-screens
     bool skip_blit_ = false;  // the next display transfer the engine runs is not blitted (TryAsyncTransfer)
+    std::atomic<float> bloom_tone_{1.0f};  // (1.1.9) the bloom's drawn brightness (SetBloomTone): 1.0 as the game draws it
     WritebackCause writeback_cause_ = WritebackCause::Other;
     // --exact-shaders (or MH4N_EXACT_SHADERS=1): the vertex programs' arithmetic to the PICA's last bit (the capture
     // checks); by default the GPU's own dot products, reciprocals and roots

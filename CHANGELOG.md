@@ -2,6 +2,41 @@
 
 [Español más abajo](#español)
 
+## 1.1.9-g100
+
+It installs over 1.1.6; your code library stays valid.
+
+THE BLOOM, THROUGH THE ORIGINAL PORT, AS YOU ASKED. The "Bloom (tuned)" is gone - the row, its
+strength and threshold sliders, the whole tuned chain, removed. What glows now is the game's own
+engine bloom, the 3DS's own pass, running again through the original port: the game's Bloom row
+works again, at once (1.1.6 had forced the engine's pass off, and on your phone the row changed
+nothing - your log this round shows you toggling it four times with no effect).
+
+A SIDE OPTION FOR ITS INTENSITY, your ask: "Bloom brightness" (Graphics and Audio > Upscale
+filter's page), 5 to 200 %, 100 exactly as the game draws it, lower dimmer - the glow toned as it
+is drawn, the game's own values untouched. It applies at once, live under the open menu.
+
+Note, honestly: the engine's own bloom pass costs about 15 FPS on this phone (the 3DS engine's own
+work; the Bloom row that turns it off is yours - the brightness row only tones what it draws).
+
+## 1.1.9-g100
+
+Se instala encima de la 1.1.6; tu librería de código sigue sirviendo.
+
+EL BLOOM, POR EL PUERTO ORIGINAL, COMO PEDISTE. El "Bloom (ajustado)" se fue - la fila, sus
+deslizadores, toda la cadena ajustada, eliminada. Lo que brilla ahora es el bloom propio del motor
+del juego, corriendo otra vez por el puerto original: la fila Bloom del juego vuelve a funcionar,
+al momento (1.1.6 había forzado el pase del motor apagado, y en tu teléfono la fila no cambiaba
+nada - tu log muestra que la cambiaste cuatro veces sin efecto).
+
+UNA OPCIÓN LATERAL PARA SU INTENSIDAD, tu pedido: "Brillo del bloom" (Gráficos y audio > la página
+del Filtro de escalado), de 5 a 200 %, 100 exactamente como lo dibuja el juego, menos más tenue -
+el resplandor ajustado al dibujarse, los valores propios del juego intactos. Se aplica al momento.
+
+Nota, con honestidad: el pase de bloom del motor cuesta unos 15 FPS en este teléfono (trabajo
+propio del motor de la 3DS; la fila Bloom que lo apaga es tuya - la de brillo sólo ajusta lo que
+dibuja).
+
 ## 1.1.6-g100
 
 It installs over 1.1.5; your code library stays valid.

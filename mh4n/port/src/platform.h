@@ -135,8 +135,10 @@ public:
 
     /// The host's own settings that the hooks read or set, by name. "aspect_ratio": "stretch",
     /// "4:3", "16:9", "16:10" or "21:9", how the single-screen layout fits the top screen to the
-    /// window. SetOption returns false for a name or value the host doesn't know; GetOption
-    /// returns "" for a name it doesn't know.
+    /// window. "bloom_intensity" (1.1.9): "0.5" say, the game's own bloom toned as it is drawn
+    /// (1.0 as the game draws it) - the native host tells its renderer's GPU. SetOption returns
+    /// false for a name or value the host doesn't know; GetOption returns "" for a name it
+    /// doesn't know.
     virtual bool SetOption(const std::string& key, const std::string& value) = 0;
     virtual std::string GetOption(const std::string& key) = 0;
 

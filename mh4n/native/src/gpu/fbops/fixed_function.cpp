@@ -8,6 +8,8 @@
 // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project (pica_to_vk.h, vk_rasterizer.cpp)
 // Copyright 2017-2025 Citra Emulator Project / Azahar Emulator Project (regs_framebuffer.h, regs_internal.h)
 // Copyright 2017-2026 Citra Emulator Project / Azahar Emulator Project (regs_rasterizer.h)
+#include <algorithm>
+
 #include "gpu/backend/state/state.h"
 #include "gpu/fbops/fixed_function.h"
 
@@ -143,12 +145,18 @@ FixedFunctionState MakeFixedFunctionState(const pica::PicaState& state) {
     return out;
 }
 
-DynamicState MakeDynamicState(const pica::PicaState& state) {
+DynamicState MakeDynamicState(const pica::PicaState& state, float bloom_tone) {
     const auto& regs = state.regs;
     DynamicState out;
     const u32 constant = regs[kBlendConst];
+    // (1.1.9) `bloom_tone` (the app's BloomIntensity row, the player's "tone down its intensity"):
+    // the game's bloom composites through the blend constants as its factor, so scaling them
+    // scales what the glow adds to the picture - the game's own values untouched, 1.0 exactly as
+    // it draws. The stencil numbers are not scaled: they are tests, not brightness.
+    const float tone = std::clamp(bloom_tone, 0.0f, 2.0f);
     for (u32 channel = 0; channel < 4; ++channel) {
-        out.blend_constants[channel] = static_cast<float>(BitsOf(constant, 8 * channel, 8)) / 255.0f;
+        out.blend_constants[channel] =
+            static_cast<float>(BitsOf(constant, 8 * channel, 8)) / 255.0f * tone;
     }
     const u32 func = regs[kStencilFunc];
     out.stencil_reference = BitsOf(func, 16, 8);

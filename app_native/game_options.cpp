@@ -25,7 +25,7 @@ const char* const kLive[] = {"fps", "refresh_rate", "steady", "dither", "antiali
                              "target_overlay", "hud_edges", "bloom", "motion_blur", "depth_of_field", "radial_blur",
                              "haze", "skip_end", "skip_end_hold", "gather_all", "qol_hold_gather", "qol_flex_cancel",
                              "qol_sharpen_cancel", "qol_rewards_no_limit", "rewards_send_all",
-                             "single_screen", "effects", "monsters_on_map", "damage_numbers",
+                             "single_screen", "effects", "monsters_on_map", "damage_numbers", "bloom_intensity",
                              "monster_health_bar", "quick_items", "bow_aim", "damage_number_burst", "net_sync"};
 
 std::string Trim(std::string s) {

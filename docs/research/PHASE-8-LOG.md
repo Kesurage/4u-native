@@ -83,3 +83,46 @@ ini writer cleaned) · `app_native/app_version.h` + `android/app/build.gradle` (
 
 Phase 7: `PHASE-7-LOG.md` · Phase 6: `PHASE-6-LOG.md` · Phase 5: `PHASE-5-LOG.md` · Phase 4:
 `PHASE-4-LOG.md` · Phase 3: `PHASE-3-LOG.md` · Phase 2: `PHASE-2-LOG.md` · Phase 0+1: `PHASE-0-1-LOG.md`
+
+
+## The eighth round (1.1.9-g100, code 29) — the bloom through the original port
+
+The player: "Bloom is broken the tune does not work. Remove the bloom tuned and a fix fix the
+bloom itself… Regardless fix the bloom through the original port… just make an option side bloom
+that lets us tone down its intensity."
+
+- **Their log (mh4u-log.7z) settles the "not working" for good**: they still run 1.1.6-g100 (26)
+  (their diag line: every fix of 1.1.7-1.1.8 never ran on their phone), and in 1.1.6 the game's
+  `bloom` row toggles NOTHING: 1.1.6 forced the ENGINE's pass off inside the port and wired the row
+  to the app's own tuned chain keyed to mh4u-app.ini's `Graphics.Bloom` - so the in-game row they
+  toggled four times (0:05:30-0:05:57, `bloom on -> off -> on -> off -> on`) changed nothing at
+  all. That is "the tune does not work", exactly.
+- **The engine's bloom restored**: `FilterRender` (hooks.cpp) no longer skips `FILTER_BLOOM`
+  unconditionally; the pass draws as on a 3DS, the game's own row and `filters_off` deciding - the
+  original port's path again. The ~15 FPS cost of 1.1.5's measurement stands as the engine's own
+  work; the help texts say so honestly.
+- **The tuned chain removed**: the "Bloom (tuned)" row, BloomStrength and BloomThreshold, the
+  `topfx_set`/`topfx_set_values` wiring, fsr1's EASU bloom tap, and `topfx_reset`'s old place - all
+  gone; `topfx_set` pins the chain off and only SGSR 1's path remains through `topfx_draw`.
+- **The side option for intensity** (`bloom_intensity`, 5-200%, 100 = as the game draws it): the
+  renderer's own path - `BloomToneControl` (gpu.h), `Impl::SetBloomTone` on the native GPU
+  (an atomic), applied in `MakeDynamicState` (fixed_function.cpp) where the PICA's blend constant
+  (0x103) is read at every draw: the game's bloom composites through the constant-colour blend
+  factor, so scaling it scales what the glow adds - the game's own values untouched, live with no
+  pipeline rebuild (the DynamicState comparison catches the change). Wired live: the port's
+  `SetOption("bloom_intensity")` routes to `NativePlatform::SetOption` → `FindGpu<BloomToneControl>`
+  through the queue wrapper; `game_options`' kLive lists it; the settings panel previews it under
+  the open menu and saves it in mh4u.ini; `Install` applies the ini's value at start.
+- The numbers' visual glitch and accuracy polish: not reached this round (the bloom took it all);
+  next round's first item.
+
+Files: mh4n/port/src/hooks.cpp (FilterRender's skip removed; bloom_intensity in Set + live +
+Install) · mh4n/native/include/mh4n/gpu.h (BloomToneControl) ·
+mh4n/native/src/gpu/native/native_gpu.cpp (Impl: SetBloomTone, bloom_tone_, the three
+MakeDynamicState sites) · mh4n/native/src/gpu/fbops/fixed_function.{h,cpp} (the tone parameter,
+the constants scaled) · mh4n/native/src/platform/platform_native.cpp (SetOption routes to the GPU) ·
+mh4n/port/src/platform.h (the key documented) · app_native/settings_panel.cpp (the engine bloom
+rows: the game's Bloom switch + Bloom brightness 5-200; the tuned rows gone) ·
+app_native/android_main.cpp + app_native/fsr1.cpp (the tuned chain's calls dead; SGSR path kept) ·
+app_native/topfx.cpp (the chain pinned off) · app_native/game_options.cpp (kLive) · version,
+CHANGELOG (EN+ES), ci notes.

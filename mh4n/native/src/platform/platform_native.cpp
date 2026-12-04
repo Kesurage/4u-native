@@ -21,6 +21,7 @@
 #include "hooks.h"
 #include "mh4n/clock.h"
 #include "mh4n/cpu.h"
+#include "mh4n/gpu.h"
 #include "mh4n/log.h"
 #include "mh4n/options.h"
 #include "mh4n/registry.h"
@@ -285,6 +286,20 @@ void NativePlatform::SetTopScreenWidth(std::uint32_t width) {
 }
 
 bool NativePlatform::SetOption(const std::string& key, const std::string& value) {
+    // (1.1.9) the bloom's drawn brightness (the app's BloomIntensity row, the player's "tone down
+    // its intensity"): told to the renderer's own GPU through the queue wrapper (BloomToneControl,
+    // gpu.h) - it scales what the game's bloom passes add to the picture, the game's own values
+    // untouched. The Port::Hooks::SetOption side keeps the key in mh4u.ini; this side applies it.
+    if (key == "bloom_intensity") {
+        const float tone = std::strtof(value.c_str(), nullptr);
+        if (tone > 0.0f && tone <= 2.0f) {
+            if (auto* tone_control = gpu::FindGpu<gpu::BloomToneControl>(runtime_.Interfaces().gpu)) {
+                tone_control->SetBloomTone(tone);
+            }
+            return true;
+        }
+        return false;
+    }
     if (key != "aspect_ratio" || !KnownAspectRatio(value)) {
         return false;
     }
