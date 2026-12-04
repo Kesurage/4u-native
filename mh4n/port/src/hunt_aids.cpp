@@ -252,9 +252,11 @@ struct Seen {
     float hit[3] = {};  // the monster's last hit place (UNIT_HIT) as it was at the last number
     double ema = 0;    // (1.1.2) this monster's own run of hits: a slow average of them, the hits weighed against it
     u32 hits = 0;      // (1.1.2) how many of them (the first few settle the average)
-    float place[3] = {};  // (1.1.3) the place last struck (a combo on one part: a baseline of its own, for the crit)
+    float place[3] = {};  // (1.1.5) the place last struck, an OFFSET from the monster's centre (a combo on one part:
+                           // a baseline of its own, for the crit and the part's own word)
     double place_ema = 0;  // (1.1.3) that part's own run of hits (the crit: a hit 1.2x / 0.8x of it)
     u32 place_hits = 0;    // (1.1.3) how many of them (the first three settle the baseline)
+    double place_min = 0, place_max = 0;  // (1.1.5) the part's own smallest and largest hit (a flat run: shelling)
 };
 std::vector<Seen> seen;
 bool in_quest = false;
@@ -529,49 +531,87 @@ void Frame(RCtx* ctx) {
             d.number.value = s->health - std::max(health, 0);
             d.number.born_ns = d.number.last_ns = now;
             d.number.id = next_id++;
-            // (1.1.4) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the
+            // (1.1.5) the part's place, an OFFSET from the monster's centre, not its world place: the monster moves,
+            // and 1.1.4's world places said "a new part" every time it did - a walking Great Jaggi's head was never
+            // the same head twice, the part never got its three hits, and every number came white (the player's
+            // "only wyvern fire shows something": that alone is fixed damage, red on its own rule). The offset
+            // travels with the body: the head's offset from the centre stays the head's while it walks, turns and
+            // limps. Same part: within 120 units of the last offset (a part's own reach, a monster's own size -
+            // 20 world units of 1.1.4 was a frame's walk). Rotating changes the offset's shape; the 120 is wide
+            // enough that a turn does not invent a new part, and a tail-to-head change does.
+            float offset[3] = {0.f, 0.f, 0.f};
+            if (placed) {
+                for (int k = 0; k < 3; ++k) offset[k] = hit[k] - center[k];
+            }
+            // (1.1.5) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the
             // **part** says it, not the single hit - a combo on one part gives that part its own baseline
-            // (s->place_ema, the same place struck again), and the part's baseline against the monster's own run of
+            // (s->place_ema, the same part struck again), and the part's baseline against the monster's own run of
             // hits (s->ema) is the part's softness: a part whose every hit sits much over the run is a soft part
-            // (kHitWeak, Wilds' yellow on a hitzone >= 45), one much under it a hard part (kHitHard, the grey-white),
-            // in between kHitNormal (white). So a weapon that always strikes one soft part shows yellow on EVERY hit,
-            // as in Wilds - the 1.1.2/1.1.3 model compared each hit to the run alone, and could only ever flip
-            // colour on a lucky/unlucky hit (the player: "still showing white or yellow"). Fixed damage (poison,
-            // bombs, the barrels: the drop with no hit place written) kHitFixed, red, whatever its size - a bomb's
-            // 100 is not < 0.4 of a run, as 1.1.3's cut alone found; unplaced says fixed, honestly.
+            // (kHitWeak, Wilds' yellow on a hitzone >= 45: the dataset's 104 monsters have 37 % of their parts
+            // over 45), one much under it a hard part (kHitHard, the grey-white, 20 % of parts under 25), between
+            // kHitNormal (white). So a weapon that always strikes one soft part shows yellow on EVERY hit, as in
+            // Wilds - Great Jaggi's head is 75 cut to the body's 48: a head combo runs 1.5x the body's run, plain
+            // yellow. Fixed damage (poison, bombs, the barrels, and the gunlance's shells and Wyvern's Fire: the
+            // game takes no hitzone from them, GameFAQs' gunlance FAQ - "no matter where a shell hits") kHitFixed,
+            // red, whatever its size - a shell lands at a place (the explosion), but its damage never moves with
+            // the part: a part whose numbers neither rise nor fall with where you strike, a flat run of them, is a
+            // shelling's too. Unplaced drops say fixed outright, honestly.
             {
                 const double v = d.number.value;
                 if (!placed) {
                     d.number.kind = kHitFixed;
                 } else {
-                    s->ema = s->ema > 0 ? s->ema * 0.8 + v * 0.2 : v;
+                    s->ema = s->ema > 0 ? s->ema * 0.9 + v * 0.1 : v;  // (1.1.5: 0.9/0.1 - a slow run, the
+                                                                        // body's run still under the head's combo)
                     ++s->hits;
-                    // the part: the same place struck again (within 20 units), else a new part's first hit
-                    const double dx = hit[0] - s->place[0], dy = hit[1] - s->place[1], dz = hit[2] - s->place[2];
-                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 400.0;
+                    // the part: the same offset struck again (within 120 units of the monster's centre), else a
+                    // new part's first hit
+                    const double dx = offset[0] - s->place[0], dy = offset[1] - s->place[1], dz = offset[2] - s->place[2];
+                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 14400.0;  // (within 120)
                     double part = v;  // (the part's baseline after this hit)
                     if (same) {
                         s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + v * 0.3 : v;
                         ++s->place_hits;
                         part = s->place_ema;
                     } else {
-                        std::memcpy(s->place, hit, sizeof hit);
+                        std::memcpy(s->place, offset, sizeof offset);
                         s->place_ema = v, s->place_hits = 1;
                     }
-                    // the part's own word, once it has one (three hits of it); the monster's run needs three too
+                    // the part's own word, once it has one (three hits of it); the monster's run needs three too.
+                    // (1.1.5) the cuts at 1.15 / 0.85: the dataset's own head/body cut ratio is 1.57 at the median
+                    // across its 104 monsters, so 1.15 catches the head of a body-run monster with room to spare
                     const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
-                    d.number.kind = part_ready && run_ready && part > s->ema * 1.20 ? kHitWeak
-                                    : part_ready && run_ready && part < s->ema * 0.80 ? kHitHard
+                    d.number.kind = part_ready && run_ready && part > s->ema * 1.15 ? kHitWeak
+                                    : part_ready && run_ready && part < s->ema * 0.85 ? kHitHard
                                                                                      : kHitNormal;
+                    // (1.1.5) fixed damage that lands at a place: the gunlance's shells and its Wyvern's Fire (and
+                    // a thrown stone): a run of hits whose numbers sit flat against the part's own spread - every
+                    // hit the same to within 8 %, three of them, and none of them over the monster's run - is a
+                    // shelling, red as the fixed damage it is (a shell's damage takes no hitzone, so no part's
+                    // word means anything on it). The first three shells show white; the fourth on says red. A
+                    // poke combo's own rolls swing wider than 8 %, and a strong part's hits sit over the run.
+                    if (part_ready) {
+                        const double spread = s->place_max > 0 ? s->place_max / std::max(s->place_min, 1.0) : 1.0;
+                        if (spread < 1.08 && part < s->ema * 1.05) d.number.kind = kHitFixed;
+                        s->place_min = same ? std::min(s->place_min > 0 ? s->place_min : v, v) : v;
+                        s->place_max = same ? std::max(s->place_max, v) : v;
+                    }
                     // (1.1.3, unchanged) the crit: a hit over (or under) the part's own baseline, when the part
-                    // has one - the game's 1.25x/0.75x affinity roll, the baseline's noise taking the rest. A part's
-                    // first three hits say nothing (settling); a place hit once says nothing either.
+                    // has one - the game's 1.25x/0.75x affinity roll, the baseline's noise taking the rest. A
+                    // part's first three hits say nothing (settling); a place hit once says nothing either.
                     if (part_ready && s->place_ema > 0) {
                         if (v > s->place_ema * 1.2) d.number.crit = 1;
                         else if (v < s->place_ema * 0.8) d.number.crit = -1;
                     }
                 }
-                d.number.scale = s->ema > 0 ? static_cast<float>(std::clamp(v / s->ema, 0.7, 2.0)) : 1.0f;
+                // (1.1.5) the size by the damage itself, ABSOLUTE, as Wilds sizes them: 0.9..1.9 of the base
+                // height over 5..400 damage, the same ladder for every monster and every weapon (1.1.2-1.1.4
+                // scaled each hit against its own monster's run - on a 2600-health Great Jaggi every poke of a
+                // low-rank gunlance read "1.0 of the run", and every number came the same size: the player's
+                // "sizes don't stack up, the calculations don't add up"). A low-rank poke of 25 sits at 0.95, a
+                // high-rank tail of 120 at 1.45, a 400 Wyvern's Fire at the top of 1.9.
+                const float damage_k = static_cast<float>(std::clamp((std::log10(std::max(v, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
+                d.number.scale = 0.9f + damage_k * 1.0f;
             }
             d.monster = monster;
             Dealt* run = nullptr;  // (Burst: this monster's number of a run still going)

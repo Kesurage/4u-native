@@ -2,6 +2,78 @@
 
 [Español más abajo](#español)
 
+## 1.1.5-g100
+
+It installs over 1.1.4; your code library stays valid.
+
+The verdicts this round pointed at the model itself, and the research said the same: this is the rework, with the
+game's own damage numbers (the MH4U damage formula, the hitzones of its 104 monsters) as the reference.
+
+- **The parts finally keep their identity, and the colours follow.** 1.1.4 told "the same part" by the hit's
+  world place - but the monster moves, so a walking Great Jaggi's head was never the same head twice, the part
+  never got its three hits, and every number came white (only Wyvern's Fire showed: it alone is fixed damage).
+  The part is now told by its OFFSET from the monster's centre, which travels with the body: the head stays the
+  head while it walks, turns and limps. The cuts sit at 1.15 / 0.85 (the 104-monster hitzone dataset's own
+  head-to-body ratio is 1.57 at the median; Great Jaggi's head is 75 cut to its body's 48): a head combo over a
+  body run shows yellow every hit, a shell-leg run grey-white, white between - as Wilds shows them (white a hard
+  part, yellow a soft one, red fixed damage).
+- **Shells and Wyvern's Fire read as the fixed damage they are.** The game takes no hitzone from them
+  ("no matter where a shell hits", GameFAQs' gunlance FAQ), so no part's word means anything on them: a run of
+  hits that sits flat (every hit within 8 % of the last) and under the monster's run is a shelling - red, the
+  fixed-damage colour, from the fourth shell on. Poison, bombs and the barrels keep their own red as before.
+- **The size is the damage's own, absolute - every monster and every weapon the same ladder.** 1.1.2-1.1.4
+  scaled each hit against its own monster's run, and on a 2600-health Great Jaggi every low-rank poke read "1.0
+  of the run" - every number the same size, your "the calculations do not add up". Now 25 damage reads 0.95 of
+  the base height, 100 reads 1.35, 250 reads 1.65, 400 and over the full 1.9 - a low-rank Jaggi hunt and a
+  high-rank 140 hunt on the same ladder, as in Wilds.
+- **The numbers' look is Wilds' own, not plain text.** Each number flashes in where it lands (a soft ring of its
+  own colour over its first quarter second), pops from 45 % of its size, rides a thicker outline (12 % of its
+  height), rises a fifth of the screen and fades over 1.2 s; the crit's star still sweeps in over its number.
+- **The app's own bloom (glow) is removed, by your word.** The glow that was worth having was the game's own -
+  the 3DS engine's bloom, in the Screen filters list (Gameplay), which glows the weapons' shine and the sky in
+  the picture the app receives already; the app's post-process halo added little to nothing over it and cost
+  its quarter-resolution chain. The rows are gone, and an old ini's Bloom=on no longer runs the chain. Your
+  mh4u.ini's bloom (the game's own, the Screen filters' "Bloom" row) is the one that stays - it was off in your
+  ini; turning that row on is what lights the weapons up.
+
+## 1.1.5-g100
+
+Se instala encima de la 1.1.4; tu librería de código sigue sirviendo.
+
+Los veredictos de esta ronda apuntaban al modelo mismo, y la investigación dijo lo mismo: es el rework, con los
+números de daño del propio juego (la fórmula de daño de MH4U, las zonas de golpe de sus 104 monstruos) como
+referencia.
+
+- **Las partes por fin conservan su identidad, y los colores las siguen.** La 1.1.4 decía "la misma parte" por
+  el lugar en el mundo del golpe - pero el monstruo se mueve, así que la cabeza de un Gran Jaggi que caminaba
+  nunca era la misma cabeza dos veces, la parte nunca llegaba a sus tres golpes, y todos los números salían
+  blancos (sólo el Fuego de Wyvern se notaba: él solo es daño fijo). La parte se dice ahora por su DESPLAZAMIENTO
+  desde el centro del monstruo, que viaja con el cuerpo: la cabeza sigue siendo la cabeza mientras camina, gira y
+  cojea. Los cortes están en 1.15 / 0.85 (la propia relación cabeza/cuerpo del dataset de 104 monstruos es 1.57
+  a la mediana; la cabeza del Gran Jaggi es 75 de corte contra 48 del cuerpo): una seguidilla en la cabeza sobre
+  una racha de cuerpo muestra amarillo en cada golpe, una de patas con caparazón blanco-grisáceo, blanco entre
+  medias - como los muestra Wilds (blanco una parte dura, amarillo una blanda, rojo daño fijo).
+- **Los cartuchos y el Fuego de Wyvern leen como el daño fijo que son.** El juego no toma zona de golpe de ellos
+  ("no importa dónde pega un cartucho", el FAQ de lanza pistola de GameFAQs), así que ninguna palabra de parte
+  significa algo en ellos: una racha de golpes que queda plana (cada golpe dentro del 8 % del anterior) y por
+  debajo de la racha del monstruo es un cañonazo - rojo, el color del daño fijo, desde el cuarto cartucho. El
+  veneno, las bombas y los barriles conservan su rojo como siempre.
+- **El tamaño es el del daño mismo, absoluto - todo monstruo y toda arma en la misma escala.** La 1.1.2-1.1.4
+  escalaban cada golpe contra la racha de su propio monstruo, y en un Gran Jaggi de 2600 de vida cada estocada
+  de rango bajo leía "1.0 de la racha" - todos los números del mismo tamaño, tu "los cálculos no cuadran".
+  Ahora 25 de daño lee 0.95 de la altura base, 100 lee 1.35, 250 lee 1.65, 400 y más el 1.9 completo - una
+  cacería de rango bajo y una de 140 de rango alto en la misma escala, como en Wilds.
+- **El look de los números es el de Wilds, no texto plano.** Cada número entra con un destello donde cayó (un
+  anillo suave de su propio color en su primer cuarto de segundo), salta desde el 45 % de su tamaño, lleva un
+  contorno más grueso (12 % de su altura), sube un quinto de la pantalla y se desvanece en 1.2 s; la estrella
+  del crítico sigue barriendo sobre su número.
+- **El bloom propio de la app (el brillo) se quitó, por tu palabra.** El brillo que valía la pena era el del
+  juego - el bloom del motor 3DS, en la lista de filtros de pantalla (Jugabilidad), que ilumina el brillo de las
+  armas y el cielo en la imagen que la app ya recibe; el halo de post-proceso de la app agregaba poco o nada
+  encima y costaba su cadena a un cuarto de resolución. Las filas se fueron, y un Bloom=on de un ini viejo ya
+  no corre la cadena. El bloom de tu mh4u.ini (el del juego, la fila "Bloom" de los filtros de pantalla) es el
+  que queda - estaba apagado en tu ini; encender esa fila es lo que enciende las armas.
+
 ## 1.1.4-g100
 
 It installs over 1.1.3; your code library stays valid.

@@ -927,7 +927,9 @@ Draft load() {
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
     d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
-    d.bloom_glow = app_setting_bool("Graphics", "Bloom", false);
+    // (1.1.5) the app's bloom is removed: the draft reads OFF whatever the ini says, so a save writes
+    // Bloom=off back (an old 1.1-1.1.4 ini's on must not run the chain from a stale key)
+    d.bloom_glow = false;
     d.bloom_strength = std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100);
     d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 95);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
@@ -3689,21 +3691,14 @@ void rows_graphics_35(std::vector<Row>& r) {
     r.back().help = en_es("How the 3D picture is scaled to the window. Smooth: blended, as the game always looked. Sharp pixels: each of the picture's pixels a crisp square, all the same size (best with a low 3D resolution). Nearest: the nearest pixel, crisp but uneven at some sizes. FSR 1 (AMD FidelityFX Super Resolution 1.0): keeps the edges sharp and sharpens the picture where the window shows it larger than the 3D resolution draws it, a little more work for the GPU; shown at its size or smaller, it is drawn as with Smooth. The PS1 filter and Brick use their own. The game draws its HUD and text into the same picture, so they are scaled with it.",
                           "Cómo se escala la imagen 3D a la ventana. Suave: mezclada, como se vio siempre. Píxeles nítidos: cada píxel de la imagen un cuadrado nítido, todos del mismo tamaño (mejor con una resolución 3D baja). Vecino más cercano: el píxel más cercano, nítido pero desparejo en algunos tamaños. FSR 1 (AMD FidelityFX Super Resolution 1.0): mantiene los bordes nítidos y afila la imagen donde la ventana la muestra más grande de lo que la dibuja la resolución 3D, un poco más de trabajo para la GPU; mostrada a su tamaño o más chica, se dibuja como con Suave. El filtro PS1 y Ladrillo usan el suyo. El juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #endif
-    // (1.1, the Phase 1 visuals) the bloom and the colour grade, beside the upscale filter
-    // (1.1.2) turning the bloom on with its strength at 0 (a first-run file, or an earlier session left it there)
-    // showed nothing at all: the strength comes with it to its 35 % default once, so the switch does something
-    add_bool_bloom(r, "bloom.glow", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom_glow, "Bloom",
-                   &c.bloom_strength);
-    r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick. (Two blooms exist: this one, the app's glow, and the game's own, in Gameplay's Screen filters list - that one is the 3DS engine's blur over its cutscenes. They are separate; the glow you want is this row.)",
-                          "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo. (Hay dos blooms: éste, el brillo de la app, y el del juego, en la lista de filtros de pantalla de Jugabilidad - ése es el desenfoque del motor 3DS sobre sus escenas. Son distintos; el brillo que querés es esta fila.)");
-    if (c.bloom_glow) {
-        add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
-        r.back().help = en_es("How much glow the bloom adds to the bright parts: 0 % none, 100 % the most. 35 % as it comes.",
-                              "Cuánto brillo agrega el bloom a las partes brillantes: 0 % nada, 100 % lo más. 35 % de fábrica.");
-        add_number(r, "bloom.threshold", en_es("Bloom threshold", "Umbral del bloom"), &c.bloom_threshold, 0, 95, 5, "%d%%", "BloomThreshold");
-        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 95 % only the very brightest (100 % would glow nowhere). Under the threshold a little of the last stretch still glows, so the brightest things show even at 95. 60 % as it comes. If nothing glows at all, lower this row first.",
-                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 95 % solo lo más brillante (100 % no brillaría nada). Un poco por debajo del umbral también brilla, así que lo más brillante se ve incluso al 95. 60 % de fábrica. Si no brilla nada, baja esta fila primero.");
-    }
+    // (1.1.5) the app's own bloom (glow) is GONE, the player's own word for it: "remove the bloom glow and
+    // optimize the native bloom" - what glows in the game (the weapons' shine, the sky, the monsters' glowing
+    // parts) is the GAME's own bloom, the 3DS engine's, on by default in mh4u.ini (bloom=on) and already in the
+    // picture the app receives; the app's post-process halo over the scaled picture added little to nothing on
+    // the player's phone (1.1.4's soft knee aside) and cost its quarter-res chain a frame could ill spare. The
+    // rows are gone with it; the game's own glow is the Screen filters list's "Bloom" row in Gameplay, the
+    // engine's own, as it always was. (topfx's chain stays dormant in the code, off at every gate: g.bloom
+    // never set on again.)
     static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch"};
     add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 4, c.colour_grade),
                {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto")},
@@ -7564,9 +7559,10 @@ void settings_panel(bool* open) {
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
-        // (1.1: SGSR 1 and the bloom, the same, from the draft: the picture follows the rows at once)
-        topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), now.bloom_glow,
-                         now.bloom_strength / 100.0f, now.bloom_threshold / 100.0f,
+        // (1.1: SGSR 1, from the draft: the picture follows the row at once. 1.1.5: the app's bloom is gone -
+        // the third argument stays false, the chain never runs again)
+        topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), false,
+                         0.0f, 0.0f,
                          now.ps1_filter || now.low_end == LOW_END_BRICK);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
     }

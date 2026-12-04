@@ -60,16 +60,23 @@ void hunt_aids_rows(std::vector<Row>& r) {
         "How the damage numbers look. It applies at once. Classic: as they came, rising and fading. Outlined: a thicker "
         "outline, and each number pops in. Compact: smaller and shorter. Burst: a run of hits on one monster adds up "
         "in one number that grows with each hit, with how many hits it holds. Wilds, as Monster Hunter Wilds shows them: "
-        "the colour by what the hit was (yellow on a soft part, white on a hard one, red for fixed damage), a small star "
-        "over the number on a critical hit and under it on a negative one, and the number pops in. The size and colour "
-        "rows above are not shown with it: the hits' own damage sizes and colours them.",
+        "the colour by the part struck (a combo on one part tells its own softness: yellow much over the monster's run, "
+        "grey-white much under, white between), red for fixed damage (shells, Wyvern's Fire, bombs, poison - the damage "
+        "that takes no part), a small star over the number on a critical hit and under it on a negative one, the number "
+        "flashing in and popping with a thick outline, and its size by the damage itself (25 reads small, 100 big, 400 "
+        "the biggest - every monster and weapon the same ladder). A part's first three hits say nothing yet (white). "
+        "The size and colour rows above are not shown with it: the hits' own damage sizes and colours them.",
         "Cómo se ven los números de daño. Se aplica al momento. Clásico: como venían, suben y se desvanecen. Con "
         "contorno: un borde más grueso, y cada número aparece con un salto. Compacto: más chicos y cortos. Ráfaga: una "
         "seguidilla de golpes a un monstruo se suma en un solo número que crece con cada golpe, con cuántos golpes "
-        "lleva. Wilds, como los muestra Monster Hunter Wilds: el color según qué recibió el golpe (amarillo en una "
-        "parte blanda, blanco en una dura, rojo para daño fijo), una estrellita sobre el número en un golpe crítico y "
-        "debajo en uno negativo, y el número aparece con un salto. Las filas del tamaño y el color no se muestran aquí: "
-        "el daño de cada golpe las define.");
+        "lleva. Wilds, como los muestra Monster Hunter Wilds: el color según la parte golpeada (una seguidilla sobre "
+        "una parte dice su blandura: amarillo muy por encima de la racha del monstruo, blanco-grisáceo muy por debajo, "
+        "blanco entre medias), rojo para el daño fijo (los cartuchos de la lanza pistola, el Fuego de Wyvern, las "
+        "bombas, el veneno - el daño que no toma parte), una estrellita sobre el número en un golpe crítico y debajo "
+        "en uno negativo, el número entra con un destello y un salto con el contorno grueso, y su tamaño por el daño "
+        "mismo (25 chico, 100 grande, 400 el más grande - la misma escala para todo monstruo y arma). Los primeros "
+        "tres golpes a una parte aún no dicen nada (blanco). Las filas del tamaño y el color no se muestran aquí: el "
+        "daño de cada golpe las define.");
     // the monsters' health bars (mh4u.ini monster_health_bar: mh4n's HuntAids::Healths(), drawn by hunt_bars.cpp)
     add_switch(r, "hunt.bar", en_es("Monster health bars", "Barra de vida de los monstruos"),
                &s.draft.monster_health_bar, "monster_health_bar");

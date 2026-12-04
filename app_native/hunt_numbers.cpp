@@ -111,9 +111,11 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
-        // (Wilds, 1.1.2) the size by the damage itself, continuous: the hit against its monster's own run (n.scale,
-        // 0.7..2.0) - a hit twice the run twice the size, a light one seven tenths of it - no steps, no thresholds
-        if (style == kStyleWilds) d.size = std::max(8.f, d.size * (0.8f + 0.4f * std::clamp(n.scale, 0.f, 2.f)));
+        // (Wilds, 1.1.5) the size by the damage itself, ABSOLUTE (hunt_aids.cpp: n.scale is 0.9..1.9 over
+        // 5..400 damage, the same ladder for every monster and every weapon - 1.1.2-1.1.4 scaled each hit
+        // against its own monster's run, and every number of one run came the same size): 25 damage 0.95, 100
+        // 1.35, 250 1.65, 400 and over 1.9. The crit's star and jump still ride on top of it.
+        if (style == kStyleWilds) d.size = std::max(8.f, d.size * std::clamp(n.scale, 0.9f, 1.9f));
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
         if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
         d.value = n.value;
@@ -155,7 +157,9 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
         const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
                                               : look.style == kStyleCompact   ? .06f
-                                              : look.style == kStyleWilds     ? .10f
+                                              : look.style == kStyleWilds     ? .12f   // (1.1.5: was .10; the
+                                                                              // player's "plain" - a
+                                                                              // thicker ring reads)
                                                                               : .07f));
         static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
         if (look.style == kStyleOutlined)
@@ -166,6 +170,18 @@ void hunt_numbers_draw(const SDL_FRect& top) {
             dl->AddText(font, d.size, ImVec2(at.x + DX[k] * o, at.y + DY[k] * o), IM_COL32(0, 0, 0, a * 3 / 4), text);
         }
         dl->AddText(font, d.size, at, colour | IM_COL32(0, 0, 0, a), text);
+        // (Wilds, 1.1.5) the hit's own flash: a soft ring where it landed, over the number's first quarter second,
+        // fading out as the number settles - the punch Wilds' own numbers carry that a bare AddText never will
+        // (the player: "the visuals and sprites of the numbers are plain"). Nothing but the one quad, no sprites.
+        if (look.style == kStyleWilds) {
+            const float age_s = (float)std::clamp((double)(now - d.born_ns) / 250000000.0, 0.0, 1.0);
+            if (age_s < 1.0f) {
+                const float r = d.size * (1.1f + 1.6f * age_s), fa = (1.0f - age_s) * (1.0f - age_s);
+                const ImU32 flash = (colour & ~IM_COL32(0, 0, 0, 255)) |  // (its own colour, our alpha: A is the
+                                    IM_COL32(0, 0, 0, (int)(150 * std::clamp(d.alpha, 0.f, 1.f) * fa));
+                dl->AddCircleFilled(ImVec2(d.x, d.y), r * .35f, flash, 12);
+            }
+        }
         if (look.style == kStyleWilds && d.crit != 0) {
             // (Wilds) the crit's marker: a four-point star over the number on a positive crit (pink), under it on a
             // negative one (blue), sweeping in over the number's first tenth of a second (a quarter of its size up)

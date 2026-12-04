@@ -476,10 +476,11 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 void topfx_set() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
+    // (1.1.5) the app's own bloom is removed (the player's word: "remove the bloom glow"): bloom stays false
+    // whatever the ini says - an old ini's Bloom=on (1.1-1.1.4 wrote it) must not run the chain again. The
+    // game's own bloom (mh4u.ini's bloom, the engine's, in the Screen filters list) is the glow that stays.
     topfx_set_values(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1,
-                     app_setting_bool("Graphics", "Bloom", false) && !ps1,
-                     std::clamp(app_setting_int("Graphics", "BloomStrength", 35), 0, 100) / 100.0f,
-                     std::clamp(app_setting_int("Graphics", "BloomThreshold", 60), 0, 95) / 100.0f, ps1);
+                     false, 0.0f, 0.0f, ps1);
 }
 
 void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
