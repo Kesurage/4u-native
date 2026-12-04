@@ -392,16 +392,16 @@ struct GLSave {
         scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
     }
 };
-// The bloom chain on the picture `base` (its texture bound as it is), the result copied back into it. Call with SDL's
-// state taken (GLSave) and g's textures made.
-void BloomChain(const Tex& base, SDL_Renderer* renderer) {
-    if (!g.down_bright || !g.down || !g.p_up || !g.combine || !g.copy) return;
+// (1.1.2) the chain alone - bright pass down to half, two more downs, two ups - into g.b0 (half the picture's size):
+// for the caller to add as it scales (fsr1's EASU takes it as a second sampler), which saves the old combine and
+// copy-back passes, both the picture's full size, that made the bloom cost a full-res pair on top of a quarter-res
+// chain (the player's "turning on bloom from the main side just tanks fps").
+void BloomChainToHalf(const Tex& base, SDL_Renderer* renderer) {
+    if (!g.down_bright || !g.down || !g.p_up) return;
     const int hw = std::max(1, base.w / 2), hh = std::max(1, base.h / 2);
     const int qw = std::max(1, base.w / 4), qh = std::max(1, base.h / 4);
     const int ew = std::max(1, base.w / 8), eh = std::max(1, base.h / 8);
-    if (!Sized(renderer, g.b0, hw, hh) || !Sized(renderer, g.b1, qw, qh) || !Sized(renderer, g.b2, ew, eh) ||
-        !Sized(renderer, g.comb, base.w, base.h))
-        return;
+    if (!Sized(renderer, g.b0, hw, hh) || !Sized(renderer, g.b1, qw, qh) || !Sized(renderer, g.b2, ew, eh)) return;
     // bright pass and down to half, down to a quarter, down to an eighth, and back up the two steps
     glUseProgram(g.down_bright);
     glUniform2f(g.db_px, 1.0f / base.w, 1.0f / base.h);
@@ -415,6 +415,14 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
     Pass(g.p_up, g.up_t, g.b2, g.b1, g.fbo);
     glUniform2f(g.up_px, 1.0f / g.b1.w, 1.0f / g.b1.h);
     Pass(g.p_up, g.up_t, g.b1, g.b0, g.fbo);
+}
+
+// The bloom chain on the picture `base` (its texture bound as it is), the result copied back into it. Call with SDL's
+// state taken (GLSave) and g's textures made.
+void BloomChain(const Tex& base, SDL_Renderer* renderer) {
+    if (!g.down_bright || !g.down || !g.p_up || !g.combine || !g.copy) return;
+    BloomChainToHalf(base, renderer);
+    if (!Sized(renderer, g.comb, base.w, base.h)) return;
     // the picture plus the bloom, and the copy back into it (the FSR's and SGSR's input is this texture)
     glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.comb.name, 0);
@@ -455,7 +463,10 @@ void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
 }
 
 bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h) {
-    if (g.ps1 || (!g.bloom && g.mode == 0) || g.tried < 0 || (view.texture == nullptr && !view.target)) return false;
+    // (1.1.2) the bloom with no strength asks for no work: the chain would run and add nothing
+    if (g.ps1 || (!g.bloom && g.mode == 0) || (g.bloom && g.gain <= 0.0f && g.mode != 1) || g.tried < 0 ||
+        (view.texture == nullptr && !view.target))
+        return false;
     const int pw = view.width, ph = view.height;
     const int dw = static_cast<int>(std::lround(dst.w)), dh = static_cast<int>(std::lround(dst.h));
     if (pw <= 0 || ph <= 0 || (dw <= pw && dh <= ph) || dw > 8192 || dh > 8192) return false;
@@ -473,8 +484,10 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-    // 1. the bloom chain on the upright picture (before it is scaled: every tap but the combine's at half size or less)
-    if (g.bloom) {
+    // 1. the bloom chain on the upright picture (before it is scaled: every tap but the combine's at half size or less).
+    // (1.1.2) with gain 0 the chain is skipped whole - it would add nothing (a picture that shows the strength row at 0:
+    // the glow is off in everything but the name)
+    if (g.bloom && g.gain > 0.0f) {
         GLSave s;
         s.Take();
         BloomChain(g.up, renderer);
@@ -508,7 +521,7 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
 }
 
 bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
-    if (!g.bloom || g.tried < 0 || picture == nullptr || w <= 0 || h <= 0) return false;
+    if (!g.bloom || g.tried < 0 || g.gain <= 0.0f || picture == nullptr || w <= 0 || h <= 0) return false;
     SDL_FlushRenderer(renderer);
     if (!Setup()) return false;
     const GLuint name = static_cast<GLuint>(
@@ -521,6 +534,31 @@ bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
     BloomChain(base, renderer);
     s.Give();
     SDL_FlushRenderer(renderer);
+    return true;
+}
+
+// (1.1.2) the bloom's half-size result alone, for fsr1's EASU to add as it scales (the two full-size passes of the old
+// in-place chain gone). The caller owns the texture: it is fsr1's, drawn once into its own render target first. Gain 0
+// (or the bloom off): false, nothing made.
+bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h, unsigned int* out_name, int* out_w,
+                        int* out_h, float* out_gain) {
+    *out_name = 0, *out_w = 0, *out_h = 0, *out_gain = 0.0f;
+    if (!g.bloom || g.tried < 0 || g.gain <= 0.0f || picture == nullptr || w <= 0 || h <= 0) return false;
+    SDL_FlushRenderer(renderer);
+    if (!Setup()) return false;
+    if (!g.down_bright || !g.down || !g.p_up) return false;
+    const GLuint name = static_cast<GLuint>(
+        SDL_GetNumberProperty(SDL_GetTextureProperties(picture), SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER, 0));
+    if (name == 0) return false;
+    Tex base;
+    base.sdl = picture, base.name = name, base.w = w, base.h = h;
+    GLSave s;
+    s.Take();
+    BloomChainToHalf(base, renderer);
+    s.Give();
+    SDL_FlushRenderer(renderer);
+    if (g.b0.name == 0) return false;
+    *out_name = g.b0.name, *out_w = g.b0.w, *out_h = g.b0.h, *out_gain = g.gain;
     return true;
 }
 

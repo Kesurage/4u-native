@@ -787,10 +787,17 @@ int main(int argc, char* argv[]) {
         }
         // (1.1.1) frame generation on: the display asked for twice the FPS limit, so the panel holds the
         // higher rate the made pictures are shown at (a 60 cap on a 120 Hz panel: asking 60 pinned it there
-        // and no picture was made); without it the vote is the limit as before. Read here once, at the start
+        // and no picture was made); without it the vote is the limit as before. Read here once, at the start.
+        // (1.1.2) gone: the vote follows the verdict now (frame_gen.cpp: twice the limit only while pictures
+        // are really being made, the limit when frame generation gives up or is long stopped) - the 2x ask at
+        // the start put the panel at 120 Hz for a game that could not hold half of it with the made pictures,
+        // and the game ran at half what it could. The panel itself stays where the system put it (120 Hz on
+        // this phone) - the vote is only SurfaceFlinger's hint, not the mode - so this changes nothing but
+        // the vote's honesty.
         const bool frame_gen = app_setting_bool("Graphics", "FrameGen", false);
+        (void)frame_gen;
         const float vote = fps > 0 ? fps : 30;
-        display_set_frame_rate(window, frame_gen && vote >= 20.0f ? vote * 2.0f : vote);
+        display_set_frame_rate(window, vote);
     }
     int win_w = 0, win_h = 0;
     SDL_GetRenderOutputSize(renderer, &win_w, &win_h);

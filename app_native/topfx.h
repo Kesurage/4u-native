@@ -37,5 +37,11 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
 // The dual-Kawase bloom on a picture of its own (in place: a copy pass puts it back), as fsr1.cpp calls it after its
 // upright draw. No-op with Bloom off.
 bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h);
+// (1.1.2) the bloom's half-size result alone (the chain's b0), for a scaler to add as it scales - fsr1's EASU binds it
+// as a second sampler, which saves the combine and the copy-back passes of the in-place chain (both the picture's full
+// size: the pair the player's fps felt). The texture is topfx's own, valid until the next frame's call. Gain 0 or the
+// bloom off: false, none made. GLuint (not GL's own type): the header stays free of GL includes.
+bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h, unsigned int* out_name, int* out_w,
+                        int* out_h, float* out_gain);
 // The GL context was lost (SDL_EVENT_RENDER_DEVICE_RESET): every program and picture made again when needed
 void topfx_reset();

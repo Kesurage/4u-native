@@ -78,23 +78,14 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleWilds ? .9f
                                                : 1.f;
-    // (1.1.1, the player's testing: the numbers never changed colour) the game tells no hitzone - MH4U's own damage
-    // moves with the part's hitzone, so the damage itself says what the hit was: a slow average of the hits, and a
-    // number's colour and size by its damage against it (a soft part's hit much over the run, a hard one's under it)
-    static std::uint32_t seen[16] = {};  // the ids counted already (a number is laid out every frame it lives)
-    static double ema = 0;
+    // (1.1.2, the player's testing: "Damage numbers are either not working or not working as intended") the hook's kind
+    // had never said anything but plain - kHitPlain was the only value ever written, so the Wilds colour and size branches
+    // below were dead code from the first day and the numbers never changed colour or size. The hook classifies each hit
+    // now (hunt_aids.cpp): against its own monster's run of recent hits, a soft part's hit kHitWeak, a hard part's
+    // kHitHard, fixed damage kHitFixed, the rest kHitNormal; the number's `scale` (the hit against the same run,
+    // continuous) sizes it - much over the run bigger, much under smaller, no steps.
     for (const Port::HuntAids::Number& n : Port::HuntAids::Numbers()) {
         if (!n.shown) continue;
-        bool fresh = false;  // (a new number: it joins the average)
-        for (int j = 0; j < 16; ++j)
-            if (seen[j] == n.id) break;
-            else if (j == 15) fresh = true;
-        if (fresh) {
-            for (int j = 15; j > 0; --j) seen[j] = seen[j - 1];
-            seen[0] = n.id;
-            ema = ema > 0 ? ema * 0.8 + n.value * 0.2 : n.value;
-        }
-        const double rel = ema > 0 ? static_cast<double>(n.value) / ema : 1.0;
         const std::int64_t since = style == kStyleBurst ? n.last_ns : n.born_ns;  // (a run lasts from its last hit)
         float t = (float)((double)(now_ns - since) / 1e9 / life);
         if (t > 1) continue;
@@ -112,18 +103,15 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
-        // (Wilds, 1.1.1) the size by the damage - much over the run of them bigger, much under smaller - and the
-        // kind for the colour in the draw below (the player's size and colour rows do not apply to this style)
-        if (style == kStyleWilds) {
-            d.size = std::max(8.f, d.size * (rel >= 2.0 ? 1.30f : rel >= 1.25 ? 1.15f : rel <= 0.75 ? 0.85f : 1.0f));
-            d.kind = rel >= 1.25 ? Port::HuntAids::kHitWeak
-                     : rel <= 0.75 ? Port::HuntAids::kHitHard : Port::HuntAids::kHitNormal;
-        }
+        // (Wilds, 1.1.2) the size by the damage itself, continuous: the hit against its monster's own run (n.scale,
+        // 0.7..2.0) - a hit twice the run twice the size, a light one seven tenths of it - no steps, no thresholds
+        if (style == kStyleWilds) d.size = std::max(8.f, d.size * (0.8f + 0.4f * std::clamp(n.scale, 0.f, 2.f)));
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
         if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
         d.value = n.value;
         d.hits = n.hits;
-        d.kind = n.kind;
+        d.kind = n.kind;    // (the hook's own word on the hit, not overwritten: 1.1.1's bug, see above)
+        d.scale = n.scale;
         d.crit = n.crit;
         d.born_ns = n.born_ns;
         out.push_back(d);

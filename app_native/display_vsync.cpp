@@ -42,6 +42,8 @@ struct Sampler {
     int taken = 0;          // vsyncs taken in this sample (2: done)
     int64_t first = 0;
     double period = 0;      // the average, ns
+    double cand = 0;        // (1.1.2) a reading unlike the average: held until it repeats (a new rate) or dropped
+    int cand_n = 0;         // how many of it in a row so far
 };
 Sampler g_sampler;
 
@@ -57,13 +59,33 @@ void OnVsync(int64_t t) {
     }
     const double d = static_cast<double>(t - s.first);
     if (d > 2e6 && d < 50e6) {  // (one period: between 20 and 500 Hz)
-        if (s.period <= 0 || std::fabs(d - s.period) > 0.05 * s.period) {
-            s.period = d;
-        } else {
-            s.period += (d - s.period) / 16;
-        }
-        mh4n::pacing::g_display_period_ns.store(static_cast<std::uint64_t>(std::llround(s.period)), std::memory_order_relaxed);
+        // (1.1.2) the period a Choreographer glitch cannot replace. The player's G99's log had it 16.76 ms on a 120 Hz
+        // panel and 6.79 ms in another session: one callback skipped or late reads as twice the period or a fraction of
+        // it, and the old code adopted the wrong one at once - every cadence, margin and frame-generation gate built on
+        // it was wrong (the cadence flapped 2/3/4 vsyncs a frame, the margin climbed to 3 periods, the game sat at 40
+        // where 60 was asked). A reading unlike the average (over 5 %) is held as a candidate now, adopted only after it
+        // repeats 8 samples in a row (2 s: a panel really changing rate holds it; a skipped callback does not) - a
+        // whole multiple of the average and a fraction of it alike, for a real halving and a real doubling of the rate
+        // read the same way as the glitches.
+        auto store = [&](double p) {
+            s.period = p;
+            mh4n::pacing::g_display_period_ns.store(static_cast<std::uint64_t>(std::llround(p)), std::memory_order_relaxed);
+        };
         mh4n::pacing::g_display_vsync_ns.store(static_cast<std::uint64_t>(t), std::memory_order_relaxed);
+        if (s.period <= 0) {
+            store(d);
+        } else if (std::fabs(d - s.period) <= 0.05 * s.period) {
+            s.period += (d - s.period) / 16;
+            store(s.period);
+            s.cand = 0, s.cand_n = 0;
+        } else if (s.cand_n > 0 && std::fabs(d - s.cand) <= 0.05 * s.cand) {
+            if (++s.cand_n >= 8) {
+                store(s.cand);  // (a new rate, held 2 s: real)
+                s.cand = 0, s.cand_n = 0;
+            }
+        } else {
+            s.cand = d, s.cand_n = 1;
+        }
     }
     if (s.every) {
         mh4n::pacing::MarkAt(mh4n::pacing::kVsync, static_cast<std::uint32_t>(s.period / 1000), static_cast<std::uint64_t>(t));

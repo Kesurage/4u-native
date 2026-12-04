@@ -142,8 +142,10 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
     static NextFrameId next_id = nullptr;
     static FrameTimestamps timestamps = nullptr;
     static EGLSurface timed_surface = EGL_NO_SURFACE;
+    static int timestamps_broken = 0;  // (1.1.2) the calls that failed in a row (this driver: never worked)
     if (surface != timed_surface) {
         timed_surface = surface;
+        timestamps_broken = 0;
         const char* ext = eglQueryString(display, EGL_EXTENSIONS);
         if (ext != nullptr && std::strstr(ext, "EGL_ANDROID_get_frame_timestamps") != nullptr &&
             eglSurfaceAttrib(display, surface, kTimestamps, EGL_TRUE) == EGL_TRUE) {
@@ -155,15 +157,25 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         }
         for (Sent& s : g_sent) s = Sent{};
     }
-    if (timestamps != nullptr) {
+    if (timestamps != nullptr && timestamps_broken < 8) {
         for (Sent& s : g_sent) {
             if (s.id == 0 || now - s.queued < 3 * std::max<int64_t>(s.period, 8000000)) continue;
             const EGLint what[] = {kDisplayPresentTime};
             EGLnsecsANDROID shown = 0;
-            if (timestamps(display, surface, s.id, 1, what, &shown) != EGL_TRUE) {
+            const EGLBoolean got = timestamps(display, surface, s.id, 1, what, &shown);
+            if (got != EGL_TRUE) {  // (1.1.2: the G99's Mali driver answers EGL_BAD_ACCESS to every call - 268 in the
+                // player's log, one every second or two, none ever worked: after 8 in a row the lateness feedback is
+                // given up for this surface, the margin stays at the display's own deadline + 2 ms)
+                if (++timestamps_broken >= 8) {
+                    next_id = nullptr, timestamps = nullptr;
+                    __android_log_print(ANDROID_LOG_INFO, "MH4U",
+                                        "present: the timestamps query failed %d times: the margin stays at %.1f ms",
+                                        timestamps_broken, static_cast<double>(g_margin) / 1e6);
+                }
                 s.id = 0;
                 continue;
             }
+            timestamps_broken = 0;
             if (shown == -2 /* EGL_TIMESTAMP_PENDING_ANDROID */ && now - s.queued < 500000000) continue;
             if (shown > 0) {
                 mh4n::pacing::MarkAt(mh4n::pacing::kAppShown, static_cast<std::uint32_t>((shown - s.queued) / 1000),
@@ -175,7 +187,14 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
                 if (late) g_last_late = now;
                 if (again && now - g_margin_set_at > 10000000000LL && g_margin != 0 && g_margin < 3 * s.period) {
                     g_last_late = 0;
-                    g_margin = std::min(g_margin + 2000000, 3 * s.period);
+                    // (1.1.2) the margin never over the cadence: a raised margin past it makes every frame too late
+                    // for its own cadence (the G99's log: the margin 25.1 ms of a 3-period cap against a 2-vsync
+                    // 16.7 ms cadence - every frame late, the slots slipped a period each, the game at 30 to 40 where
+                    // 60 was asked). The cap is the smaller of the 3-period one and (the cadence's periods - 2 ms).
+                    const int64_t n_known = g_told_n.load(std::memory_order_relaxed);  // the last present's cadence
+                    const int64_t cap = n_known >= 2 ? std::max<int64_t>(s.period, n_known * s.period - 2000000)
+                                                     : 3 * s.period;
+                    g_margin = std::min(g_margin + 2000000, std::min(cap, 3 * s.period));
                     mh4n::pacing::Mark(mh4n::pacing::kAppMargin, static_cast<std::uint32_t>(g_margin / 1000));
                     __android_log_print(ANDROID_LOG_INFO, "MH4U", "present: a buffer %.1f ms late, the margin is now %.1f ms",
                                         static_cast<double>(shown - s.slot) / 1e6, static_cast<double>(g_margin) / 1e6);
@@ -195,10 +214,18 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
     }
 
     if (new_frame) {  // (1.1.1) the game's own rate: a slow average of its new frames' intervals
+        // (1.1.2) an outlier does not move it: a load's hitch (a frame twice over the cadence) drops out of the average
+        // whole, and a burst frame a few frames after it (the game catching up) does not either - the G99's log had the
+        // cadence flapping 2, 3 and 4 vsyncs every few seconds off such single frames. Only an interval near the average
+        // (or near the cap, the rate it settles at) moves it; a run of intervals unlike the average resets it, for the
+        // rate really has changed (the game found a heavier scene).
         Pacer& p0 = g_pacer;
         const std::int64_t dt = p0.last_frame_at != 0 ? now - p0.last_frame_at : 0;
-        if (dt > 1000000 && dt < 200000000)
-            p0.ema_ns = p0.ema_ns != 0 ? p0.ema_ns - p0.ema_ns / 10 + dt / 10 : dt;
+        if (dt > 1000000 && dt < 200000000) {
+            const std::int64_t near = p0.ema_ns != 0 ? p0.ema_ns : (fps_cap > 0 ? static_cast<std::int64_t>(1e9 / fps_cap) : 0);
+            if (near == 0 || std::llabs(dt - near) <= near / 3 || (fps_cap > 0 && std::llabs(dt - static_cast<std::int64_t>(1e9 / fps_cap)) <= static_cast<std::int64_t>(1e9 / fps_cap) / 3))
+                p0.ema_ns = p0.ema_ns != 0 ? p0.ema_ns - p0.ema_ns / 10 + dt / 10 : dt;
+        }
         p0.last_frame_at = now;
     }
     g_active = false;
@@ -273,9 +300,16 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
     // though the fps counter is near the limit). The frames' own measured rate paces them instead - a whole n when
     // it divides the refresh, else the fractional cadence of n and n + 1 (a 3:2 at 40 on 60 Hz) - and it gives way
     // to the cap's own cadence whenever the game holds it again
+    // (1.1.2) the measured cadence held once found: the EMA (only inliers move it now) crosses a cadence boundary
+    // once in a while on its way between two rates, and the buffers paced a frame to the old cadence, a frame to the
+    // new one, every few seconds - the G99's log again. The measured rate must move 5 % off the cadence it is held
+    // at (a heavier scene, not the EMA's drift) before the cadence is chosen again, and its first choice stands.
+    static int64_t held_measured_ms = 0;  // (the measured rate the held cadence came from, 0: none held)
     if (g_pacer.ema_ns > 0) {
         const double measured = 1e9 / static_cast<double>(g_pacer.ema_ns);
-        if (measured >= 20.0 && measured < refresh * 0.92 &&
+        const bool moved = held_measured_ms == 0 ||
+                           std::fabs(1e9 / static_cast<double>(held_measured_ms) - measured) > 0.05 * measured;
+        if (moved && measured >= 20.0 && measured < refresh * 0.92 &&
             (n == 1 || (fps_cap > 0 && measured < fps_cap * 0.9))) {
             const double exact = refresh / measured;
             const int k = std::max(1, static_cast<int>(std::lround(exact)));
@@ -285,7 +319,12 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
             } else if (exact >= 1.15) {
                 n = static_cast<int>(exact);
                 g_frac_step = exact - static_cast<double>(n);
+            } else if (n == 1) {
+                // (a rate with no cadence to give: only when the branches above left the buffers unpaced - a
+                // cadence already in force is never un-paced by a measurement that cannot better it)
+                g_frac_step = 0.0;
             }
+            held_measured_ms = g_pacer.ema_ns / 1000000;
         }
     }
     {  // (log.txt: how the buffers are timed, when that changes; at most a line every 5 s and 40 in all)

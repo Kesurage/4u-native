@@ -26,6 +26,8 @@ struct Number {
     // last of them at last_ns, `hits` of them
     std::uint8_t kind = 0;
     std::int8_t crit = 0;     // 1 a critical hit, -1 a negative one, 0 neither (or not known)
+    float scale = 1.0f;       // (1.1.2, the Wilds look) the hit against its monster's own run of hits (1.0: the run
+                               // itself), the number's size by it, continuous - set with the kind, both from the hook
     std::int64_t last_ns = 0;
     int hits = 1;
 };

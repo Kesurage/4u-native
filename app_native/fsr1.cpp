@@ -26,12 +26,19 @@ constexpr const char* kEasu = R"(#version 300 es
 precision highp float;
 precision highp int;
 uniform highp sampler2D t;
+uniform highp sampler2D t_bloom;  // (1.1.2) the bloom's half-size result, or none (u_gain 0)
+uniform float u_gain;             // (1.1.2) the bloom's strength, 0: the sampler not read
 uniform vec4 u_con0;  // FsrEasuCon's first: the picture's size over the target's, and half of it less a half
 out vec4 o;
 float rcp_lo(float a) { return uintBitsToFloat(0x7ef07ebbu - floatBitsToUint(a)); }
 float rsq_lo(float a) { return uintBitsToFloat(0x5f347d74u - (floatBitsToUint(a) >> 1u)); }
 ivec2 hi;
 vec3 at(ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), hi), 0).rgb; }
+vec3 bloom(ivec2 p) {  // (1.1.2) the bloom at this texel, sampled from its half-size picture (a bilinear tap: the
+    // chain's taps were; the bloom is a soft halo, a half-size copy of it loses nothing the eye sees)
+    vec2 uv = (vec2(p) + 0.5) / vec2(textureSize(t_bloom, 0));
+    return texture(t_bloom, uv).rgb * u_gain;
+}
 float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
 void tap(inout vec3 ac, inout float aw, vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c) {
     vec2 v = vec2(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x) * len;
@@ -111,7 +118,14 @@ void main() {
     tap(ac, aw, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);
     tap(ac, aw, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, q);
     tap(ac, aw, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);
-    o = vec4(min(max4, max(min4, ac * (1.0 / aw))), 1.0);
+    vec3 res = min(max4, max(min4, ac * (1.0 / aw)));
+    // (1.1.2) the bloom added as the picture is scaled (the old chain's combine and copy-back passes, both the picture's
+    // full size, gone; a tap into the half-size bloom picture is a fraction of one of them). Added after EASU's clamp:
+    // the glow is meant to lay over the sharpened picture, not be sharpened or clipped by it. The source texel is pp
+    // (floor of it above), the same place the 12 taps read; the bloom is sampled from its half-size copy of the same
+    // picture, so the halo lands where its bright part is.
+    if (u_gain > 0.0) res = min(res + bloom(ivec2(fp)), vec3(1.0));
+    o = vec4(res, 1.0);
 }
 )";
 constexpr const char* kRcas = R"(#version 300 es
@@ -151,6 +165,11 @@ struct State {
     int tried = 0;  // 1 the programs are made, -1 they can't be (said once)
     GLuint easu = 0, rcas = 0, fbo = 0;
     GLint easu_con0 = -1, easu_t = -1, rcas_sharp = -1, rcas_t = -1;
+    // (1.1.2) the bloom's add fused into EASU: the half-size bloom result (topfx's chain, topfx_bloom_only) and its
+    // gain, so the combine and the copy-back passes of the old chain (two full-size passes, the bloom's cost the
+    // player felt: "turning on bloom from the main side just tanks fps") are gone - EASU adds the bloom as it scales.
+    GLint easu_bloom = -1, easu_gain = -1;
+    Tex bloom;  // (null: none - the bloom off, or its chain could not be made)
     Tex up, mid, out;
     unsigned drawn = 0;
 } g;
@@ -209,6 +228,7 @@ bool Setup() {
         return false;
     }
     g.easu_con0 = glGetUniformLocation(g.easu, "u_con0"), g.easu_t = glGetUniformLocation(g.easu, "t");
+    g.easu_bloom = glGetUniformLocation(g.easu, "t_bloom"), g.easu_gain = glGetUniformLocation(g.easu, "u_gain");
     g.rcas_sharp = glGetUniformLocation(g.rcas, "u_sharp"), g.rcas_t = glGetUniformLocation(g.rcas, "t");
     glGenFramebuffers(1, &g.fbo);
     g.tried = 1;
@@ -270,7 +290,14 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-    topfx_bloom(renderer, g.up.sdl, pw, ph);  // ([Graphics] Bloom: on the upright picture, before EASU scales it)
+    // (1.1.2) the bloom's half-size result, for EASU to add as it scales: the old path ran the whole chain back into the
+    // upright picture first (a combine and a copy-back pass, both the picture's full size, on top of the quarter-res
+    // chain - the fps the player lost turning the bloom on). Gain 0 or the bloom off: none made, nothing added.
+    GLuint bloom_tex = 0;
+    int bloom_w = 0, bloom_h = 0;
+    float bloom_gain = 0.0f;
+    if (g.on)
+        topfx_bloom_result(renderer, g.up.sdl, pw, ph, &bloom_tex, &bloom_w, &bloom_h, &bloom_gain);
     // (the GL state SDL's renderer leaves, put back after the passes: SDL keeps its own copy of it)
     GLint fbo = 0, prog = 0, active = 0, vp[4] = {}, tex0 = 0, buf = 0, attr[3] = {};
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
@@ -285,14 +312,32 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     glDisable(GL_BLEND), glDisable(GL_SCISSOR_TEST);
     for (int i = 0; i < 3; ++i) glDisableVertexAttribArray(i);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    // 1. EASU: the picture scaled up to the size it is shown at; 2. RCAS: that sharpened
+    // 1. EASU: the picture scaled up to the size it is shown at (the bloom added in it: the second sampler below);
+    // 2. RCAS: that sharpened
     glUseProgram(g.easu);
     glUniform4f(g.easu_con0, static_cast<float>(pw) / dw, static_cast<float>(ph) / dh, 0.5f * pw / dw - 0.5f,
                 0.5f * ph / dh - 0.5f);
-    Pass(g.easu, g.easu_t, g.up, g.mid);
+    glUniform1i(g.easu_t, 0);
+    glUniform1f(g.easu_gain, bloom_tex != 0 ? bloom_gain : 0.0f);
+    if (bloom_tex != 0) glUniform1i(g.easu_bloom, 1);  // (unit 1: bound below; unit 0 in Pass)
+    glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.mid.name, 0);
+    glViewport(0, 0, g.mid.w, g.mid.h);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g.up.name);
+    if (bloom_tex != 0) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, bloom_tex);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    glDrawArrays(GL_TRIANGLES, 0, 3);
     glUseProgram(g.rcas);
     glUniform1f(g.rcas_sharp, std::exp2(-(2.0f - 2.0f * g.sharpness)));
     Pass(g.rcas, g.rcas_t, g.mid, g.out);
+    if (bloom_tex != 0) {  // (1.1.2: the bloom's sampler off unit 1 - the state back as it was)
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex0);
     glActiveTexture(active);

@@ -1553,6 +1553,25 @@ void add_bool(std::vector<Row>& rows, const char* id, const char* name, bool* va
     r.activate = [value]() { *value = !*value; };
     rows.push_back(std::move(r));
 }
+// (1.1.2) the bloom's own switch: turning it on with the strength at 0 (a first run, or a session that left it there)
+// brings the strength to its 35 % default the once, so the glow shows - a 0-strength bloom was the "bloom does
+// nothing" of the player's testing
+void add_bool_bloom(std::vector<Row>& rows, const char* id, const char* name, bool* value, const char* key,
+                    int* strength) {
+    Row r;
+    r.id = id, r.title = tr(name), r.key = key ? key : "";
+    r.value = tr(*value ? "On" : "Off");
+    r.toggle = *value ? 1 : 0;
+    r.adjust = [value, strength](int d) {
+        *value = d > 0;
+        if (d > 0 && *strength == 0) *strength = 35;
+    };
+    r.activate = [value, strength]() {
+        *value = !*value;
+        if (*value && *strength == 0) *strength = 35;
+    };
+    rows.push_back(std::move(r));
+}
 // A switch of mh4u.ini's, in its own text
 void add_switch(std::vector<Row>& rows, const char* id, const char* name, std::string* value, const char* key) {
     Row r;
@@ -3671,7 +3690,10 @@ void rows_graphics_35(std::vector<Row>& r) {
                           "Cómo se escala la imagen 3D a la ventana. Suave: mezclada, como se vio siempre. Píxeles nítidos: cada píxel de la imagen un cuadrado nítido, todos del mismo tamaño (mejor con una resolución 3D baja). Vecino más cercano: el píxel más cercano, nítido pero desparejo en algunos tamaños. FSR 1 (AMD FidelityFX Super Resolution 1.0): mantiene los bordes nítidos y afila la imagen donde la ventana la muestra más grande de lo que la dibuja la resolución 3D, un poco más de trabajo para la GPU; mostrada a su tamaño o más chica, se dibuja como con Suave. El filtro PS1 y Ladrillo usan el suyo. El juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #endif
     // (1.1, the Phase 1 visuals) the bloom and the colour grade, beside the upscale filter
-    add_bool(r, "bloom.glow", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom_glow, "Bloom");
+    // (1.1.2) turning the bloom on with its strength at 0 (a first-run file, or an earlier session left it there)
+    // showed nothing at all: the strength comes with it to its 35 % default once, so the switch does something
+    add_bool_bloom(r, "bloom.glow", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom_glow, "Bloom",
+                   &c.bloom_strength);
     r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick.",
                           "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo.");
     if (c.bloom_glow) {
@@ -5263,7 +5285,7 @@ const Help HELP[] = {
      "El antialiasing del propio juego, que suaviza los bordes. Apagado se ahorra su pasada: con mucha resolución 3D los bordes siguen finos, y un teléfono débil gana cuadros."},
     {"HdPackSize", "Full: each texture of the pack as it comes, the pack's own look. Half: half its width and height, a quarter of the memory, for a phone that runs short of it with a whole pack (only textures four times the game's or more, so they stay at least twice as sharp as the game's own). It applies at the next start.",
      "Completo: cada textura del pack como viene, el aspecto propio del pack. Mitad: la mitad de ancho y de alto, un cuarto de la memoria, para un teléfono al que no le alcanza con un pack entero (solo las texturas de cuatro veces la del juego o más, así siguen siendo al menos el doble de nítidas que las del juego). Se aplica al volver a abrir el juego."},
-    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only when the FPS limit is half the screen's refresh rate or less (30 FPS on a 60 Hz screen) and not in the game's menus. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself. The HUD is never warped. Off by default.",
+    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only when the FPS limit is half the screen's refresh rate or less (30 FPS on a 60 Hz screen) and not in the game's menus, and the screen's rate is only asked for twice the limit while pictures are really being made. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself, and after the third time it turns off for the rest of the hunt, the screen going back to the FPS limit's rate. The HUD is never warped. Off by default.",
      "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo cuando el límite de FPS es la mitad de la frecuencia de la pantalla o menos (30 FPS en una pantalla de 60 Hz) y fuera de los menús del juego. Agrega un poco de retraso a los controles (más o menos un refresco de la pantalla), en los movimientos rápidos pueden verse defectos (manchas en los bordes de lo que se mueve) y le cuesta trabajo a la GPU: si con ella el juego baja de su límite de FPS unos segundos (un teléfono débil), se pausa sola. El HUD nunca se deforma. Apagado por defecto."},
     {"Shadows", "The shadows of the hunters, the monsters and the scenery. Off: none are drawn, faster on a weak phone. It applies at once.",
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},

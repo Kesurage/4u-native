@@ -50,6 +50,8 @@
 #include "perfstats.h"
 #include "shared_screens.h"
 
+#include "display_vsync.h"  // (1.1.2: the surface's frame-rate vote, following the verdict below)
+
 namespace {
 
 #define FG_FRAG_HEAD "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nout vec4 o;\n"
@@ -316,6 +318,12 @@ struct State {
     int slow = 0, pauses = 0;
     unsigned n_slow = 0;
     std::chrono::steady_clock::time_point told_at{};
+    // (1.1.2) the surface's frame-rate vote follows the verdict: 2 x the limit while pictures are made, the limit again
+    // when frame generation gives up on this phone (the third pause). The vote changed only: an equal one is not asked
+    // again. The G99's log: a 120 Hz panel and 60 FPS for a game that cannot hold 30 without the made pictures - the
+    // display's own 120 Hz vote asked for twice the limit at the start, and the game ran at half what it could have.
+    float voted = 0;
+    std::chrono::steady_clock::time_point making_at{};  // (when the verdict last said "making")
     // quality samples (MH4U_FRAMEGEN_EVAL)
     int eval_left = -1, eval_every = 20, eval_no = 0;
     unsigned eval_frame = 0;
@@ -584,6 +592,22 @@ void frame_gen_presented() {
     g_framegen_presents.fetch_add(1, std::memory_order_relaxed);
 }
 
+namespace {
+// (1.1.2) the surface's frame-rate vote by the verdict: making, the display asked for twice the FPS limit (the made
+// pictures are shown at it); given up (the third pause) or long stopped, the limit itself. g.voted keeps the last ask.
+void Vote(bool making) {
+    const float cap = perfstats_fps_cap();
+    float want = cap > 0 ? cap : 0;
+    if (making && cap > 0) want = cap * 2.0f;
+    if (want > 0 && want != g.voted) {
+        g.voted = want;
+        display_set_frame_rate(nullptr, want);
+        std::fprintf(stderr, "[Info] App: frame generation: the surface asks for %.0f frames a second%s\n", want,
+                     making ? " (the pictures are made: twice the limit)" : " (no pictures made: the limit)");
+    }
+}
+}  // namespace
+
 void frame_gen_reset() {  // (the textures went with the context: forgotten, not deleted)
     g = State{};
 }
@@ -704,6 +728,10 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     if (why != nullptr) {
         g.have = 0, g.making = false;
         Tell(0, why);
+        // (1.1.2) the vote follows the verdict: off for good (the third pause, a phone that cannot make the pictures)
+        // or for a long while (a menu, a pause) - the display goes back to the limit, and the 2x vote returns if the
+        // pictures come back. A moment's reason (the title, one skipped frame) does not move it.
+        if (g.pauses >= 3 || std::chrono::duration<double>(now - g.making_at).count() > 1e9) Vote(false);
         return nullptr;
     }
     SDL_FlushRenderer(renderer);
@@ -800,6 +828,8 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     }
     ++g.n_made;
     g.making = true;
+    g.making_at = now;  // (1.1.2: the vote's hysteresis above)
+    Vote(true);        // (the verdict says pictures are being made: the display at twice the limit)
     Tell(1, nullptr);
     *follow = n - n / 2;
     return g.gen.sdl;

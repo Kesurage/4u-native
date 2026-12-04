@@ -250,6 +250,8 @@ struct Seen {
     bool painted_by_us = false;
     u64 frame = 0;    // last seen
     float hit[3] = {};  // the monster's last hit place (UNIT_HIT) as it was at the last number
+    double ema = 0;    // (1.1.2) this monster's own run of hits: a slow average of them, the hits weighed against it
+    u32 hits = 0;      // (1.1.2) how many of them (the first few settle the average)
 };
 std::vector<Seen> seen;
 bool in_quest = false;
@@ -524,7 +526,25 @@ void Frame(RCtx* ctx) {
             d.number.value = s->health - std::max(health, 0);
             d.number.born_ns = d.number.last_ns = now;
             d.number.id = next_id++;
-            d.number.kind = kHitPlain;
+            // (1.1.2) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the damage
+            // against this monster's own run of hits says it - a hit much over the run (a soft part, or the same part
+            struck well) kHitWeak; much under (a hard part) kHitHard; between kHitNormal; and fixed damage (poison, a
+            // bomb, the barrels: the drop with no hit place written, always much under a weapon's run) kHitFixed. The
+            // hook was writing kHitPlain alone before: the colour branches in the app were dead code from the first
+            // day, the numbers never changed colour.
+            {
+                const double v = d.number.value;
+                const bool placed_run = placed || s->hits < 3;  // (the first hits of a monster: whatever it is)
+                if (!placed && s->hits >= 3 && v < s->ema * 0.4) d.number.kind = kHitFixed;
+                else {
+                    s->ema = s->ema > 0 ? s->ema * 0.8 + v * 0.2 : v;
+                    ++s->hits;
+                    d.number.kind = placed_run && s->hits >= 3 && v > s->ema * 1.25 ? kHitWeak
+                                    : placed_run && s->hits >= 3 && v < s->ema * 0.75 ? kHitHard
+                                                                                     : kHitNormal;
+                }
+                d.number.scale = s->ema > 0 ? static_cast<float>(std::clamp(v / s->ema, 0.7, 2.0)) : 1.0f;
+            }
             d.monster = monster;
             Dealt* run = nullptr;  // (Burst: this monster's number of a run still going)
             for (Dealt& o : dealt) {
@@ -534,6 +554,7 @@ void Frame(RCtx* ctx) {
             }
             if (run != nullptr) {
                 run->number.value += d.number.value, run->number.hits++, run->number.last_ns = now;
+                run->number.kind = d.number.kind, run->number.scale = d.number.scale;  // (1.1.2: the run's last hit says)
             } else if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(d.world[0] + d.world[1] + d.world[2])) {
                 if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
                 dealt.push_back(d);

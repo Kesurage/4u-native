@@ -2,6 +2,36 @@
 
 [Español más abajo](#español)
 
+## 1.1.2-g100
+
+It installs over 1.1.1; your code library stays valid: there's no need to build it again.
+
+1.1.2-g100 answers the player's second testing (the G99 phone, Infinix X6882): the fps that dropped more than before
+and the spots at 20, the damage numbers that never changed colour or size, and the bloom that cost too much.
+
+- **The display's period, read honestly.** Choreographer's timing glitched (one callback late or early), and the
+  measured period jumped to nonsense (16.8 ms on a 120 Hz screen in the log): every cadence, margin and frame
+  generation gate built on it was wrong - the cadence flapping between 2, 3 and 4 vsyncs, the margin climbing to 25 ms
+  against a 16.7 ms cadence, the game at 30-40 where 60 was asked. A new period is taken only after it repeats two
+  seconds; a glitch is dropped whole.
+- **The frame rate's vote follows the verdict.** With frame generation on, the display was asked for twice the FPS
+  limit at the start (120 Hz) whether or not the phone could make the pictures; a phone that cannot, ran the game at
+  half what it could with the made pictures' cost on top. The vote is twice the limit only while pictures are really
+  being made, and the limit itself again when frame generation gives up or is long stopped.
+- **The margin never over the cadence.** The buffers' timestamp query never worked on this phone's driver (268
+  EGL_BAD_ACCESS in the log): after 8 failures it is given up, the margin stays at the display's deadline + 2 ms. And
+  a raised margin can no longer pass the cadence itself (25.1 ms over a 2-vsync 16.7 ms cadence was every frame
+  late, the slots slipping a period each - the 20-fps spots).
+- **The damage numbers say what the hit was.** The number's kind was a constant (the colour branches were dead code
+  from the first day - the numbers could never change colour): each hit is weighed now against its own monster's run
+  of hits - much over it a soft part (yellow), much under a hard one (grey-white), between white, and fixed damage
+  (poison, bombs) red. The size moves with the same ratio, continuously: a hit twice the run about twice the size, a
+  light one seven tenths. Wilds style only; the other styles are as they were.
+- **The bloom costs less than half.** The combine and the copy-back passes (both the picture's full size, on top of
+  the quarter-resolution chain) are gone from the FSR 1 path: the glow is added inside the upscale's own pass. And a
+  strength of 0 (what the first run wrote) showed nothing at all: turning the bloom on brings a 0 strength to its 35 %
+  default the once.
+
 ## 1.0.2.5
 
 It installs over 1.0.2, and your code library stays valid: there's no need to build it again.
@@ -746,6 +776,38 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.1.2-g100
+
+Se instala encima de la 1.1.1; tu librería de código sigue sirviendo: no hace falta crearla de nuevo.
+
+1.1.2-g100 responde a la segunda ronda de pruebas del jugador (el teléfono G99, Infinix X6882): los fps que caían más
+que antes y los puntos de 20, los números de daño que nunca cambiaban de color ni tamaño, y el bloom que costaba
+demasiado.
+
+- **El período de la pantalla, leído con honestidad.** El Choreographer fallaba (un callback tarde o temprano) y el
+  período medido saltaba a un disparate (16,8 ms en una pantalla de 120 Hz en el registro): cada cadencia, margen y
+  puerta de la generación de cuadros construidos sobre él estaban mal - la cadencia oscilando entre 2, 3 y 4 vsync, el
+  margen subiendo a 25 ms contra una cadencia de 16,7 ms, el juego a 30-40 donde se pedían 60. Un período nuevo se toma
+  solo tras repetirse dos segundos; una falla se descarta entera.
+- **El voto de la tasa sigue al veredicto.** Con la generación de cuadros encendida, a la pantalla se le pedían el
+  doble del límite de FPS desde el arranque (120 Hz) pudiera o no el teléfono hacer las imágenes; uno que no puede,
+  corría el juego a la mitad de lo que podía con el costo de las imágenes encima. El voto es el doble solo mientras de
+  verdad se hacen imágenes, y el límite mismo cuando la generación se rinde o lleva parada.
+- **El margen nunca sobre la cadencia.** La consulta de marcas de tiempo nunca funcionó en el driver de este teléfono
+  (268 EGL_BAD_ACCESS en el registro): tras 8 fallos se abandona, el margen queda en el plazo de la pantalla + 2 ms. Y
+  un margen subido ya no puede pasar la cadencia misma (25,1 ms sobre una cadencia de 2 vsync de 16,7 ms era cada
+  cuadro tarde, las ranuras deslizándose un período cada vez - los puntos de 20 fps).
+- **Los números de daño dicen qué recibió el golpe.** El tipo del número era una constante (las ramas de color eran
+  código muerto desde el primer día - los números no podían cambiar de color): cada golpe se pesa ahora contra la
+  racha de golpes de su propio monstruo - muy por encima una parte blanda (amarillo), muy por debajo una dura
+  (blanco-gris), entre medias blanco, y el daño fijo (veneno, bombas) rojo. El tamaño se mueve con la misma razón, sin
+  escalones: un golpe el doble de la racha, el doble del tamaño; uno liviano, siete décimas. Solo el estilo Wilds; los
+  demás como estaban.
+- **El bloom cuesta menos de la mitad.** Los pases de combinación y copia (ambos del tamaño completo de la imagen,
+  encima de la cadena de resolución de cuarto) desaparecen del camino de FSR 1: el brillo se agrega dentro del propio
+  pase de escalado. Y una fuerza de 0 (lo que escribió la primera ejecución) no mostraba nada: encender el bloom
+  lleva una fuerza de 0 a su 35 % de fábrica, una vez.
 
 ## 1.0.2.5
 

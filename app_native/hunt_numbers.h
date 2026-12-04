@@ -16,6 +16,7 @@ struct HuntNumberDrawn {
     int hits = 1;
     std::uint8_t kind = 0;      // the hit as the game showed it (hunt_aids.h's kHit*)
     std::int8_t crit = 0;       // 1 a positive crit, -1 a negative one, 0 neither
+    float scale = 1.0f;        // (Wilds) the hit against its monster's own run of hits: the size by it, continuous
     std::int64_t born_ns = 0;   // (Wilds) the hit that made it, for the star's sweep
 };
 
