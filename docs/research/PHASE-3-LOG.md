@@ -56,7 +56,7 @@ notes of the fixes)
   own post-hit flags (a hunt_aids.cpp hook on the damage routine); deferred to the next phase.
 - No on-device verification yet: the build is CI-green (or being watched), but only the player's
   hands can confirm the cadence and the colours.
-- The research agent could not open the wikis (403s from this network); the colour model comes from
+- The wiki pages could not be opened from this network (403s); the colour model comes from
   what it did verify plus the damage-relative logic above.
 
 ## Earlier phases

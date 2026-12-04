@@ -11,6 +11,20 @@ runtime of its own that does the console's work, with its graphics drawn through
 
 Talk with other players and ask for help in the community's [Discord](https://discord.gg/sk5xEjEMwF).
 
+## About this fork
+
+This fork is maintained by a human player, for their own phone and for anyone who wants it: every
+change here was planned around real play on a real device, tested there, and shipped only after it
+proved itself in daily use. The work was written **with AI assistance** - an AI assistant drafted
+the plans, the research notes and much of the code under the maintainer's direction, and the
+maintainer reviewed, tested, fixed and decided everything that shipped. The [research notes]
+(docs/research) and the [changelog](CHANGELOG.md) tell the rounds as they happened, in plain words.
+
+**For the upstream developer:** everything this fork changes is gathered for an easy merge in
+[CONTRIBUTING-UPSTREAM.md](CONTRIBUTING-UPSTREAM.md) - what was touched, file by file, and what to
+take or leave.
+
+
 **The same save on your PC and your phone?** See [Play on PC and phone with the same save (Google Drive)](#play-on-pc-and-phone-with-the-same-save-google-drive).
 
 ## Play on PC and phone with the same save (Google Drive)
