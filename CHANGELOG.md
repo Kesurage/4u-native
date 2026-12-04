@@ -2,6 +2,36 @@
 
 [Español más abajo](#español)
 
+## 1.1.3-g100
+
+It installs over 1.1.1 and 1.1.2; your code library stays valid.
+
+The player's log was from 1.1.1, and it convicted three more defects - the SGSR upscale filter that never ran on
+their phone, the bloom they tested on that path, and 1.1.2's own frame-generation vote bug. All three fixed, and
+the damage numbers' last missing piece (the crit) with them.
+
+- **SGSR 1 now works on Mali.** Its shader used `highp` inside expressions (a constructor's qualifier - Adreno's
+  leniency, illegal in strict ESSL), and every Mali driver, the player's included, rejected the shader whole:
+  "Expected literal or '(', got 'highp'", and the screen silently fell back to bilinear. The qualifiers are gone
+  from the three constructors; SGSR 1 compiles and runs where it never could.
+- **The bloom works and costs less on the SGSR path too.** The player turned the bloom on while on `Upscale =
+  sgsr1` - the one path 1.1.2 didn't fix: it still ran the two full-resolution combine and copy-back passes, and
+  with SGSR itself unavailable (the compile failure above) the glow was the only thing those passes did. The SGSR
+  pass adds the bloom itself now (as FSR 1's does since 1.1.2): the chain runs to its half-size result, the
+  combine and the copy are gone from both paths. And FSR 1's bloom tap had a real bug - its place in the half-size
+  picture was computed wrong (twice too far toward the corner: the glow lay on the wrong side of what glowed);
+  the mapping is fixed.
+- **Frame generation's vote returns.** 1.1.2's vote-follows-verdict code had a units slip (a seconds count
+  compared against 1e9 - never true), so once the pictures stopped the display was never asked back for the FPS
+  limit: the panel stayed at twice the limit with no pictures being made. Fixed, and a vote now stands 10 s (a
+  phone at the edge of making pictures no longer flips the surface's mode every few minutes).
+- **The crit star finally fires.** The star's drawing code was there from 1.1 and never once triggered: the crit
+  (the game's 1.25x/0.75x affinity roll) cannot be told from a single hit's damage. A combo on one part now gives
+  that part its own baseline (the same place struck again: a steady run of hits); a hit 1.2x that baseline is a
+  positive crit (the pink star over the number, the bigger number), under 0.8x a negative one (the blue star
+  under it). A part's first three hits settle the baseline; a place hit once says nothing - honestly no crit.
+  Wilds style only, as before.
+
 ## 1.1.2-g100
 
 It installs over 1.1.1; your code library stays valid: there's no need to build it again.
@@ -776,6 +806,37 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.1.3-g100
+
+Se instala encima de la 1.1.1 y la 1.1.2; tu librería de código sigue sirviendo.
+
+El registro del jugador era de la 1.1.1, y condenó tres defectos más - el filtro SGSR que nunca corrió en su
+teléfono, el bloom que probó en ese camino, y el bug del voto de la generación de cuadros de la propia 1.1.2.
+Los tres arreglados, y la última pieza que faltaba a los números de daño (el crítico) con ellos.
+
+- **SGSR 1 ya funciona en Mali.** Su shader usaba `highp` dentro de expresiones (el calificador de un
+  constructor - la laxitud de Adreno, ilegal en ESSL estricto), y todo driver Mali, el del jugador incluido,
+  rechazaba el shader entero: "Expected literal or '(', got 'highp'", y la pantalla caía a bilinear sin decirlo.
+  Los calificadores se fueron de los tres constructores; SGSR 1 compila y corre donde nunca pudo.
+- **El bloom funciona y cuesta menos también en el camino de SGSR.** El jugador encendió el bloom con `Upscale =
+  sgsr1` - el único camino que la 1.1.2 no arregló: seguía corriendo los dos pases de combinación y copia a
+  resolución completa, y con el propio SGSR no disponible (el fallo de arriba) el brillo era lo único que esos
+  pases hacían. El pase de SGSR agrega el bloom ahora (como el de FSR 1 desde la 1.1.2): la cadena corre hasta su
+  resultado de media resolución, la combinación y la copia desaparecen de los dos caminos. Y el tap del bloom de
+  FSR 1 tenía un bug real - su lugar en la imagen de media resolución estaba mal calculado (el doble de lejos,
+  hacia la esquina: el brillo caía del lado equivocado); el mapeo está arreglado.
+- **El voto de la generación de cuadros vuelve.** El código de la 1.1.2 tenía un desliz de unidades (un conteo en
+  segundos contra 1e9 - nunca cierto), así que una vez hechas las imágenes la pantalla nunca volvió a pedir el
+  límite de FPS: el panel se quedaba al doble del límite sin hacerse imagen alguna. Arreglado, y un voto ahora
+  dura 10 s (un teléfono al borde de poder hacer las imágenes ya no voltea el modo de la superficie cada pocos
+  minutos).
+- **La estrella del crítico por fin aparece.** El código que la dibuja estaba desde la 1.1 y nunca se disparó: el
+  crítico (el 1.25x/0.75x de la afinidad) no se distingue del daño de un solo golpe. Un combo sobre una parte le
+  da ahora su propia línea base (el mismo lugar golpeado otra vez: una racha firme de golpes); un golpe 1.2x esa
+  línea base es crítico positivo (la estrella rosa sobre el número, el número más grande), bajo 0.8x negativo (la
+  estrella azul debajo). Los tres primeros golpes de una parte asientan la línea base; un lugar golpeado una vez
+  no dice nada - sin crítico, con honestidad. Solo el estilo Wilds, como antes.
 
 ## 1.1.2-g100
 

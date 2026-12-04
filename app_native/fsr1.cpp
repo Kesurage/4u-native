@@ -35,8 +35,11 @@ float rsq_lo(float a) { return uintBitsToFloat(0x5f347d74u - (floatBitsToUint(a)
 ivec2 hi;
 vec3 at(ivec2 p) { return texelFetch(t, clamp(p, ivec2(0), hi), 0).rgb; }
 vec3 bloom(ivec2 p) {  // (1.1.2) the bloom at this texel, sampled from its half-size picture (a bilinear tap: the
-    // chain's taps were; the bloom is a soft halo, a half-size copy of it loses nothing the eye sees)
-    vec2 uv = (vec2(p) + 0.5) / vec2(textureSize(t_bloom, 0));
+    // chain's taps were; the bloom is a soft halo, a half-size copy of it loses nothing the eye sees).
+    // (1.1.3) the half-size mapping: source pixel p is bloom texel p/2, uv (p/2 + a half) over the bloom's size.
+    // (1.1.2 had (p + 0.5) over the bloom's own size: every tap twice as far as it should be, the halo off toward
+    // the corner - the picture's top left would glow, the wrong place)
+    vec2 uv = (vec2(p) * 0.5 + 0.5) / vec2(textureSize(t_bloom, 0));
     return texture(t_bloom, uv).rgb * u_gain;
 }
 float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }

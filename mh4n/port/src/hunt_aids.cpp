@@ -252,6 +252,9 @@ struct Seen {
     float hit[3] = {};  // the monster's last hit place (UNIT_HIT) as it was at the last number
     double ema = 0;    // (1.1.2) this monster's own run of hits: a slow average of them, the hits weighed against it
     u32 hits = 0;      // (1.1.2) how many of them (the first few settle the average)
+    float place[3] = {};  // (1.1.3) the place last struck (a combo on one part: a baseline of its own, for the crit)
+    double place_ema = 0;  // (1.1.3) that part's own run of hits (the crit: a hit 1.2x / 0.8x of it)
+    u32 place_hits = 0;    // (1.1.3) how many of them (the first three settle the baseline)
 };
 std::vector<Seen> seen;
 bool in_quest = false;
@@ -544,6 +547,26 @@ void Frame(RCtx* ctx) {
                                                                                      : kHitNormal;
                 }
                 d.number.scale = s->ema > 0 ? static_cast<float>(std::clamp(v / s->ema, 0.7, 2.0)) : 1.0f;
+                // (1.1.3) the crit: a hit over (or under) the part's own baseline, when the part has one. The same
+                // place struck again and again (a combo on one part) gives a steady baseline in s->place_ema; a hit
+                // 1.2x it is a positive crit (the game's 1.25, the baseline's own noise taking the rest), under
+                // 0.8x a negative one (0.75, the half of one). A part's first three hits say nothing (settling). No
+                // baseline (a place hit once): no crit either - a wanderer's numbers are white, honestly.
+                if (placed) {
+                    const double dx = hit[0] - s->place[0], dy = hit[1] - s->place[1], dz = hit[2] - s->place[2];
+                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 400.0;  // (within 20 units)
+                    if (same) {
+                        if (s->place_hits >= 3 && s->place_ema > 0) {
+                            if (v > s->place_ema * 1.2) d.number.crit = 1;
+                            else if (v < s->place_ema * 0.8) d.number.crit = -1;
+                        }
+                        s->place_ema = s->place_ema > 0 ? s->place_ema * 0.8 + v * 0.2 : v;
+                        ++s->place_hits;
+                    } else {
+                        std::memcpy(s->place, hit, sizeof hit);
+                        s->place_ema = v, s->place_hits = 1;
+                    }
+                }
             }
             d.monster = monster;
             Dealt* run = nullptr;  // (Burst: this monster's number of a run still going)
@@ -555,6 +578,7 @@ void Frame(RCtx* ctx) {
             if (run != nullptr) {
                 run->number.value += d.number.value, run->number.hits++, run->number.last_ns = now;
                 run->number.kind = d.number.kind, run->number.scale = d.number.scale;  // (1.1.2: the run's last hit says)
+                run->number.crit = d.number.crit;  // (1.1.3: the run's last hit's crit too - the star rides the number)
             } else if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(d.world[0] + d.world[1] + d.world[2])) {
                 if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
                 dealt.push_back(d);

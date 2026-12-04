@@ -323,6 +323,7 @@ struct State {
     // again. The G99's log: a 120 Hz panel and 60 FPS for a game that cannot hold 30 without the made pictures - the
     // display's own 120 Hz vote asked for twice the limit at the start, and the game ran at half what it could have.
     float voted = 0;
+    std::chrono::steady_clock::time_point voted_at{};  // (1.1.3: when the vote last changed - the 10 s hold)
     std::chrono::steady_clock::time_point making_at{};  // (when the verdict last said "making")
     // quality samples (MH4U_FRAMEGEN_EVAL)
     int eval_left = -1, eval_every = 20, eval_no = 0;
@@ -595,16 +596,23 @@ void frame_gen_presented() {
 namespace {
 // (1.1.2) the surface's frame-rate vote by the verdict: making, the display asked for twice the FPS limit (the made
 // pictures are shown at it); given up (the third pause) or long stopped, the limit itself. g.voted keeps the last ask.
+// (1.1.3) a vote stands 10 s: a phone at the edge of making the pictures votes itself up, falls behind a minute
+// later, votes down, up again - the surface's mode flip-flopping (a mode change is itself a hitch, the panel may
+// flicker). The up-vote only comes after the pictures have held 10 s; the down-vote after nothing has been made for
+// 10 s (the pauses' own 20 s covers it; a menu's stop does not stand on a 1 s blip any more either).
 void Vote(bool making) {
+    const auto now = std::chrono::steady_clock::now();
     const float cap = perfstats_fps_cap();
     float want = cap > 0 ? cap : 0;
     if (making && cap > 0) want = cap * 2.0f;
-    if (want > 0 && want != g.voted) {
-        g.voted = want;
-        display_set_frame_rate(nullptr, want);
-        std::fprintf(stderr, "[Info] App: frame generation: the surface asks for %.0f frames a second%s\n", want,
-                     making ? " (the pictures are made: twice the limit)" : " (no pictures made: the limit)");
-    }
+    if (want == g.voted) return;
+    const std::chrono::duration<double> since = now - g.voted_at;
+    if (making && since < std::chrono::seconds(10)) return;      // (too soon after the last vote: hold it)
+    if (!making && since < std::chrono::seconds(10)) return;
+    g.voted = want, g.voted_at = now;
+    display_set_frame_rate(nullptr, want);
+    std::fprintf(stderr, "[Info] App: frame generation: the surface asks for %.0f frames a second%s\n", want,
+                 making ? " (the pictures are made: twice the limit)" : " (no pictures made: the limit)");
 }
 }  // namespace
 
@@ -731,7 +739,9 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
         // (1.1.2) the vote follows the verdict: off for good (the third pause, a phone that cannot make the pictures)
         // or for a long while (a menu, a pause) - the display goes back to the limit, and the 2x vote returns if the
         // pictures come back. A moment's reason (the title, one skipped frame) does not move it.
-        if (g.pauses >= 3 || std::chrono::duration<double>(now - g.making_at).count() > 1e9) Vote(false);
+        // (1.1.3) 1 s (1.1.2 had 1e9 against the seconds the count gives: never true, the vote never came back down;
+        // and the pictures only ever stop on a menu, so 1 s of no pictures is the menu already)
+        if (g.pauses >= 3 || std::chrono::duration<double>(now - g.making_at).count() > 1.0) Vote(false);
         return nullptr;
     }
     SDL_FlushRenderer(renderer);

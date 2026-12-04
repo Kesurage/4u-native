@@ -42,6 +42,10 @@ precision highp int;
 
 uniform highp vec4 ViewportInfo[1];
 uniform mediump sampler2D ps0;
+// (1.1.3) the bloom's half-size result and its gain (topfx_draw's fuse: the two full-size combine and copy-back
+// passes gone from this path too, as from FSR 1's in 1.1.2 - the player's phone runs this path and felt them)
+uniform mediump sampler2D t_bloom;
+uniform mediump float u_gain;
 
 layout(location=0) in highp vec4 in_TEXCOORD0;
 layout(location=0) out vec4 out_Target0;
@@ -103,10 +107,13 @@ void main()
 		{
 			coord.x += ViewportInfo[0].x;
 
-			vec4 right = textureGather(ps0,coord + highp vec2(ViewportInfo[0].x, 0.0), OperationMode);
+			// (1.1.3) the qualifiers gone from the constructors: ESSL allows highp on a declaration, not inside an
+			// expression (a constructor's qualifier is Adreno's leniency; Mali r32p1 rejects the shader whole - the
+			// player's log: "Expected literal or '(', got 'highp'", and SGSR 1 fell back to bilinear without a word)
+			vec4 right = textureGather(ps0,coord + vec2(ViewportInfo[0].x, 0.0), OperationMode);
 			vec4 upDown;
-			upDown.xy = textureGather(ps0,coord + highp vec2(0.0, -ViewportInfo[0].y),OperationMode).wz;
-			upDown.zw  = textureGather(ps0,coord+ highp vec2(0.0, ViewportInfo[0].y), OperationMode).yx;
+			upDown.xy = textureGather(ps0,coord + vec2(0.0, -ViewportInfo[0].y),OperationMode).wz;
+			upDown.zw  = textureGather(ps0,coord+ vec2(0.0, ViewportInfo[0].y), OperationMode).yx;
 
 			float mean = (left.y+left.z+right.x+right.w)*0.25;
 			left = left - vec4(mean);
@@ -147,6 +154,13 @@ void main()
 	}
 
 	color.w = 1.0;  //assume alpha channel is not used
+	// (1.1.3) the bloom added after the sharpening (the halo lays over the result, not sharpened by it): in_TEXCOORD0
+	// is the output's uv, the same place in the half-size bloom picture. Added only when the gain is on (the sampler
+	// unbound then: not read, and the ESSL spec's undefined-read worry does not apply to a guarded branch).
+	if (u_gain > 0.0) {
+		vec3 glow = texture(t_bloom, in_TEXCOORD0.xy).rgb * u_gain;
+		color.xyz = min(color.xyz + glow, vec3(1.0));
+	}
 	out_Target0.xyzw = color;
 }
 )";
@@ -240,6 +254,7 @@ struct State {
     GLuint sgsr = 0, down = 0, down_bright = 0, p_up = 0, combine = 0, copy = 0, fbo = 0;
     GLint sgsr_vp = -1, sgsr_t = -1, down_px = -1, down_t = -1, db_px = -1, db_thr = -1, db_t = -1, up_px = -1,
           up_t = -1, cb_t = -1, cb_b = -1, cb_gain = -1, copy_t = -1;
+    GLint sgsr_bloom = -1, sgsr_gain = -1;  // (1.1.3: the SGSR pass's fused bloom)
     Tex up, out, b0, b1, b2, comb;
     unsigned said_drawn = 0;
 } g;
@@ -300,6 +315,10 @@ bool Setup() {
                 g.sgsr_vp = glGetUniformLocation(g.sgsr, "ViewportInfo[0]");
                 if (g.sgsr_vp < 0) g.sgsr_vp = glGetUniformLocation(g.sgsr, "ViewportInfo");
                 g.sgsr_t = glGetUniformLocation(g.sgsr, "ps0");
+                // (1.1.3) the bloom's own uniform locations (the fuse below; -1 when the driver dropped the dead
+                // sampler, gain 0: never read, the add off - and that is fine)
+                g.sgsr_bloom = glGetUniformLocation(g.sgsr, "t_bloom");
+                g.sgsr_gain = glGetUniformLocation(g.sgsr, "u_gain");
                 g.sgsr_ok = g.sgsr_vp >= 0 && g.sgsr_t >= 0;
                 if (!g.sgsr_ok) std::fprintf(stderr, "[Warning] App: SGSR 1's uniforms not found: the top screen scales bilinearly\n");
             } else {
@@ -484,13 +503,22 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-    // 1. the bloom chain on the upright picture (before it is scaled: every tap but the combine's at half size or less).
-    // (1.1.2) with gain 0 the chain is skipped whole - it would add nothing (a picture that shows the strength row at 0:
-    // the glow is off in everything but the name)
+    // 1. + 2. the bloom and the scale, fused where they can be. (1.1.3) the SGSR pass adds the bloom itself (as FSR
+    // 1's EASU has since 1.1.2): the chain runs to its half-size result alone - the combine and the copy-back, two
+    // passes at the picture's full size, are gone from this path too (the player's phone runs it: "turning on bloom
+    // just tanks fps"). Gain 0: no chain at all. SGSR unavailable (a driver without ES 3.1, or the shader failed -
+    // the Mali case 1.1.3 fixes): the in-place chain stands in, as FSR 1 unavailable did before.
+    const bool fused = g.mode == 1 && g.sgsr_ok && g.bloom && g.gain > 0.0f;
+    GLuint bloom_tex = 0;
     if (g.bloom && g.gain > 0.0f) {
         GLSave s;
         s.Take();
-        BloomChain(g.up, renderer);
+        if (fused) {
+            BloomChainToHalf(g.up, renderer);
+            bloom_tex = g.b0.name;
+        } else {
+            BloomChain(g.up, renderer);
+        }
         s.Give();
         SDL_FlushRenderer(renderer);
     }
@@ -502,7 +530,26 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         s.Take();
         glUseProgram(g.sgsr);
         glUniform4f(g.sgsr_vp, 1.0f / pw, 1.0f / ph, static_cast<float>(pw), static_cast<float>(ph));
-        Pass(g.sgsr, g.sgsr_t, g.up, g.out, g.fbo);
+        // (1.1.3) the bloom's tap bound in with the picture, its gain told (0: the add off, the sampler unread)
+        if (g.sgsr_gain >= 0) glUniform1f(g.sgsr_gain, fused && bloom_tex != 0 ? g.gain : 0.0f);
+        if (fused && bloom_tex != 0 && g.sgsr_bloom >= 0) {
+            glUniform1i(g.sgsr_bloom, 1);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, g.up.name);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, bloom_tex);
+            glActiveTexture(GL_TEXTURE0);
+            glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.out.name, 0);
+            glViewport(0, 0, g.out.w, g.out.h);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        } else {
+            Pass(g.sgsr, g.sgsr_t, g.up, g.out, g.fbo);
+        }
+        if (bloom_tex != 0) {  // (the bloom's sampler off unit 1: the state back as it was)
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
         s.Give();
         SDL_FlushRenderer(renderer);
         shown = g.out.sdl, sw = dw, sh = dh;
