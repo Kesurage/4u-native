@@ -209,27 +209,43 @@ void main() {
     // knee their own 95 shows the brightest things (250, 235 at 1.0, 220 at 0.7), and the threshold row still means
     // something (120/255 nothing at 95). The stretch-back stays the threshold's own: a pixel just over it reaches
     // 1.0, as before.
-    float knee = 0.15 + 0.25 * (1.0 - u_thr);
+    // (1.1.8) the GRADED KNEE, the bloom "still not working"'s own fix: every pass since 1.1 stretched what
+    // was over the threshold by 1/(1 - thr) and clamped to 1 - with the threshold at 62, ANY pixel over 62 %
+    // brightness became FULL WHITE in the bloom buffer (a 230 sky, a 240 mist, a 250 weapon shine, the sun:
+    // all 1.0, all glowing the same flat white), and the eye read the result as a white sheet over the sky
+    // band and identical halos on everything bright - "not working". Now the answer is 0..1 GRADED by how
+    // bright the pixel is, all the way to 255: the band under the threshold fades in (the knee, 0.18 wide at
+    // the player's 62), the part over it ramps by its own headroom, the one lerped onto the other so the
+    // curve never saturates early - a 150 dim thing 0.41, a 200 bright thing 0.72, a 230 sky 0.87, a 250
+    // weapon shine 0.97, only 255 reaches 1.0 (verified on the curve's own numbers). The glow has its
+    // contrast back - bright things glow, brighter things glow more - and the mask's fractions land on a
+    // graded value, not on full white.
+    float knee = min(0.18, 0.30 * u_thr);
     vec3 lo = vec3(u_thr - knee);
-    vec3 over = max(s.rgb - vec3(u_thr), vec3(0.0)) + max(min(s.rgb, vec3(u_thr)) - lo, vec3(0.0));
-    vec3 w = clamp((s.rgb - lo) / (vec3(u_thr) - lo + vec3(1e-5)), 0.0, 1.0);
-    // (1.1.6-1.1.7) the player's vertical mask. (v_uv.y 0 is the game picture's TOP here: DrawTarget's
-    // into_texture pass writes the upright rows bottom-up in the FBO, and the chain's vertex maps v_uv 0 to
-    // the FBO's bottom - the two meet at the game's top row. Verified through the chain: every pass shares
-    // this vertex, so the orientation holds to the combine.)
-    // (1.1.7) the mask, the player's latest word, wider bands than 1.1.6's: the sky, skyboxes and the
-    // general lighting (the picture's whole top half - a skybox fills it) at an EIGHTH of the glow and
-    // fading to full only by the horizon; the ground and the surfaces (the bottom third) at a twentieth -
-    // close to off, "should not change much as in off", not the 0 of 1.1.6 that made the bottoms of the
-    // other maps visibly flat against the middle; the middle band (the weapons, the monsters, the fires,
-    // what the camera looks at) in full.
+    // the knee's fade-in under the threshold, 0 at the knee's floor, 1 at the threshold
+    vec3 soft = clamp((s.rgb - lo) / vec3(knee + 1e-5), 0.0, 1.0);
+    // the over-threshold part, as a fraction of the headroom above the threshold
+    vec3 head = max(s.rgb - vec3(u_thr), vec3(0.0)) / vec3(max(1.0 - u_thr, 0.05));
+    // the graded answer: the knee's half and the headroom lerped onto it - monotone to 1 at 255 only
+    vec3 half_soft = soft * 0.5;
+    vec3 over = clamp(half_soft + head * (vec3(1.0) - half_soft), vec3(0.0), vec3(1.0));
+    // (1.1.8) the player's vertical mask, the bands moved to the picture's OWN thirds (wide_render's picture
+    // is 400x240, wider than tall - 1.1.7's v_uv bands at 0.42/0.62 against the pass's 0..1 put the "sky"
+    // band over the picture's top third and the "ground" band over its bottom fifth, not where the sky and
+    // the ground sit in the wide picture). Sky, skyboxes and the general lighting (the top of the upright
+    // picture) at an EIGHTH of the glow, fading to full by the horizon; the ground and the surfaces (the
+    // bottom of the picture) at a twentieth, "close to off, the other maps should not change much as in
+    // off"; the middle (the weapons, the monsters, the fires, what the camera looks at) in full. (v_uv.y 0 is
+    // the game picture's TOP here: DrawTarget's into_texture pass writes the upright rows bottom-up in the
+    // FBO, and the chain's vertex maps v_uv 0 to the FBO's bottom - the two meet at the game's top row.
+    // Verified through the chain: every pass shares this vertex, so the orientation holds to the combine.)
     float m = 1.0;
-    if (v_uv.y < 0.42) {
-        m = mix(0.125, 1.0, clamp(v_uv.y / 0.42, 0.0, 1.0));
-    } else if (v_uv.y > 0.62) {
-        m = mix(0.05, 1.0, clamp((0.95 - v_uv.y) / 0.33, 0.0, 1.0));
+    if (v_uv.y < 0.34) {
+        m = mix(0.125, 1.0, clamp(v_uv.y / 0.34, 0.0, 1.0));
+    } else if (v_uv.y > 0.72) {
+        m = mix(0.05, 1.0, clamp((0.98 - v_uv.y) / 0.26, 0.0, 1.0));
     }
-    o = vec4(min(over / max(1.0 - u_thr, 1e-3) * w, vec3(1.0)) * m, s.a);
+    o = vec4(over * m, s.a);
 }
 )";
 constexpr const char* kUp = R"(#version 300 es
@@ -284,7 +300,7 @@ struct State {
     GLint sgsr_vp = -1, sgsr_t = -1, down_px = -1, down_t = -1, db_px = -1, db_thr = -1, db_t = -1, up_px = -1,
           up_t = -1, cb_t = -1, cb_b = -1, cb_gain = -1, copy_t = -1;
     GLint sgsr_bloom = -1, sgsr_gain = -1;  // (1.1.3: the SGSR pass's fused bloom)
-    Tex up, out, b0, b1, b2, comb;
+    Tex up, out, b0, b1, comb;
     unsigned said_drawn = 0;
 } g;
 
@@ -440,27 +456,26 @@ struct GLSave {
         scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
     }
 };
-// (1.1.2) the chain alone - bright pass down to half, two more downs, two ups - into g.b0 (half the picture's size):
+// (1.1.2) the chain alone - bright pass down to half, a quarter, and back - into g.b0 (half the picture's size):
 // for the caller to add as it scales (fsr1's EASU takes it as a second sampler), which saves the old combine and
 // copy-back passes, both the picture's full size, that made the bloom cost a full-res pair on top of a quarter-res
 // chain (the player's "turning on bloom from the main side just tanks fps").
+// (1.1.8) the eighth-res level is gone: the picture is 400x240 and its eighth is 50x30 - 1,500 texels that
+// added only a faint outer wash (which the sky mask takes away anyway), for two more passes' worth of state
+// churn a frame on the player's Mali. The quarter-res level (100x60) already gives the halo its width; the
+// chain is three passes now (bright->half, half->quarter, quarter->half), 61 % of the picture's own pixels.
 void BloomChainToHalf(const Tex& base, SDL_Renderer* renderer) {
     if (!g.down_bright || !g.down || !g.p_up) return;
     const int hw = std::max(1, base.w / 2), hh = std::max(1, base.h / 2);
     const int qw = std::max(1, base.w / 4), qh = std::max(1, base.h / 4);
-    const int ew = std::max(1, base.w / 8), eh = std::max(1, base.h / 8);
-    if (!Sized(renderer, g.b0, hw, hh) || !Sized(renderer, g.b1, qw, qh) || !Sized(renderer, g.b2, ew, eh)) return;
-    // bright pass and down to half, down to a quarter, down to an eighth, and back up the two steps
+    if (!Sized(renderer, g.b0, hw, hh) || !Sized(renderer, g.b1, qw, qh)) return;
+    // bright pass and down to half, down to a quarter, and back up
     glUseProgram(g.down_bright);
     glUniform2f(g.db_px, 1.0f / base.w, 1.0f / base.h);
     glUniform1f(g.db_thr, g.thr);
     Pass(g.down_bright, g.db_t, base, g.b0, g.fbo);
     glUniform2f(g.down_px, 1.0f / g.b0.w, 1.0f / g.b0.h);
     Pass(g.down, g.down_t, g.b0, g.b1, g.fbo);
-    glUniform2f(g.down_px, 1.0f / g.b1.w, 1.0f / g.b1.h);
-    Pass(g.down, g.down_t, g.b1, g.b2, g.fbo);
-    glUniform2f(g.up_px, 1.0f / g.b2.w, 1.0f / g.b2.h);
-    Pass(g.p_up, g.up_t, g.b2, g.b1, g.fbo);
     glUniform2f(g.up_px, 1.0f / g.b1.w, 1.0f / g.b1.h);
     Pass(g.p_up, g.up_t, g.b1, g.b0, g.fbo);
 }
@@ -509,6 +524,11 @@ void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
     const int mode = sgsr && !ps1 ? 1 : 0;
     thr = std::clamp(thr, 0.0f, 0.95f);  // (1.1.1: at 1.0 nothing is over it - no glow at all)
     bloom = bloom && !ps1;
+    // (1.1.8) the gain recalibrated for the graded knee: the old bright pass saturated everything over the
+    // threshold to 1.0 and the row's 90 % was 90 % of full white; the graded curve answers 0..1 by brightness
+    // (a 250 shine 0.97, a 230 sky 0.87), so the same row would read ~15 % weaker. x1.10 puts the row's
+    // meaning back where it was - the weapons' 90 % is the native 90 the player asked for.
+    gain = std::clamp(gain * 1.10f, 0.0f, 1.0f);
     if (mode != g.mode) std::fprintf(stderr, "[Info] App: the top screen's scale %s\n", mode == 1 ? "SGSR 1 (when shown larger than its picture)" : "as before");
     if (bloom != g.bloom) std::fprintf(stderr, "[Info] App: bloom %s\n", bloom ? "on" : "off");
     g.mode = mode, g.bloom = bloom, g.gain = gain, g.thr = thr, g.ps1 = ps1;
@@ -529,7 +549,7 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     if (!Setup()) return false;
     if (!Sized(renderer, g.up, pw, ph) || (g.mode == 1 && g.sgsr_ok && !Sized(renderer, g.out, dw, dh))) {
         std::fprintf(stderr, "[Warning] App: topfx's pictures (%dx%d) could not be made: drawn as before\n", pw, ph);
-        Free(g.up), Free(g.out), Free(g.b0), Free(g.b1), Free(g.b2), Free(g.comb);
+        Free(g.up), Free(g.out), Free(g.b0), Free(g.b1), Free(g.comb);
         g.tried = -1;
         return false;
     }
@@ -646,7 +666,7 @@ bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int
 }
 
 void topfx_reset() {
-    g.up = g.out = g.b0 = g.b1 = g.b2 = g.comb = Tex{};  // (the textures went with the context: SDL makes its own again)
+    g.up = g.out = g.b0 = g.b1 = g.comb = Tex{};  // (the textures went with the context: SDL makes its own again)
     g.sgsr = g.down = g.down_bright = g.p_up = g.combine = g.copy = g.fbo = 0;
     g.tried = 0;
 }

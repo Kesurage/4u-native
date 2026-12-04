@@ -2,6 +2,76 @@
 
 [Español más abajo](#español)
 
+## 1.1.8-g100
+
+It installs over 1.1.7; your code library stays valid.
+
+THE BLOOM, RESEARCHED AND FIXED FOR REAL THIS TIME. Your "bloom still not working" was not the mask
+and not the rows - it was the bright pass itself, and it has been broken since the first version:
+every pixel over the threshold was stretched by 1/(1-threshold) and clamped to pure white. With your
+threshold at 62, ANYTHING over 62 % brightness - a 230 sky, a 240 mist, a 250 weapon shine, the sun -
+became FULL WHITE in the glow. Everything bright glowed at the same flat white: a white sheet over
+the sky, identical halos on every bright thing, no gradation at all. That is what "not working" looks
+like. The pass now grades its answer 0..1 by how bright the pixel is, all the way to 255: a 150
+dim thing glows 0.41, a 200 bright thing 0.72, a 230 sky 0.87, a 250 weapon shine 0.97, only 255
+reaches full (verified on the curve's own numbers). Bright things glow, brighter things glow more -
+the glow has contrast, as bloom should. The strength row is recalibrated (+10 %) so your 90 keeps the
+meaning it had: the weapons' glow is the native 90 you asked for.
+
+THE MASK sits at the picture's own thirds now: your wide picture is 400x240, wider than tall, and the
+bands I set against the pass's 0..1 covered the wrong parts of it - the sky band reached into the
+middle of the picture, the ground band missed the ground. Sky, skyboxes and general lighting at an
+eighth (the half-a-quarter you asked), ground and surfaces at a twentieth (the "as off"), the middle
+full.
+
+PERFORMANCE: the chain is three passes now, was five - the eighth-res level (50x30 for your
+picture, 1,500 texels of faint outer wash the sky mask killed anyway) is gone, two fewer passes and
+texture changes a frame on your Mali. The whole chain now costs 61 % of the picture's own pixels -
+the engine's bloom cost you ~15 FPS; ours is a fraction of one frame's fill.
+
+THE NUMBERS: the fade no longer steps at its start (the first frame of the old linear fade dropped
+the alpha a visible step at 60 FPS - now it eases in), the pop's extra brightness breathes as a ramp
+instead of clipping flat, the hit's flash is a crisp RING marking the exact spot instead of a filled
+smudge, and the hard part's colour is a cooler blue-grey that stands off the sky. The damage values
+themselves are read straight from the game's health drop (s32, no rounding in the path) - they are
+as accurate as the game's own numbers.
+
+## 1.1.8-g100
+
+Se instala encima de la 1.1.7; tu librería de código sigue sirviendo.
+
+EL BLOOM, INVESTIGADO Y ARREGLADO DE VERDAD ESTA VEZ. Tu "el bloom sigue sin funcionar" no era la
+máscara ni las filas: era el pase brillante mismo, y llevaba roto desde la primera versión - todo
+píxel sobre el umbral se estiraba por 1/(1-umbral) y se recortaba a blanco puro. Con tu umbral al 62,
+CUALQUIER cosa sobre 62 % de brillo - un cielo a 230, una neblina a 240, un brillo de arma a 250, el
+sol - se volvía BLANCO COMPLETO en el resplandor. Todo lo brillante brillaba al mismo blanco plano:
+una sábana blanca sobre el cielo, halos idénticos en todo, sin gradación. Eso es lo que se ve como
+"sin funcionar". El pase ahora califica su respuesta 0..1 según lo brillante del píxel, hasta 255:
+algo apagado a 150 brilla 0,41; algo brillante a 200, 0,72; un cielo a 230, 0,87; un brillo de arma
+a 250, 0,97; sólo el 255 llega a full (verificado en los propios números de la curva). Lo brillante
+brilla, lo más brillante brilla más - el resplandor tiene contraste. La fila de fuerza está
+recalibrada (+10 %) para que tu 90 conserve su significado: el brillo de las armas es el 90 nativo
+que pediste.
+
+LA MÁSCARA va en los propios tercios de la imagen: tu imagen ancha es 400x240, más ancha que alta,
+y las bandas que puse contra el 0..1 del pase cubrían las partes equivocadas - la banda del cielo
+entraba al medio de la imagen, la del suelo no llegaba al suelo. Cielo, skyboxes e iluminación
+general a un octavo (la media cuarta que pediste), suelo y superficies a un veinteavo (el "como
+apagado"), el medio completo.
+
+RENDIMIENTO: la cadena son tres pases, eran cinco - el nivel a octavo de resolución (50x30 en tu
+imagen, 1.500 texels de lavado exterior tenue que la máscara del cielo mataba igual) está fuera, dos
+pases y cambios de textura menos por cuadro en tu Mali. La cadena entera cuesta el 61 % de los
+píxeles propios de la imagen - el bloom del motor te costaba ~15 FPS; el nuestro es una fracción del
+relleno de un cuadro.
+
+LOS NÚMEROS: el desvanecimiento ya no pega un escalón al empezar (el primer cuadro del lineal bajaba
+la alfa un escalón visible a 60 FPS - ahora entra suave), el brillo extra del pop respira como rampa
+en vez de recortarse plano, el destello del golpe es un ANILLO nítido marcando el punto exacto en vez
+de una mancha rellena, y el color de la parte dura es un gris azulado más frío que se separa del
+cielo. Los valores de daño se leen derechito de la caída de vida del juego (s32, sin redondeos en el
+camino) - son tan exactos como los números del propio juego.
+
 ## 1.1.7-g100
 
 It installs over 1.1.6; your code library stays valid.

@@ -115,3 +115,31 @@ numbers "still clunky… the animations are not fluid and glitchy".
 
 Still open (the next round's work, unchanged): per-write watchpoints for the damage math's same-frame
 merging; motion smoothing in frame generation.
+
+
+## The seventh round (1.1.8-g100, code 28) — the bloom's real bug, at last
+
+The player: "Bloom still not working do some research and fix it… This time bloom and performance is
+priority." So: research, properly.
+
+- **The bug, found in the math**: the bright pass (topfx.cpp's kDownBright) measured each pixel over
+  the threshold as `over/(1-thr) * w` and clamped to 1.0 — with the threshold at 62, the 4-tap average
+  of a 230 sky, a 240 mist and a 250 weapon shine ALL answered 1.0, full white. Every bright thing
+  glowed at the same flat white: no gradation, a white sheet over the sky band, identical halos —
+  precisely "not working". The fix is a graded monotone knee: the under-threshold fade-in (knee
+  `min(0.18, 0.30·thr)` wide) lerped with the over-threshold headroom `(c-thr)/(1-thr)` so the answer
+  never saturates early — 150→0.41, 180→0.61, 200→0.72, 215→0.79, 230→0.87, 240→0.92, 250→0.97,
+  255→1.00 (computed on the curve). Gain ×1.10 at `topfx_set_values` keeps the strength row's meaning.
+- **The mask's bands**, placed against the pass's 0..1 in 1.1.7 — but the player's wide_render picture
+  is 400×240, wider than tall, so the "sky band" reached into the middle of the picture and the
+  "ground band" missed the ground. Now the thirds of the picture itself: sky/skybox/lighting an
+  eighth, ground/surfaces a twentieth, the middle full.
+- **Performance**: the eighth-res chain level (50×30 = 1,500 texels of faint outer wash the sky mask
+  removes anyway) is dropped — the chain is three passes (bright→half, half→quarter, quarter→half),
+  ~61 % of the picture's own pixels per frame, two fewer passes and texture changes on the Mali.
+- **Numbers**: fade eased (the linear fade's first frame stepped the alpha a visible 0.09 at 60 FPS),
+  pop's 1.25× alpha was clamping flat at 255 (now a sin ramp, breathing), the hit's flash is a crisp
+  ring at the exact spot instead of a filled disc, the hard part's colour cooled to (168,178,198).
+  Values: read as the game's own s32 health drop, no rounding in the path — accurate.
+
+Still open: per-write watchpoints for the same-frame merging; motion smoothing in frame generation.

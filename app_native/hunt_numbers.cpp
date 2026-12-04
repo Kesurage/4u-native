@@ -132,8 +132,15 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         // against its own monster's run, and every number of one run came the same size): 25 damage 0.95, 100
         // 1.35, 250 1.65, 400 and over 1.9. The crit's star and jump still ride on top of it.
         if (style == kStyleWilds) d.size = std::max(8.f, d.size * std::clamp(n.scale, 0.9f, 1.9f));
-        d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
-        if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
+        // (1.1.8) the fade EASED IN at its start: the linear fade's first frame at 60 FPS dropped the
+        // alpha a visible step (1.00 -> 0.91 in one frame at life 1.2), a flicker at the moment the
+        // number should just start to leave. The quad ease (1 - f^2) leaves soft and gathers as it goes.
+        const float f = t < kFade ? 0.f : (t - kFade) / (1 - kFade);
+        d.alpha = 1.f - f * f;
+        // (1.1.8) the pop's extra alpha, a RAMP not a step: 1.25 clamped at full for most of the pop
+        // window (255 caps it), so the punch read as a flat clip. It rises toward 1.25 over the pop's
+        // first half and comes back - a flash that breathes, one motion.
+        if (pop) d.alpha *= 1.f + .25f * std::sin(3.14159f * std::min(1.f, pk));
         d.value = n.value;
         d.hits = n.hits;
         d.kind = n.kind;    // (the hook's own word on the hit, not overwritten: 1.1.1's bug, see above)
@@ -186,7 +193,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // much under (a hard one), white in between - red stays for fixed damage when the game tells it
         if (look.style == kStyleWilds)
             colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 208, 42, 0)
-                     : d.kind == Port::HuntAids::kHitHard  ? IM_COL32(190, 196, 210, 0)
+                     : d.kind == Port::HuntAids::kHitHard  ? IM_COL32(168, 178, 198, 0)  // (1.1.8: cooler, away from the sky)
                      : d.kind == Port::HuntAids::kHitFixed ? IM_COL32(235, 72, 58, 0)
                                                            : IM_COL32(252, 252, 252, 0);
         // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
@@ -246,16 +253,18 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 dl->AddLine(ImVec2(x0, y0), ImVec2(x0 + lw, y0), gcol, w2);
             }
         }
-        // (Wilds, 1.1.5) the hit's own flash: a soft ring where it landed, over the number's first quarter second,
-        // fading out as the number settles - the punch Wilds' own numbers carry that a bare AddText never will
-        // (the player: "the visuals and sprites of the numbers are plain"). Nothing but the one quad, no sprites.
+        // (Wilds, 1.1.5) the hit's own flash, over the number's first quarter second, fading out as the
+        // number settles - the punch Wilds' own numbers carry that a bare AddText never will (the player:
+        // "the visuals and sprites of the numbers are plain"). (1.1.8) it is a RING now, not a filled
+        // disc: a filled blob at the number's place reads as a smudge; a ring with a crisp edge marks
+        // the exact spot the hit landed - defined feedback, and nothing but the one stroke.
         if (look.style == kStyleWilds) {
             const float age_s = (float)std::clamp((double)(now - d.born_ns) / 250000000.0, 0.0, 1.0);
             if (age_s < 1.0f) {
                 const float r = d.size * (1.1f + 1.6f * age_s), fa = (1.0f - age_s) * (1.0f - age_s);
                 const ImU32 flash = (colour & ~IM_COL32(0, 0, 0, 255)) |  // (its own colour, our alpha: A is the
-                                    IM_COL32(0, 0, 0, (int)(150 * std::clamp(d.alpha, 0.f, 1.f) * fa));
-                dl->AddCircleFilled(ImVec2(d.x, d.y), r * .35f, flash, 12);
+                                    IM_COL32(0, 0, 0, (int)(170 * std::clamp(d.alpha, 0.f, 1.f) * fa));
+                dl->AddCircle(ImVec2(d.x, d.y), r * .55f, flash, 16, std::max(1.5f, d.size * .08f));
             }
         }
         if (look.style == kStyleWilds && d.crit > 0) {
