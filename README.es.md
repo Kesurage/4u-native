@@ -10,6 +10,19 @@ sobre un runtime propio que hace el trabajo de la consola, con los gráficos dib
 
 Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEjEMwF) de la comunidad.
 
+## Sobre este fork
+
+Este fork lo mantiene un jugador humano, para su propio teléfono y para quien lo quiera: cada cambio
+se planeó jugando de verdad en un dispositivo real, se probó ahí, y sólo se publicó tras demostrarse
+en el uso diario. El trabajo se escribió **con ayuda de una IA** — un asistente de IA redactó los
+planes, las notas de investigación y buena parte del código bajo la dirección del mantenedor, y el
+mantenedor revisó, probó, corrigió y decidió todo lo que se publicó. Las [notas de investigación]
+(docs/research) y el [changelog](CHANGELOG.md) cuentan las rondas tal como pasaron.
+
+**Para el desarrollador original:** todo lo que cambia este fork está reunido para una fusión fácil
+en [CONTRIBUTING-UPSTREAM.md](CONTRIBUTING-UPSTREAM.md) — qué se tocó, archivo por archivo, y qué
+tomar o dejar.
+
 **¿La misma partida en tu PC y en tu teléfono?** Mira [Jugar en la PC y en el teléfono con la misma partida (Google Drive)](#jugar-en-la-pc-y-en-el-teléfono-con-la-misma-partida-google-drive).
 
 ## Jugar en la PC y en el teléfono con la misma partida (Google Drive)
