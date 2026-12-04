@@ -317,8 +317,8 @@ std::vector<Number> Numbers() {
     std::lock_guard lock(numbers_mutex);
     const std::int64_t now = SteadyNs();
     std::vector<Number> out;
-    for (const Number& n : published) {  // (a Burst run lasts from its last hit)
-        if (now - n.last_ns <= static_cast<std::int64_t>(kNumberSeconds * 1e9)) out.push_back(n);
+    for (const Number& n : published) {  // (a Burst run lasts from its last hit; 1.1.4: the Wilds life is 1.2 s)
+        if (now - n.last_ns <= static_cast<std::int64_t>(std::max(kNumberSeconds, 1.2) * 1e9)) out.push_back(n);
     }
     return out;
 }
@@ -529,44 +529,49 @@ void Frame(RCtx* ctx) {
             d.number.value = s->health - std::max(health, 0);
             d.number.born_ns = d.number.last_ns = now;
             d.number.id = next_id++;
-            // (1.1.2) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the damage
-            // against this monster's own run of hits says it - a hit much over the run (a soft part, or the same part
-            // struck well) kHitWeak; much under (a hard part) kHitHard; between kHitNormal; and fixed damage (poison, a
-            // bomb, the barrels: the drop with no hit place written, always much under a weapon's run) kHitFixed. The
-            // hook was writing kHitPlain alone before: the colour branches in the app were dead code from the first
-            // day, the numbers never changed colour.
+            // (1.1.4) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the
+            // **part** says it, not the single hit - a combo on one part gives that part its own baseline
+            // (s->place_ema, the same place struck again), and the part's baseline against the monster's own run of
+            // hits (s->ema) is the part's softness: a part whose every hit sits much over the run is a soft part
+            // (kHitWeak, Wilds' yellow on a hitzone >= 45), one much under it a hard part (kHitHard, the grey-white),
+            // in between kHitNormal (white). So a weapon that always strikes one soft part shows yellow on EVERY hit,
+            // as in Wilds - the 1.1.2/1.1.3 model compared each hit to the run alone, and could only ever flip
+            // colour on a lucky/unlucky hit (the player: "still showing white or yellow"). Fixed damage (poison,
+            // bombs, the barrels: the drop with no hit place written) kHitFixed, red, whatever its size - a bomb's
+            // 100 is not < 0.4 of a run, as 1.1.3's cut alone found; unplaced says fixed, honestly.
             {
                 const double v = d.number.value;
-                const bool placed_run = placed || s->hits < 3;  // (the first hits of a monster: whatever it is)
-                if (!placed && s->hits >= 3 && v < s->ema * 0.4) d.number.kind = kHitFixed;
-                else {
+                if (!placed) {
+                    d.number.kind = kHitFixed;
+                } else {
                     s->ema = s->ema > 0 ? s->ema * 0.8 + v * 0.2 : v;
                     ++s->hits;
-                    d.number.kind = placed_run && s->hits >= 3 && v > s->ema * 1.25 ? kHitWeak
-                                    : placed_run && s->hits >= 3 && v < s->ema * 0.75 ? kHitHard
-                                                                                     : kHitNormal;
-                }
-                d.number.scale = s->ema > 0 ? static_cast<float>(std::clamp(v / s->ema, 0.7, 2.0)) : 1.0f;
-                // (1.1.3) the crit: a hit over (or under) the part's own baseline, when the part has one. The same
-                // place struck again and again (a combo on one part) gives a steady baseline in s->place_ema; a hit
-                // 1.2x it is a positive crit (the game's 1.25, the baseline's own noise taking the rest), under
-                // 0.8x a negative one (0.75, the half of one). A part's first three hits say nothing (settling). No
-                // baseline (a place hit once): no crit either - a wanderer's numbers are white, honestly.
-                if (placed) {
+                    // the part: the same place struck again (within 20 units), else a new part's first hit
                     const double dx = hit[0] - s->place[0], dy = hit[1] - s->place[1], dz = hit[2] - s->place[2];
-                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 400.0;  // (within 20 units)
+                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 400.0;
+                    double part = v;  // (the part's baseline after this hit)
                     if (same) {
-                        if (s->place_hits >= 3 && s->place_ema > 0) {
-                            if (v > s->place_ema * 1.2) d.number.crit = 1;
-                            else if (v < s->place_ema * 0.8) d.number.crit = -1;
-                        }
-                        s->place_ema = s->place_ema > 0 ? s->place_ema * 0.8 + v * 0.2 : v;
+                        s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + v * 0.3 : v;
                         ++s->place_hits;
+                        part = s->place_ema;
                     } else {
                         std::memcpy(s->place, hit, sizeof hit);
                         s->place_ema = v, s->place_hits = 1;
                     }
+                    // the part's own word, once it has one (three hits of it); the monster's run needs three too
+                    const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
+                    d.number.kind = part_ready && run_ready && part > s->ema * 1.20 ? kHitWeak
+                                    : part_ready && run_ready && part < s->ema * 0.80 ? kHitHard
+                                                                                     : kHitNormal;
+                    // (1.1.3, unchanged) the crit: a hit over (or under) the part's own baseline, when the part
+                    // has one - the game's 1.25x/0.75x affinity roll, the baseline's noise taking the rest. A part's
+                    // first three hits say nothing (settling); a place hit once says nothing either.
+                    if (part_ready && s->place_ema > 0) {
+                        if (v > s->place_ema * 1.2) d.number.crit = 1;
+                        else if (v < s->place_ema * 0.8) d.number.crit = -1;
+                    }
                 }
+                d.number.scale = s->ema > 0 ? static_cast<float>(std::clamp(v / s->ema, 0.7, 2.0)) : 1.0f;
             }
             d.monster = monster;
             Dealt* run = nullptr;  // (Burst: this monster's number of a run still going)
@@ -620,9 +625,13 @@ void Frame(RCtx* ctx) {
     PublishHealths(std::move(bars));
     // the numbers on the screen, placed with this frame's camera
     if (options.damage_numbers || !dealt.empty()) {
+        // (1.1.4) the Wilds style's own life is 1.2 s (hunt_numbers.cpp kWildsSeconds) - a number kept 1.2 s, the
+        // styles that share kNumberSeconds kept their 1.0
+        const std::int64_t keep_ns = static_cast<std::int64_t>(
+            (options.burst ? kNumberSeconds : std::max(kNumberSeconds, 1.2)) * 1e9);
         dealt.erase(std::remove_if(dealt.begin(), dealt.end(),
-                                   [now](const Dealt& d) {
-                                       return now - d.number.last_ns > static_cast<std::int64_t>(kNumberSeconds * 1e9);
+                                   [now, keep_ns](const Dealt& d) {
+                                       return now - d.number.last_ns > keep_ns;
                                    }),
                     dealt.end());
         const Camera camera = TopCamera(ctx);

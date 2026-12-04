@@ -934,7 +934,7 @@ Draft load() {
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
-    d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100);
+    d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
     d.text_outline = app_setting_bool("Graphics", "TextOutline", false);
     d.fast_top = app_setting_bool("Graphics", "FastTopScreen", false);
 #ifndef __ANDROID__
@@ -3694,15 +3694,15 @@ void rows_graphics_35(std::vector<Row>& r) {
     // showed nothing at all: the strength comes with it to its 35 % default once, so the switch does something
     add_bool_bloom(r, "bloom.glow", en_es("Bloom (glow)", "Bloom (brillo)"), &c.bloom_glow, "Bloom",
                    &c.bloom_strength);
-    r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick.",
-                          "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo.");
+    r.back().help = en_es("The bright parts of the top screen's picture glow, a soft halo round them: done before the picture is scaled up, so it costs little. How strong and what counts as bright, in the two rows below. It applies at once, and not with the PS1 filter or Brick. (Two blooms exist: this one, the app's glow, and the game's own, in Gameplay's Screen filters list - that one is the 3DS engine's blur over its cutscenes. They are separate; the glow you want is this row.)",
+                          "Las partes brillantes de la imagen de la pantalla de arriba brillan, un halo suave alrededor: se hace antes de agrandar la imagen, así que cuesta poco. Qué tan fuerte y qué cuenta como brillante, en las dos filas de abajo. Se aplica al momento, y no con el filtro PS1 ni Ladrillo. (Hay dos blooms: éste, el brillo de la app, y el del juego, en la lista de filtros de pantalla de Jugabilidad - ése es el desenfoque del motor 3DS sobre sus escenas. Son distintos; el brillo que querés es esta fila.)");
     if (c.bloom_glow) {
         add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
         r.back().help = en_es("How much glow the bloom adds to the bright parts: 0 % none, 100 % the most. 35 % as it comes.",
                               "Cuánto brillo agrega el bloom a las partes brillantes: 0 % nada, 100 % lo más. 35 % de fábrica.");
         add_number(r, "bloom.threshold", en_es("Bloom threshold", "Umbral del bloom"), &c.bloom_threshold, 0, 95, 5, "%d%%", "BloomThreshold");
-        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 95 % only the very brightest (100 % would glow nowhere). 60 % as it comes.",
-                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 95 % solo lo más brillante (100 % no brillaría nada). 60 % de fábrica.");
+        r.back().help = en_es("How bright a part has to be before it glows: 0 % everything, 95 % only the very brightest (100 % would glow nowhere). Under the threshold a little of the last stretch still glows, so the brightest things show even at 95. 60 % as it comes. If nothing glows at all, lower this row first.",
+                              "Qué tan brillante debe ser una parte para brillar: 0 % todo, 95 % solo lo más brillante (100 % no brillaría nada). Un poco por debajo del umbral también brilla, así que lo más brillante se ve incluso al 95. 60 % de fábrica. Si no brilla nada, baja esta fila primero.");
     }
     static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch"};
     add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 4, c.colour_grade),
@@ -3711,9 +3711,11 @@ void rows_graphics_35(std::vector<Row>& r) {
     r.back().help = en_es("A colour grade over the game's two screens, as a film would grade them: ACES, the filmic tone curve (softer highlights, richer shadows); Vibrant, the colours stronger without the whites shifting; Punch, both. It applies at once, over the colour sliders below when they are on.",
                           "Un etalonaje sobre las dos pantallas del juego, como lo haría una película: ACES, la curva de tono fílmica (luces más suaves, sombras más ricas); Vibrante, los colores más fuertes sin que se muevan los blancos; Impacto, ambos. Se aplica al momento, sobre los deslizadores de color de abajo cuando están encendidos.");
     if (c.fsr1) {
-        add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
-        r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
-                              "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
+        // (1.1.4) capped at 95: the player's 100 (the row's old top) is RCAS at its full strength, and the
+        // over-sharpening rings - a bright and a dark line along every wall's edge, their "line shadows"
+        add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 95, 5, "%d%%", "Fsr1Sharpness");
+        r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 95 % the most (100 used to ring - a bright and a dark line along every edge, the \"shadows\" beside the walls). 80 % as it comes.",
+                              "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 95 % lo más (el 100 de antes hacía un halo - una línea clara y una oscura junto a cada borde). 80 % de fábrica.");
     }
 }
 void reset_graphics_35() {
@@ -7559,8 +7561,9 @@ void settings_panel(bool* open) {
     {  // (PS1 style on the top screen: the PS1 filter and Brick's sharp pixels, the same)
         const Draft& now = *open ? s.draft : s.saved;
         shared_screens_set_ps1(now.ps1_filter, now.low_end == LOW_END_BRICK);
-        // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks)
-        fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, now.fsr1_sharpness / 100.0f);
+        // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
+        // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
+        fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
         // (1.1: SGSR 1 and the bloom, the same, from the draft: the picture follows the rows at once)
         topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"), now.bloom_glow,
                          now.bloom_strength / 100.0f, now.bloom_threshold / 100.0f,

@@ -57,6 +57,10 @@ constexpr float kFade = .6f;           // it fades from 60% of its time on
 constexpr float kJitter = .006f;       // numbers side by side: up to 4 steps of this (of the width) apart, by their id
 constexpr double kCompactSeconds = .7;  // (Compact: its numbers last this long, and rise half as far)
 constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number larger for its first 0.12 s)
+constexpr double kWildsSeconds = 1.2;  // (1.1.4, Wilds: its numbers last this long - a touch longer than the 1.0 the
+                                       // other styles use, so the rise and the fade are plain to see at Small too)
+constexpr std::int64_t kWildsPopNs = 160000000;  // (1.1.4, Wilds: the pop-in window, a full 0.16 s - 1.1's 0.10 was
+                                                  // over in 6 frames at 60, half of them too small to see)
 
 std::int64_t steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -74,9 +78,12 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float size = style == kStyleCompact ? step(.72f) : style == kStyleBurst ? step(1.1f) : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
     const float crit_size = step(1.45f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
-    const double life = style == kStyleCompact ? kCompactSeconds : Port::HuntAids::kNumberSeconds;
+    const double life = style == kStyleCompact ? kCompactSeconds
+                        : style == kStyleWilds ? kWildsSeconds
+                                               : Port::HuntAids::kNumberSeconds;
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
-                        : style == kStyleWilds ? .9f
+                        : style == kStyleWilds ? 2.0f   // (1.1.4: was .9 - with kRise .08, a tenth of the screen;
+                                                      // doubled: a fifth, a plain rise even at Small)
                                                : 1.f;
     // (1.1.2, the player's testing: "Damage numbers are either not working or not working as intended") the hook's kind
     // had never said anything but plain - kHitPlain was the only value ever written, so the Wilds colour and size branches
@@ -93,13 +100,14 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         const float age = std::clamp((float)((double)(now_ns - n.born_ns) / 1e9 / life), 0.f, 1.f);
         const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age));  // (eased: fast at first)
         const float jitter = style == kStyleBurst ? 0.f : (float)((int)(n.id * 37u % 9u) - 4) * kJitter * top.w;
-        // (Wilds) the number's first tenth of a second: it pops in, from 65 % of its size with a quarter more alpha
-        // (a fade-up, not an appearance out of nowhere), and the crit's star sweeps in from a quarter size
-        const bool pop = style == kStyleWilds && now_ns - since < 100000000;
+        // (Wilds) the number's first sixth of a second (1.1.4: 0.16 s, 1.1's 0.10 was over in six frames at 60 and
+        // read as "plain with no animations"): it pops in from 45 % of its size with a quarter more alpha (a fade-up,
+        // not an appearance out of nowhere, the punch of the hit), and the crit's star sweeps in from a quarter size
+        const bool pop = style == kStyleWilds && now_ns - since < kWildsPopNs;
         HuntNumberDrawn d;
         d.x = top.x + n.x * top.w + jitter;
         d.y = top.y + n.y * top.h - rise;
-        d.size = pop ? size * (.65f + .35f * (float)((double)(now_ns - since) / 100000000.0)) : size;
+        d.size = pop ? size * (.45f + .55f * (float)((double)(now_ns - since) / (double)kWildsPopNs)) : size;
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;

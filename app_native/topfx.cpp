@@ -16,9 +16,9 @@ namespace {
 
 // ---- Snapdragon Game Super Resolution 1 (Qualcomm Innovation Center, BSD-3-Clause: THIRD_PARTY_NOTICES), sgsr/v1's
 // include/glsl/sgsr1_shader_mobile_edge_direction.frag as it ships (their UseEdgeDirection on, OperationMode 1,
-// EdgeThreshold 8/255, EdgeSharpness 2.0), on this file's vertex (a fullscreen triangle's uv, as vec4, in their
-// in_TEXCOORD0). One pass: textureGather votes an edge's direction round each output pixel and a Lanczos-like
-// 12-tap scales and sharpens along it. Needs OpenGL ES 3.1 (textureGather).
+// EdgeThreshold 8/255, EdgeSharpness 2.0 - ours 1.6, see the #define below), on this file's vertex (a fullscreen
+// triangle's uv, as vec4, in their in_TEXCOORD0). One pass: textureGather votes an edge's direction round each output
+// pixel and a Lanczos-like 12-tap scales and sharpens along it. Needs OpenGL ES 3.1 (textureGather).
 constexpr const char* kSgsrVertex = R"(#version 310 es
 out highp vec4 in_TEXCOORD0;
 void main() {
@@ -38,7 +38,10 @@ precision highp int;
 #define OperationMode 1
 #define UseEdgeDirection
 #define EdgeThreshold 8.0/255.0
-#define EdgeSharpness 2.0
+// (1.1.4) 1.6, not Qualcomm's 2.0: at 2.0 the player saw "line shadows" beside the walls' edges - over-sharpening's
+// ringing, a bright and a dark line along every high-contrast edge, now that SGSR 1 actually runs on their phone
+// (1.1.3's fix). 1.6 keeps the edges crisp without the ring. (Their shader as it ships says 2.0.)
+#define EdgeSharpness 1.6
 
 uniform highp vec4 ViewportInfo[1];
 uniform mediump sampler2D ps0;
@@ -199,8 +202,18 @@ void main() {
     vec2 d = u_px;
     vec4 s = (texture(t, v_uv + vec2(d.x, d.y)) + texture(t, v_uv + vec2(-d.x, d.y)) +
               texture(t, v_uv + vec2(d.x, -d.y)) + texture(t, v_uv + vec2(-d.x, -d.y))) * 0.25;
-    vec3 over = max(s.rgb - vec3(u_thr), vec3(0.0));
-    o = vec4(min(over / max(1.0 - u_thr, 1e-3), vec3(1.0)), s.a);
+    // (1.1.4) a soft knee, not the hard cut 1.1 had: over the threshold fully bright, and the band under it (a
+    // knee of 0.15 + 0.25 of the threshold's own range) fades in to full at the threshold - the player's "bloom
+    // still not working" was their 95 % cutting at 242/255 AFTER this 4-tap average: only a sky region at 250+
+    // could ever pass, and the game's bright things (a fireball, the sun on water) average out under it. With the
+    // knee their own 95 shows the brightest things (250, 235 at 1.0, 220 at 0.7), and the threshold row still means
+    // something (120/255 nothing at 95). The stretch-back stays the threshold's own: a pixel just over it reaches
+    // 1.0, as before.
+    float knee = 0.15 + 0.25 * (1.0 - u_thr);
+    vec3 lo = vec3(u_thr - knee);
+    vec3 over = max(s.rgb - vec3(u_thr), vec3(0.0)) + max(min(s.rgb, vec3(u_thr)) - lo, vec3(0.0));
+    vec3 w = clamp((s.rgb - lo) / (vec3(u_thr) - lo + vec3(1e-5)), 0.0, 1.0);
+    o = vec4(min(over / max(1.0 - u_thr, 1e-3) * w, vec3(1.0)), s.a);
 }
 )";
 constexpr const char* kUp = R"(#version 300 es

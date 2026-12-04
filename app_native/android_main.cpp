@@ -581,7 +581,7 @@ void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
     fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1") && !ps1,
-             std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
+             std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95) / 95.0f);
     topfx_set();  // (1.1: [Graphics] Upscale = sgsr1, Bloom, BloomStrength, BloomThreshold: topfx.h)
 }
 

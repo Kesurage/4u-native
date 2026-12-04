@@ -2,6 +2,39 @@
 
 [Español más abajo](#español)
 
+## 1.1.4-g100
+
+It installs over 1.1.3; your code library stays valid.
+
+Three verdicts from the third log, each with its cause found in it, and the fourth (the fps drop) left alone as
+you asked. The damage numbers got the real rework this time - the kind of fix that needed the model to change, not
+the numbers.
+
+- **The damage numbers' colours are now the part's, not the hit's.** The old model compared each hit to the
+  monster's average and could only flip colour on a lucky hit: white or yellow, grey almost never - what you saw,
+  exactly. Now a combo on one part builds that part's own baseline, and the part's baseline against the monster's
+  run of hits is the part's softness: a part you always strike that always reads high shows yellow on EVERY hit
+  (Wilds' weak-spot gold), one that reads low grey-white on every hit (the hard-part grey), white between - and
+  anything with no hit place (bombs, poison, the barrels) is red fixed damage whatever its size (before, a bomb's
+  100 wasn't "small enough" so it came out white). A part needs three hits to say its colour; the first are white,
+  honestly. The crit star rides on top of this as before (a hit 1.2x / 0.8x the part's own baseline).
+- **The Wilds animations are plain to see now.** The number lasts 1.2 s (was 1.0), pops in over a full 0.16 s from
+  45 % of its size (was a 0.10 s from 65 % - gone in six frames, read as "plain with no animations"), and rises a
+  fifth of the screen on the way up (was a tenth). The crit's number still jumps in bigger with the star sweeping
+  over it.
+- **The bloom's bright pass has a soft knee.** Your threshold of 95 was a hard cut at 242/255 applied after the
+  pass's own 4-tap average - only a sky at 250+ could ever pass it, so nothing glowed: mathematically empty. Now
+  the band under the threshold fades in (a knee of 15 % + a quarter of the threshold's range): at your 95 the
+  very brightest things still glow (250 and 235 fully, 220 at 70 %), and at 60 the strong parts do - the threshold
+  row still means something, and the help says what to lower first if nothing glows. The help also answers your
+  question: the app's "Bloom (glow)" and the game's own "Bloom" (Gameplay's Screen filters, off in your ini) are
+  two separate things - the glow you want is the app's row.
+- **The "line shadows" beside the walls are the sharpeners, softened.** SGSR 1 runs on your phone for the first
+  time (1.1.3's fix) at Qualcomm's full EdgeSharpness 2.0, and your FSR sharpness row was at 100 - both are
+  over-sharpening, and its ringing is exactly a bright and a dark line along each high-contrast edge. SGSR's is
+  1.6 now (crisp edges, no ring), and the FSR 1 sharpness row tops at 95 with the help saying why - your own 100
+  is brought down to it.
+
 ## 1.1.3-g100
 
 It installs over 1.1.1 and 1.1.2; your code library stays valid.
@@ -806,6 +839,41 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.1.4-g100
+
+Se instala encima de la 1.1.3; tu librería de código sigue sirviendo.
+
+Tres veredictos del tercer registro, cada uno con su causa encontrada en él, y el cuarto (la caída de fps) dejado
+de lado como pediste. Los números de daño tuvieron el arreglo de verdad esta vez - el que necesitaba cambiar el
+modelo, no los números.
+
+- **Los colores de los números de daño son ahora los de la parte, no los del golpe.** El modelo viejo comparaba
+  cada golpe con el promedio del monstruo y sólo podía cambiar de color en un golpe de suerte: blanco o amarillo,
+  el gris casi nunca - lo que viste, exactamente. Ahora una seguidilla sobre una parte le arma su propia línea
+  base, y la línea base de la parte contra la racha del monstruo es la blandura de la parte: una parte que golpeas
+  siempre y que siempre da alto muestra amarillo en TODOS sus golpes (el dorado de los puntos débiles de Wilds),
+  una que da bajo, blanco-grisáceo en todos (el gris de las partes duras), blanco entre medias - y lo que no tiene
+  lugar de golpe (bombas, veneno, los barriles) es rojo, daño fijo, del tamaño que sea (antes la bomba de 100 no
+  era "suficientemente chica", y salía blanca). Una parte necesita tres golpes para decir su color; los primeros
+  son blancos, con honestidad. La estrella del crítico va encima como siempre (un golpe 1.2x / 0.8x la línea base
+  de la parte).
+- **Las animaciones del estilo Wilds se ven de verdad ahora.** El número dura 1.2 s (eran 1.0), entra con un
+  salto de 0.16 s completos desde el 45 % de su tamaño (eran 0.10 s desde el 65 % - se acababa en seis cuadros, se
+  leía como "planos, sin animaciones"), y sube un quinto de la pantalla (era un décimo). El número del crítico
+  sigue entrando más grande, con la estrella barriendo sobre él.
+- **El pase brillante del bloom tiene una rodilla suave.** Tu umbral de 95 era un corte duro en 242/255 aplicado
+  después del promedio de 4 taps del propio pase - sólo un cielo a 250+ podía pasarlo, así que no brillaba nada:
+  matemáticamente vacío. Ahora la franja debajo del umbral entra desvaneciéndose (una rodilla del 15 % + un cuarto
+  del rango del umbral): al 95 tuyo las cosas más brillantes brillan (250 y 235 plenos, 220 al 70 %), y al 60 las
+  fuertes - la fila del umbral sigue significando algo, y la ayuda dice qué bajar primero si no brilla nada. La
+  ayuda también responde tu pregunta: el "Bloom (brillo)" de la app y el "Bloom" del juego (los filtros de
+  pantalla de Jugabilidad, apagado en tu ini) son dos cosas distintas - el brillo que querés es la fila de la app.
+- **Las "sombras en línea" junto a los muros son los afiladores, suavizados.** SGSR 1 corre en tu teléfono por
+  primera vez (el arreglo de la 1.1.3) al EdgeSharpness 2.0 completo de Qualcomm, y tu fila de nitidez de FSR
+  estaba en 100 - los dos son sobre-afilado, y su halo es exactamente una línea clara y una oscura junto a cada
+  borde de contraste. El de SGSR es 1.6 ahora (bordes nítidos, sin halo), y la fila de nitidez de FSR 1 llega a 95
+  con la ayuda diciendo por qué - tu 100 baja a eso.
 
 ## 1.1.3-g100
 
