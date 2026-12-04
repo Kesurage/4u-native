@@ -528,7 +528,7 @@ void Frame(RCtx* ctx) {
             d.number.id = next_id++;
             // (1.1.2) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the damage
             // against this monster's own run of hits says it - a hit much over the run (a soft part, or the same part
-            struck well) kHitWeak; much under (a hard part) kHitHard; between kHitNormal; and fixed damage (poison, a
+            // struck well) kHitWeak; much under (a hard part) kHitHard; between kHitNormal; and fixed damage (poison, a
             // bomb, the barrels: the drop with no hit place written, always much under a weapon's run) kHitFixed. The
             // hook was writing kHitPlain alone before: the colour branches in the app were dead code from the first
             // day, the numbers never changed colour.
