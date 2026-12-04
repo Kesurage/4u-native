@@ -2,6 +2,67 @@
 
 [Español más abajo](#español)
 
+## 1.1.7-g100
+
+It installs over 1.1.6; your code library stays valid.
+
+THE CRASH IS FIXED. Your log's stack: SIGSEGV in present_pacing_before_present, right after you flipped
+the Bloom row in the settings - the app asked Android's Activity for the display's presentation deadline
+(a Java call), and that path freed a cached handle SDL still hands out; the second call went through the
+freed handle and died. Every Java call path in the app had the same bug - all eight fixed.
+
+The bloom rows are SEPARATE now, your complaint "Bloom tuned is turned on automatically when I turn on
+bloom": the game's Bloom row (Screen filters) is the engine's own row, and it does nothing of ours ever
+again - the engine's pass never runs (it costs your phone ~15 FPS). "Bloom (tuned)" is its own row with
+its own key, on as the app comes, in Graphics & Audio by the upscale filter.
+
+And the mask is your latest word: the SKY, the skyboxes and the general lighting (the picture's top
+half, where a skybox is) at half a quarter of the glow, an eighth; the GROUND and the surfaces (the
+bottom third) at a twentieth - so close to off the other maps should not change much, as you said; the
+MIDDLE (the weapons, the monsters, the fires) at full strength, and the strength row's 90 makes the
+weapons' glow the native 90 you asked for.
+
+The numbers' animations are smooth now - the "glitchy" was two things my last round put in: a wobble
+vibrating at 18 Hz against the screen's 60 Hz (every other swing skipped - a stutter), and the pixel-snap
+applied to numbers in flight, making them step a pixel at a time while they rose. The wobble is gone, the
+spring is gentler (a touch past its size and back, one motion), and the snap lands only when a number
+settles: in flight it moves subpixel-smooth, at rest it is whole pixels - sharp.
+
+Not finished (next round): the damage math's same-frame merging (a multi-hit combo reads as one summed
+number) still needs the per-write watchpoints; motion smoothing in frame generation, the same.
+
+## 1.1.7-g100
+
+Se instala encima de la 1.1.6; tu librería de código sigue sirviendo.
+
+EL CANTAZO ESTÁ ARREGLADO. El stack de tu log: SIGSEGV en present_pacing_before_present justo después de
+cambiar la fila Bloom en los ajustes - la app le pidió a la Activity de Android la fecha límite de
+presentación del display (una llamada Java), y ese camino liberó un handle cacheado que SDL sigue
+repartiendo; la segunda llamada pasó por el handle liberado y murió. Los ocho caminos de llamadas Java
+de la app tenían el mismo bicho - los ocho arreglados.
+
+Las filas de bloom están SEPARADAS, tu queja de "enciendo bloom y se enciende el ajustado solo": la fila
+Bloom del juego (filtros de pantalla) es la del motor, y ya no mueve nada de la nuestra - el pase del
+motor nunca corre (cuesta ~15 FPS en tu teléfono). "Bloom (ajustado)" es su propia fila con su propia
+clave, encendida de fábrica, en Gráficos y audio junto al filtro de escalado.
+
+Y la máscara es tu última palabra: el CIELO, los skyboxes y la iluminación general (la mitad de arriba,
+donde va un skybox) a media cuarta parte del brillo, un octavo; el SUELO y las superficies (el tercio de
+abajo) a un veinteavo - tan cerca de apagado que los demás mapas casi no cambian, como pediste; el MEDIO
+(las armas, los monstruos, los fuegos) a fuerza completa, y el 90 de la fila de fuerza hace el brillo de
+las armas el 90 nativo que pediste.
+
+Las animaciones de los números van suaves ahora - lo "entrecortado" eran dos cosas que puse la ronda
+pasada: un vaivén vibrando a 18 Hz contra los 60 Hz de la pantalla (cada otro vaivén saltado - un
+tartamudeo) y el ajuste de píxel aplicado a números en vuelo, haciéndolos avanzar un píxel a la vez.
+El vaivén está fuera, el resorte es más suave (un toque past su tamaño y de vuelta, un solo movimiento),
+y el ajuste a píxeles enteros cae sólo cuando el número se asienta: en vuelo se mueve suave, en reposo
+es píxeles enteros - nítido.
+
+Pendiente (próxima ronda): la fusión de golpes del mismo cuadro de la matemática del daño (un combo
+multigolpe sale como un número sumado) sigue necesitando los watchpoints por escritura; el suavizado de
+movimiento en la generación de cuadros, igual.
+
 ## 1.1.6-g100
 
 It installs over 1.1.5; your code library stays valid.

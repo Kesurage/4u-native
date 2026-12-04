@@ -10,7 +10,6 @@
 #include <strings.h>
 
 #include "app_settings.h"
-#include "game_options.h"
 #include "shared_screens.h"
 
 namespace {
@@ -214,20 +213,21 @@ void main() {
     vec3 lo = vec3(u_thr - knee);
     vec3 over = max(s.rgb - vec3(u_thr), vec3(0.0)) + max(min(s.rgb, vec3(u_thr)) - lo, vec3(0.0));
     vec3 w = clamp((s.rgb - lo) / (vec3(u_thr) - lo + vec3(1e-5)), 0.0, 1.0);
-    // (1.1.6) the player's vertical mask, their own numbers: the sky's top band glows at a QUARTER OF A
-    // HALF of the middle's strength (0.125 - "sky bloom stay but very low like a quarter of a half from
-    // native"), the ground's bottom band not at all ("should remove ground bloom"), the middle (the
-    // weapons, the monsters, the fires) in full. The masks blend over the top and bottom fifths of the
-    // picture: no seam at the horizon, the ground's last fifth fades out, the sky's first fades from an
-    // eighth up to full. (v_uv.y 0 is the game picture's TOP here: DrawTarget's into_texture pass writes the
-    // upright rows bottom-up in the FBO, and the chain's vertex maps v_uv 0 to the FBO's bottom - the two
-    // meet at the game's top row. Verified through the chain: every pass shares this vertex, so the
-    // orientation holds to the combine.)
+    // (1.1.6-1.1.7) the player's vertical mask. (v_uv.y 0 is the game picture's TOP here: DrawTarget's
+    // into_texture pass writes the upright rows bottom-up in the FBO, and the chain's vertex maps v_uv 0 to
+    // the FBO's bottom - the two meet at the game's top row. Verified through the chain: every pass shares
+    // this vertex, so the orientation holds to the combine.)
+    // (1.1.7) the mask, the player's latest word, wider bands than 1.1.6's: the sky, skyboxes and the
+    // general lighting (the picture's whole top half - a skybox fills it) at an EIGHTH of the glow and
+    // fading to full only by the horizon; the ground and the surfaces (the bottom third) at a twentieth -
+    // close to off, "should not change much as in off", not the 0 of 1.1.6 that made the bottoms of the
+    // other maps visibly flat against the middle; the middle band (the weapons, the monsters, the fires,
+    // what the camera looks at) in full.
     float m = 1.0;
-    if (v_uv.y < 0.20) {
-        m = mix(0.125, 1.0, clamp(v_uv.y / 0.20, 0.0, 1.0));
-    } else if (v_uv.y > 0.75) {
-        m = clamp((1.0 - v_uv.y) / 0.20, 0.0, 1.0);
+    if (v_uv.y < 0.42) {
+        m = mix(0.125, 1.0, clamp(v_uv.y / 0.42, 0.0, 1.0));
+    } else if (v_uv.y > 0.62) {
+        m = mix(0.05, 1.0, clamp((0.95 - v_uv.y) / 0.33, 0.0, 1.0));
     }
     o = vec4(min(over / max(1.0 - u_thr, 1e-3) * w, vec3(1.0)) * m, s.a);
 }
@@ -492,15 +492,15 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 void topfx_set() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    // (1.1.6) the tuned bloom, ONE key for it and the engine's pass: mh4u.ini's own bloom row. On: the
-    // ENGINE's pass never runs (the port's filter hook skips it for good - it cost the player's phone
-    // ~15 FPS, their log's own numbers) and OUR quarter-res chain with the vertical mask runs in its
-    // place. Off: neither. The strength and threshold stay the app ini's rows. (An old ini's Bloom=off
-    // from 1.1.5's save: the row reads it as off, honestly - turning the row on once writes bloom=on
-    // back, and the tuned chain comes with it.)
-    const std::string bloom_row = game_option_get("bloom", "on");  // (the row's own text: on unless off)
+    // (1.1.7) the tuned bloom's OWN key - [Graphics] TunedBloom, on as the app comes - decoupled from
+    // mh4u.ini's bloom row for good: the player's "Bloom tuned is turned on automatically when I turn on
+    // bloom" - one row (the game's, in the Screen filters list) drove both the engine's pass and our
+    // chain, and flipping it in the menu churned the display's rate vote too (60/120, the crash's
+    // neighbourhood). Now: TunedBloom alone says whether OUR quarter-res chain runs (the engine's own
+    // pass never runs either way, skipped in the port for good - it cost the player's phone ~15 FPS);
+    // mh4u.ini's bloom row is the engine's legacy row and touches nothing of ours.
     topfx_set_values(!strcasecmp(app_setting("Graphics", "Upscale", "smooth").c_str(), "sgsr1") && !ps1,
-                     strcasecmp(bloom_row.c_str(), "off") != 0 && !ps1,
+                     app_setting_bool("Graphics", "TunedBloom", true) && !ps1,
                      std::clamp(app_setting_int("Graphics", "BloomStrength", 90), 0, 100) / 100.0f,
                      std::clamp(app_setting_int("Graphics", "BloomThreshold", 62), 0, 95) / 100.0f, ps1);
 }

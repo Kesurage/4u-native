@@ -223,7 +223,7 @@ void crash_screen_install() {
     if (env->ExceptionCheck()) env->ExceptionClear();
     g_class = static_cast<jclass>(env->NewGlobalRef(cls));
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
+    // (1.1.7) SDL's cached activity: never DeleteLocalRef it
     if (g_method == nullptr) return;
     std::thread(Watch).detach();
     mh4n::SetFatalHook(OnGuestFault);

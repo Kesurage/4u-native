@@ -110,15 +110,18 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         // (Wilds) the number's first sixth of a second (1.1.4: 0.16 s, 1.1's 0.10 was over in six frames at 60 and
         // read as "plain with no animations"): it pops in from 45 % of its size with a quarter more alpha (a fade-up,
         // not an appearance out of nowhere, the punch of the hit), and the crit's star sweeps in from a quarter size.
-        // (1.1.6) the pop is now an OVERSHOOT SPRING: easeOutBack, the number comes up past its size and settles
-        // back - the punch of a hit that lands, not a linear fade-up; and a wobble rides it in (a sine over the
-        // spring's window, damped out), so a number that lands reads as one thing moving, alive.
+        // (1.1.6-1.1.7) the pop is a GENTLE OVERSHOOT SPRING: the number comes up past its size a touch
+        // and settles back - the punch of a hit that lands, one smooth motion (1.1.6's overshoot was 1.1 and
+        // its wobble aliased at 60 FPS: both gone).
         const bool pop = style == kStyleWilds && now_ns - since < kWildsPopNs;
         const float pk = pop ? (float)((double)(now_ns - since) / (double)kWildsPopNs) : 1.f;  // 0..1 of the pop
-        const float spring = 1.f + 2.7f * pk * pk * pk - 1.7f * pk * pk;  // (easeOutBack: overshoots ~1.1, settles 1)
-        const float wobble = pop ? std::sin(pk * 9.42477f) * (1.f - pk) * .06f : 0.f;  // (3 swings, dying out)
+        // (1.1.7) a gentler easeOutBack (overshoot 1.06, not 1.1 - the player's "animations are not fluid
+        // and glitchy": the 1.1.6 overshoot read as a stutter, a number that jumped) and the WOBBLE GONE
+        // (a 18 Hz sine over 160 ms aliases against a 60 Hz frame - three frames of it at its swing, three
+        // skipped: the glitch the player saw). The pop is a smooth spring now: one motion, no sideways.
+        const float spring = 1.f + 1.89f * pk * pk * pk - 1.29f * pk * pk;  // (easeOutBack, c1=0.7: 1.06 max)
         HuntNumberDrawn d;
-        d.x = top.x + n.x * top.w + jitter + wobble * top.w;  // (the wobble sways it as it lands)
+        d.x = top.x + n.x * top.w + jitter;
         d.y = top.y + n.y * top.h - rise;
         d.size = pop ? size * (.45f + .55f * spring) : size;
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
@@ -160,11 +163,20 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         const bool brackets = look.style == kStyleWilds && d.kind == Port::HuntAids::kHitFixed;
         std::snprintf(text, sizeof text, "%d", d.value);
         const ImVec2 size = font->CalcTextSizeA(d.size, 1e9f, 0, text);
-        // (1.1.6) the pixel snap - "sharp enough": the glyphs drawn at whole pixels (the text's top left at
-        // an integer), so the font's own edges stay crisp at .85 of the size, where half-pixel offsets blur
+        // (1.1.7) the pixel snap, AT REST ONLY: while the number moves (its pop, its rise - a moving thing
+        // subpixel-smooth, the floor() of a flying glyph makes it step a pixel at a time, the "glitchy" the
+        // player saw), it keeps its subpixel place; once settled (the pop over, the rise near its rest, the
+        // wobble gone with 1.1.7), the glyphs land on whole pixels - the edges crisp at .85 of the size,
+        // where half-pixel offsets blur, and a number at rest reads sharp.
         ImVec2 at(d.x - (size.x + (brackets ? d.size * .84f : 0)) * .5f, d.y - size.y * .5f);
-        if (look.style == kStyleWilds) {
-            at.x = std::floor(at.x), at.y = std::floor(at.y);  // (the snap: whole pixels, sharp)
+        const double life_s = look.style == kStyleCompact ? kCompactSeconds
+                              : look.style == kStyleWilds ? kWildsSeconds
+                                                           : Port::HuntAids::kNumberSeconds;
+        const bool flying = look.style == kStyleWilds &&
+                            (now - d.born_ns < kWildsPopNs + 40000000 ||
+                             (double)(now - d.born_ns) / 1e9 / life_s > .92);
+        if (look.style == kStyleWilds && !flying) {
+            at.x = std::floor(at.x), at.y = std::floor(at.y);  // (at rest: whole pixels, sharp)
         }
         const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
         // (Wilds) the colour by what the hit was: a soft part yellow, a hard one white, fixed damage red; the player's

@@ -927,7 +927,10 @@ Draft load() {
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
     d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
-    d.bloom_glow = app_setting_bool("Graphics", "Bloom", true);  // (1.1.6: the tuned bloom, on as the app comes)
+    // (1.1.7) TunedBloom, the tuned bloom's own key (on as the app comes). The legacy [Graphics] Bloom key
+    // (1.1-1.1.4's own glow) is not read: an old on must not bring the tuned bloom with it, and turning the
+    // game's bloom row must not touch this one.
+    d.bloom_glow = app_setting_bool("Graphics", "TunedBloom", true);
     d.bloom_strength = std::clamp(app_setting_int("Graphics", "BloomStrength", 90), 0, 100);
     d.bloom_threshold = std::clamp(app_setting_int("Graphics", "BloomThreshold", 62), 0, 95);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
@@ -1089,7 +1092,7 @@ void frame_cap(float fps) {
         env->ExceptionClear();
     }
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
+    // (1.1.7) SDL's cached activity: never DeleteLocalRef it
 #endif
 }
 
@@ -1110,7 +1113,7 @@ void frame_gen_to_activity(bool on) {
         env->ExceptionClear();
     }
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
+    // (1.1.7) SDL's cached activity: never DeleteLocalRef it
 #endif
 }
 
@@ -1162,7 +1165,7 @@ bool save() {
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
     if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
-    if (d.bloom_glow != o.bloom_glow) app_setting_set("Graphics", "Bloom", d.bloom_glow ? "on" : "off");
+    if (d.bloom_glow != o.bloom_glow) app_setting_set("Graphics", "TunedBloom", d.bloom_glow ? "on" : "off");
     if (d.bloom_strength != o.bloom_strength) app_setting_set_int("Graphics", "BloomStrength", d.bloom_strength);
     if (d.bloom_threshold != o.bloom_threshold) app_setting_set_int("Graphics", "BloomThreshold", d.bloom_threshold);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
@@ -3685,19 +3688,26 @@ void rows_graphics_35(std::vector<Row>& r) {
     // weapons, the monsters, the fires) at full, with the threshold the player's own (62 %: only the bright
     // things - a weapon's shine, a fireball - pass; the sky's whites pass at their eighth). Off: neither
     // bloom, as 1.1.5 left it. The strength and threshold rows return beside it, defaults 90 and 62.
-    add_switch(r, "bloom", en_es("Bloom (tuned)", "Bloom (ajustado)"), &c.bloom, "bloom");
+    // (1.1.7) the row is OURS alone now - TunedBloom, an app key, not mh4u.ini's bloom row: the player's
+    // "Bloom tuned is turned on automatically when I turn on bloom" - the game's row (Screen filters) and
+    // our chain were one key, and the game's row flipped ours on. The game's Bloom row keeps its own
+    // meaning (the engine's pass, which the port skips anyway) and nothing here listens to it.
+    add_bool(r, "bloom", en_es("Bloom (tuned)", "Bloom (ajustado)"), &c.bloom_glow, "TunedBloom");
     r.back().help = en_es(
-        "On: the picture's bright things glow, tuned as you asked: the weapons' shine and the fires fully, "
-        "the sky only a little (an eighth of the weapons' glow), the ground not at all - and it costs a "
-        "fraction of the game's own bloom, which it replaces (the game's own costs about 15 FPS on your "
-        "phone; this one is a quarter-resolution pass, a fraction of that). Off: neither bloom, the picture "
-        "as drawn.",
-        "Encendido: las cosas brillantes de la imagen brillan, ajustado como pediste: el brillo de las armas "
-        "y los fuegos por completo, el cielo sólo un poco (un octavo del brillo de las armas), el suelo nada "
-        "- y cuesta una fracción del bloom propio del juego, al que reemplaza (el del juego cuesta unos 15 "
-        "FPS en tu teléfono; éste es un pase a un cuarto de resolución, una fracción de eso). Apagado: "
+        "On: the picture's bright things glow, tuned as you asked - the weapons' shine and the fires "
+        "fully, the sky and the skybox's lighting a little (an eighth of the weapons' glow), the ground "
+        "and the surfaces close to nothing (as if off) - and it costs a fraction of the game's own "
+        "bloom, which it replaces (the game's own costs about 15 FPS on your phone; this one is a "
+        "quarter-resolution pass, a fraction of that). This row is ours alone: the game's Bloom row in "
+        "Screen filters does not turn it on or off. Off: no bloom at all, the picture as drawn.",
+        "Encendido: las cosas brillantes de la imagen brillan, ajustado como pediste - el brillo de las "
+        "armas y los fuegos por completo, el cielo y la iluminación del skybox un poco (un octavo del "
+        "brillo de las armas), el suelo y las superficies casi nada (como apagado) - y cuesta una "
+        "fracción del bloom propio del juego, al que reemplaza (el del juego cuesta unos 15 FPS en tu "
+        "teléfono; éste es un pase a un cuarto de resolución, una fracción de eso). Esta fila es "
+        "nuestra: la fila Bloom del juego en Filtros de pantalla no la enciende ni la apaga. Apagado: "
         "ningún bloom, la imagen como se dibuja.");
-    if (is_on(c.bloom)) {
+    if (c.bloom_glow) {
         add_number(r, "bloom.strength", en_es("Bloom strength", "Fuerza del bloom"), &c.bloom_strength, 0, 100, 5, "%d%%", "BloomStrength");
         r.back().help = en_es(
             "How much glow the tuned bloom adds to the bright parts (the sky at an eighth of this, the ground "
@@ -5318,8 +5328,8 @@ const Help HELP[] = {
      "El tamaño del HUD del juego en la pantalla principal, de 60 a 100 %: cada parte se achica hacia su esquina (el reloj, la vida, el aguante, el filo y los nombres arriba a la izquierda, el mapa y la cámara de objetivo arriba a la derecha, los objetos abajo a la derecha), junto con las ventanas de diálogo y de sí o no de las misiones y el resto del HUD del juego. Se aplica al momento. Cada parte también se puede achicar, agrandar u ocultar en Personalizar controles y HUD."},
     {"hud_edges", "On a wide picture the hunting HUD's sides go to the screen's edges: health, stamina and sharpness at the left, the items at the right. Off: it stays in the middle.",
      "Con la imagen ancha, los lados del HUD de caza van a los bordes de la pantalla: vida, aguante y filo a la izquierda, los objetos a la derecha. No: queda en el centro."},
-    {"bloom", "The engine's own glow pass, as on a 3DS. The app's tuned bloom (Graphics and Audio > Upscale filter's page) replaces it while that one is on, at a fraction of the cost; this row is the engine's own work, and with the tuned bloom on, off it stays. Off alone: sharper, with more contrast, and a little faster.",
-     "El pase de resplandor propio del motor, como en una 3DS. El bloom ajustado de la app (Gráficos y audio > la página del Filtro de escalado) lo reemplaza mientras ese esté encendido, a una fracción del costo; esta fila es el trabajo del motor, y con el bloom ajustado encendido, queda apagado. Apagado solo: más nítida, con más contraste, y un poco más rápido."},
+    {"bloom", "The engine's own glow pass, as on a 3DS. The port skips it always (it cost about 15 FPS on this phone; the app's tuned bloom, Graphics and Audio > the upscale page, is the glow that runs in its place, and it has its own row there). This row changes nothing while that is so - it stays for the engine's own word, off of the game's files.",
+     "El pase de resplandor propio del motor, como en una 3DS. El port se lo salta siempre (costaba unos 15 FPS en este teléfono; el bloom ajustado de la app, Gráficos y audio > la página de escalado, es el resplandor que corre en su lugar, y tiene su propia fila ahí). Esta fila no cambia nada mientras eso siga así - queda por la palabra propia del motor, apagada de los archivos del juego."},
     {"motion_blur", "The blending of earlier frames that some effects add.", "La mezcla con cuadros anteriores que agregan algunos efectos."},
     {"depth_of_field", "The focus blur of cutscenes. For now they stay sharp with it: the original blurs what is far from the camera's focus, and that part isn't drawn yet. Off skips its work, a little faster.",
      "El desenfoque de las escenas. Por ahora quedan nítidas con él: el original desenfoca lo que está lejos del foco de la cámara, y esa parte aún no se dibuja. Apagado se ahorra su trabajo, un poco más rápido."},
@@ -6396,7 +6406,7 @@ float keyboard_top(const ImGuiViewport* vp) {
             }
             if (v) env->DeleteLocalRef(v);
             if (cls) env->DeleteLocalRef(cls);
-            env->DeleteLocalRef(act);
+            // (1.1.7) SDL's cached activity: never DeleteLocalRef it
         }
     }
     if (seen > 0) top = vp->Pos.y + seen * vp->Size.x;
@@ -7571,11 +7581,12 @@ void settings_panel(bool* open) {
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
-        // (1.1: SGSR 1, from the draft: the picture follows the row at once. 1.1.6: the tuned bloom, the
-        // same - the chain follows the row (the draft's mh4u.ini bloom text, the one key the tuned row holds),
-        // the strength and threshold from the draft, the vertical mask baked into the shaders)
+        // (1.1: SGSR 1, from the draft: the picture follows the row at once. 1.1.7: the tuned bloom, the
+        // same - the chain follows OUR row (TunedBloom, the app key the row holds; the game's bloom row in
+        // the Screen filters list has no say in it), the strength and threshold from the draft, the
+        // vertical mask baked into the shaders)
         topfx_set_values(!strcasecmp(now.upscale.c_str(), "sgsr1"),
-                         strcasecmp(now.bloom.c_str(), "off") != 0,
+                         now.bloom_glow,
                          now.bloom_strength / 100.0f, now.bloom_threshold / 100.0f,
                          now.ps1_filter || now.low_end == LOW_END_BRICK);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)

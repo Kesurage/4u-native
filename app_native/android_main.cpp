@@ -119,8 +119,9 @@ void CallActivity(const char* method, const char* signature, ...) {
         env->ExceptionDescribe();
         env->ExceptionClear();
     }
+    // (1.1.7, the crash fix's sibling) the activity is SDL's cached jobject: never DeleteLocalRef it (the
+    // comment in CallActivityLong above)
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
 }
 
 // A static long method of GameActivity without arguments, from the SDL thread (0 if it cannot be called)
@@ -137,8 +138,14 @@ std::int64_t CallActivityLong(const char* method) {
         env->ExceptionClear();
         value = 0;
     }
+    // (1.1.7) NEVER DeleteLocalRef on SDL's activity/cls: SDL_GetAndroidActivity hands back its one cached
+    // jobject (a global ref SDL keeps), and deleting the local ref of a global's underlying object is a
+    // spec violation at best and a freed handle at the margin's next call at worst - the player's crash
+    // (SIGSEGV pc 0 in present_pacing_before_present: the margin re-asked when the display's rate changed
+    // with the menu open, exactly when a bloom row flips the 60/120 rate vote; the call had run twice). The
+    // local refs of a JNI call are freed at the JNI boundary anyway; a steady caller (the margin query, one
+    // a rate change) could otherwise pile 16 local refs until a free - also nothing. Refs leaked: none.
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
     return value;
 }
 
@@ -526,7 +533,7 @@ void ReadCutoutSides(int win_w) {
         }
         if (sides) env->DeleteLocalRef(sides);
         if (cls) env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(act);
+        // (1.1.7, the crash fix's sibling) `act` is SDL's cached jobject: never DeleteLocalRef it
     }
     if (left != g_cut_left || right != g_cut_right)
         Logf("screens: the display cutout at the window's left %.0f, right %.0f pixels (side by side keeps clear of it)", left, right);

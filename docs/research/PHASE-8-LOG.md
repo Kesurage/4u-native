@@ -83,3 +83,35 @@ ini writer cleaned) · `app_native/app_version.h` + `android/app/build.gradle` (
 
 Phase 7: `PHASE-7-LOG.md` · Phase 6: `PHASE-6-LOG.md` · Phase 5: `PHASE-5-LOG.md` · Phase 4:
 `PHASE-4-LOG.md` · Phase 3: `PHASE-3-LOG.md` · Phase 2: `PHASE-2-LOG.md` · Phase 0+1: `PHASE-0-1-LOG.md`
+
+
+## The sixth round (1.1.7-g100, code 27) — the crash, the rows, the mask, the smooth
+
+The player's word: "Bloom tuned is turned on automatically when I turn on bloom and there was a crash";
+"ground and surface or other maps should not change much as in off"; "Skyboxes, sky and general
+lighting that use bloom keep it at half a quarter"; "Weapons at full bloom (native 90 %)"; and the
+numbers "still clunky… the animations are not fluid and glitchy".
+
+- **The crash, their log's own stack**: SIGSEGV pc 0 on SDLThread at 0:02:58, `lr
+  present_pacing_before_present` — right after `mh4u.ini changed: bloom off -> on` in the menu. The
+  margin query (a Java call to the Activity's `presentationDeadlineNs`) runs when the display's rate
+  changes — and the menu's rate vote flips 60→120 as it opens, exactly then. `CallActivityLong`
+  `DeleteLocalRef`'d SDL's cached activity `jobject` every call; the second call through the freed
+  handle died. The same pattern sat at 8 JNI sites (crash_screen, net_lan, controls x2, ReadCutoutSides,
+  CallActivity, settings_panel x2) — all fixed: never delete a ref you did not create.
+- **The rows**: "Bloom (tuned)" is its own row with its own key (`[Graphics] TunedBloom`, on as the app
+  comes) — the game's `bloom` row (Screen filters) is the engine's legacy row and never touches the
+  tuned chain again. The 1.1.6 coupling (one key driving both) is gone; `topfx_set` and the live apply
+  read the app key.
+- **The mask, their latest numbers**: sky/skyboxes/general lighting = the picture's top half at **12.5 %**
+  ("half a quarter"), fading to full only at the horizon; ground/surfaces = the bottom third at **5 %**
+  (near enough "as in off" that the other maps don't visibly change); the middle at full, and the
+  strength row's default 90 makes the weapons' glow the "native 90 %".
+- **The numbers' smoothness**: 1.1.6's own two glitches — the 18 Hz wobble (3 swings in 160 ms aliases
+  against 60 FPS: every other swing skipped, read as stutter) and the pixel snap applied in flight (a
+  rising number stepping whole pixels) — both removed. The spring is gentler (overshoot 1.06), motion is
+  subpixel while flying, and the snap lands only once the number settles. Sharp at rest, smooth in the
+  air.
+
+Still open (the next round's work, unchanged): per-write watchpoints for the damage math's same-frame
+merging; motion smoothing in frame generation.

@@ -274,7 +274,8 @@ void input_report() {
     if (t) env->ReleaseStringUTFChars(str, t);
     if (str) env->DeleteLocalRef(str);
     if (cls) env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(act);
+    // (1.1.7, the crash fix's sibling) `act` is SDL's cached jobject: never DeleteLocalRef it
+    // (CallActivityLong's comment tells the whole story)
 }
 #endif
 
@@ -778,7 +779,7 @@ void kbm_poll() {
         bits = 0;
     }
     if (cls) env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(act);
+    // (1.1.7) SDL's cached activity: never DeleteLocalRef it
     g_kbm = bits;
     if (bits != said)
         std::fprintf(stderr, "[input] keyboard %s, mouse %s%s\n", bits & 1 ? "connected" : "none", bits & 2 ? "connected" : "none",

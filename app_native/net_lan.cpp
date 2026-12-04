@@ -294,7 +294,7 @@ void wifi_lock(bool on) {
         env->ExceptionClear();
     }
     env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
+    // (1.1.7) SDL's cached activity: never DeleteLocalRef it
 }
 
 }  // namespace
