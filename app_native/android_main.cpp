@@ -1297,8 +1297,7 @@ int main(int argc, char* argv[]) {
             }
             // (the layout editor too; the settings' HUD size just changed: a moment of every 100 ms runs, touch.cpp)
             // (1.0.2: not the chat window afloat - the game goes on under it, settings_panel.h)
-            const bool want = ((ui_settings_open() && !settings_panel_chat_floating() && !touch_hud_size_runs() &&
-                                !touch_bloom_preview_runs())  // (1.2.1: the bloom's brightness, the same)
+            const bool want = ((ui_settings_open() && !settings_panel_chat_floating() && !touch_hud_size_runs())
                                || touch_editor_holds()) &&
                               alone && pause_in_menu;
             static bool said_in_editor = false;  // (the editor's steps while a part is dragged: logged once)

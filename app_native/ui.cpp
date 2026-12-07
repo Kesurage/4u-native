@@ -32,6 +32,7 @@ SDL_Renderer* g_renderer = nullptr;
 SDL_Window* g_window = nullptr;
 UiInput g_input;
 std::string g_ini;
+ImFont* g_number_font = nullptr;  // (1.2.4) the damage numbers' scalable font (ui_number_font)
 bool g_settings_open = false;  // the settings panel is over the game
 
 // The phone's own fonts (ImGui 1.92 draws them at any size, crisp): a bold sans for the letters and labels, a serif
@@ -101,13 +102,21 @@ void ui_init(SDL_Window* window, SDL_Renderer* renderer, const std::string& data
     ImFont* font = sans ? io.Fonts->AddFontFromFileTTF(sans, cfg.SizePixels, &cfg) : nullptr;
     if (!font) io.Fonts->AddFontDefaultVector(&cfg);
     if (serif) io.Fonts->AddFontFromFileTTF(serif, cfg.SizePixels, &cfg);  // (Fonts[1]: touch.cpp's titles)
-    std::fprintf(stderr, "[Info] App: ImGui %s, font %s, titles %s\n", IMGUI_VERSION, sans ? sans : "ImGui's",
-                 serif ? serif : "the same");
+    // (1.2.4) the damage numbers' font: ImGui's embedded scalable one, whatever size the numbers draw at (the
+    // UI's own TTF is baked at 32 px and the numbers reach four times that: every step off its bake was a blur,
+    // the player's "the numbers are not sharp"). Added only when a TTF is the UI's font - the default IS this one.
+    g_number_font = font != nullptr ? io.Fonts->AddFontDefaultVector(&cfg) : nullptr;
+    std::fprintf(stderr, "[Info] App: ImGui %s, font %s, titles %s, the numbers' font %s\n", IMGUI_VERSION,
+                 sans ? sans : "ImGui's", serif ? serif : "the same", g_number_font != nullptr ? "scalable" : "the same");
     ImGui::StyleColorsDark();
     ImGui::GetStyle().FontSizeBase = cfg.SizePixels;
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
     touch_init(renderer, data_dir);
+}
+
+ImFont* ui_number_font() {
+    return g_number_font;
 }
 
 // (1.0.2, after tabarong's floating chat) The chat window afloat (settings_panel.h). A finger is the window's only on its

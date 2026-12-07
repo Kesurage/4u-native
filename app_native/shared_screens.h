@@ -69,8 +69,10 @@ void shared_screens_draw_part(SharedScreenView& view, const SDL_FRect& part, con
                               Uint8 alpha = 255);
 // The colour filter the screens are drawn with from now on ([Colour], colour_filter.h; the settings panel's draft while it
 // is open, the saved values otherwise: android_main.cpp). All 0: SDL's own draw and the render target's program as before.
+// (1.2.4) `grade`: the panel's Colour grade row while the panel is open (applies at once, as its help says); nullptr:
+// the saved one ([Graphics] ColourGrade).
 struct ColourAdjust;
-void shared_screens_set_colour(const ColourAdjust& colour);
+void shared_screens_set_colour(const ColourAdjust& colour, const char* grade = nullptr);
 // PS1 style on the top screen (a view with `top`), the settings panel's draft while it is open: `filter` ([Graphics]
 // Ps1Filter) its pixels sharp, cut to 5 bits a channel after an ordered dither by 3DS pixel, with faint scanlines and the
 // PS1's shimmer, after the colour filter; `sharp` alone (Low-end mode's Brick) its pixels sharp. Both false: the screens are

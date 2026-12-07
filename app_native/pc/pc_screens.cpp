@@ -693,7 +693,8 @@ void shared_screens_draw_part(SharedScreenView& view, const SDL_FRect& part, con
     view.source = whole;
 }
 
-void shared_screens_set_colour(const ColourAdjust& colour) {
+void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
+    (void)grade;  // (the PC's filter has no grade: the row is the phone's)
     if (!std::memcmp(&colour, &g_colour, sizeof colour)) return;
     g_colour = colour;
     g_colour_on = !colour_neutral(&colour);

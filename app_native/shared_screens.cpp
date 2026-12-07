@@ -1709,19 +1709,34 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
     g_ps1_mode = mode;
 }
 
-void shared_screens_set_colour(const ColourAdjust& colour) {
-    // ([Graphics] ColourGrade: off, aces, vibrant, punch) the grade rides the colour filter's programs, so it shows on
-    // every screen draw; on its own (the matrix neutral) it turns the filter's variant on with the rows neutral
-    const std::string grade = app_setting("Graphics", "ColourGrade", "off");
-    const float want = !strcasecmp(grade.c_str(), "aces") ? 1.0f
-                       : !strcasecmp(grade.c_str(), "vibrant") ? 2.0f
-                       : !strcasecmp(grade.c_str(), "punch")   ? 3.0f
-                       : !strcasecmp(grade.c_str(), "realism") ? 4.0f
-                       : !strcasecmp(grade.c_str(), "hdr")     ? 5.0f
-                                                               : 0.0f;
+// The grade a name says ([Graphics] ColourGrade = off|aces|vibrant|punch|realism|hdr, as kFilterCode's u_grade numbers it)
+static float GradeOf(const char* grade) {
+    return !strcasecmp(grade, "aces") ? 1.0f
+           : !strcasecmp(grade, "vibrant") ? 2.0f
+           : !strcasecmp(grade, "punch")   ? 3.0f
+           : !strcasecmp(grade, "realism") ? 4.0f
+           : !strcasecmp(grade, "hdr")     ? 5.0f
+                                           : 0.0f;
+}
+
+void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
+    // ([Graphics] ColourGrade: off, aces, vibrant, punch, realism, hdr) the grade rides the colour filter's programs, so
+    // it shows on every screen draw; on its own (the matrix neutral) it turns the filter's variant on with the rows
+    // neutral. (1.2.4) `grade`: the settings panel passes its draft's row while the panel is open - the row applies at
+    // once, as its help always said, not at Save; nullptr (or the PC's call): the saved one, read as before.
+    float want = -1.0f;
+    if (grade != nullptr) {
+        want = GradeOf(grade);
+    } else {
+        want = GradeOf(app_setting("Graphics", "ColourGrade", "off").c_str());
+    }
     if (!std::memcmp(&colour, &g_colour, sizeof colour) && want == g_grade) return;
+    if (want != g_grade) {
+        g_grade = want;
+        std::fprintf(stderr, "[Info] App: the colour grade %s\n", want > 4.5f ? "hdr" : want > 3.5f ? "realism"
+                                       : want > 2.5f ? "punch" : want > 1.5f ? "vibrant" : want > 0.5f ? "aces" : "off");
+    }
     g_colour = colour;
-    g_grade = want;
     g_colour_on = !colour_neutral(&colour) || g_grade > 0.5f;
     if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
 }

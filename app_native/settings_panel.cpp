@@ -227,14 +227,9 @@ struct Draft {
     std::string number_size = "medium", number_colour = "white";  // ([Graphics] DamageNumberSize / DamageNumberColour)
     std::string number_style = "wilds";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; wilds, 1.1: the default)
     std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
-    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|aces|vibrant|punch, 1.1: shared_screens.cpp)
-    // (1.1.9) the ENGINE's bloom, as the game draws it: the switch is mh4u.ini's own bloom row, the
-    // intensity tones what it adds as it is drawn (bloom_intensity in mh4u.ini, 100 = as the game
-    // draws it; the tuned chain's Bloom / BloomStrength / BloomThreshold rows are gone)
-    int bloom_intensity = 100;
-    // (1.2.3) bloom_mode in mh4u.ini: engine (the default, as a 3DS draws it) or app (the engine's
-    // chain skipped, this app's own glow drawn - the intensity row is that glow's strength)
-    std::string bloom_mode = "engine";
+    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|aces|vibrant|punch|realism|hdr, 1.1: shared_screens.cpp)
+    // (1.2.4) the engine's bloom rows are gone (the tone never reached the picture, the drawn-by chain never drew):
+    // the Bloom switch alone remains, mh4u.ini's own bloom row
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
     int low_end = LOW_END_OFF;
@@ -963,16 +958,6 @@ Draft load() {
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
     d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
-    // (1.1.9) the engine's bloom: the game's own row and its tone (mh4u.ini's bloom / bloom_intensity;
-    // an old ini's Graphics.Bloom of the tuned days is not read - the game's own row is the word)
-    // (1.2.0) the ini holds the SCALE the port reads (1.00 = as the game draws it); 1.1.9 wrote the
-    // row's percent there, so every value clamped to the top (2.00: double brightness) or never reached
-    // the renderer - the row could only double the glow, never dim it. Both forms read here.
-    {
-        const float raw = std::strtof(game_option_get("bloom_intensity", "1.00").c_str(), nullptr);
-        d.bloom_intensity = std::clamp(static_cast<int>(raw > 2.0f ? raw : raw * 100.0f + 0.5f), 5, 200);
-    }
-    d.bloom_mode = game_option_get("bloom_mode", "engine") == "app" ? "app" : "engine";  // (1.2.3)
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
@@ -1212,14 +1197,6 @@ bool save() {
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
     if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
-    if (d.bloom_intensity != o.bloom_intensity) {  // (1.2.0) the scale, as the port and the platform read it
-        char tone[8];
-        std::snprintf(tone, sizeof tone, "%.2f", d.bloom_intensity / 100.0);
-        game_option_set("bloom_intensity", tone);
-    }
-    if (d.bloom_mode != o.bloom_mode) {  // (1.2.3) the app's own bloom: the hook reads it as it runs (live)
-        game_option_set("bloom_mode", d.bloom_mode);
-    }
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
@@ -3855,56 +3832,24 @@ void rows_graphics_35(std::vector<Row>& r) {
     // (1.1.9) THE ENGINE'S BLOOM, through the original port, as the player asked this round: "remove
     // the bloom tuned and fix the bloom itself... fix the bloom through the original port". The game's
     // own bloom pass runs again (1.1.6 had forced it off for our tuned chain, which never showed on
-    // their phone and left the game's Bloom row changing nothing: "the tune does not work"), and this
-    // page's rows are the player's ask for a side option: how bright it should be. The tuned chain,
-    // its strength and threshold rows, are gone for good - the whole 1.1.6-1.1.8 experiment removed.
-    // The engine's pass costs what it costs on their phone (~15 FPS of 1.1.5's measurement); the rows
-    // are honest about that: the Bloom switch is the game's own, the intensity slider tones what it
-    // adds (the game's own values untouched, scaled where the renderer composites the glow).
+    // their phone and left the game's Bloom row changing nothing: "the tune does not work"), and the
+    // tuned chain, its strength and threshold rows, are gone for good. (1.2.4) the tone and the
+    // drawn-by rows are gone too: the tone never reached what the picture showed (the composite reads
+    // the glow through the scene texture's own rows), and the app's own chain of 1.2.3 never drew on
+    // their phone. What stays is the engine's bloom, the row that turns it off, and the renderer
+    // paying the engine's chain at the 3DS's own resolution (the narrow buffers a 1x of the internal
+    // scale): a fraction of the pixels, the glow of a real 3DS.
     add_switch(r, "bloom", "Bloom", &c.bloom, "bloom");
     r.back().help = en_es(
         "The game's own bloom, as on a 3DS: the glow on the weapons' shine, the fires, the sky and the "
-        "monsters' glowing parts, drawn by the game itself. It applies at once. Note: drawn by the "
-        "engine (the Bloom drawn by row below), its pass costs about 15 FPS on this phone (it is the "
-        "3DS engine's own work); this app's own draws its glow for a fraction of that, and off is "
-        "sharper and faster still.",
+        "monsters' glowing parts, drawn by the game itself. It applies at once. The renderer draws the "
+        "engine's chain at the 3DS's own resolution - the glow buffers one internal scale up from a "
+        "console's - so its cost is a fraction of what it was; off is still sharper and faster.",
         "El bloom propio del juego, como en una 3DS: el resplandor sobre el brillo de las armas, los "
         "fuegos, el cielo y las partes brillantes de los monstruos, dibujado por el propio juego. Se "
-        "aplica al momento. Nota: dibujado por el motor (la fila Bloom dibujado por de abajo), su pase "
-        "cuesta unos 15 FPS en este teléfono (es trabajo del motor de la 3DS); el de esta app dibuja "
-        "su resplandor por una fracción de eso, y apagado sigue siendo más nítido y más rápido.");
-    if (is_on(c.bloom)) {
-        // (1.2.3) who draws the bloom: the engine's own chain (as a 3DS, its whole cost) or this app's
-        // (the engine's skipped, a quarter-size glow of its own, the Brightness row its strength)
-        add_choice(r, "bloom.mode", en_es("Bloom drawn by", "Bloom dibujado por"), c.bloom_mode == "app" ? 1 : 0,
-                   {en_es("The engine's own", "El del motor"), en_es("This app's (fast)", "El de esta app (rápido)")},
-                   [&c](int v) { c.bloom_mode = v == 1 ? "app" : "engine"; }, "bloom_mode", c.bloom_mode);
-        r.back().help = en_es(
-            "Who draws the bloom. The engine's own: as a 3DS draws it, at the full cost of its chain "
-            "(its quarter-resolution buffers sit inside the wide scene target, and every pass of it "
-            "pays that target's whole width). This app's (fast): the engine's chain skipped whole and "
-            "this app's own glow drawn instead - a quarter-size glow whatever the internal scale, at a "
-            "fraction of the cost - and the Brightness row below is that glow's strength (at 0 % the "
-            "glow adds nothing and the whole chain is free). The depth of field and every other filter "
-            "run either way.",
-            "Quién dibuja el bloom. El del motor: como lo dibuja una 3DS, al costo completo de su "
-            "cadena (sus búferes de cuarto de resolución viven dentro del objetivo ancho de la escena, "
-            "y cada pase paga todo el ancho de ese objetivo). El de esta app (rápido): la cadena del "
-            "motor se salta entera y se dibuja el resplandor propio de la app - un resplandor de "
-            "cuarto de tamaño sea cual sea la resolución interna, a una fracción del costo - y la fila "
-            "de Brillo de abajo es la fuerza de ese resplandor (en 0 % no agrega nada y toda la cadena "
-            "es gratis). El desenfoque de profundidad y los demás filtros corren igual.");
-        add_number(r, "bloom.intensity", en_es("Bloom brightness", "Brillo del bloom"), &c.bloom_intensity, 5, 200, 5, "%d%%", "bloom_intensity");
-        r.back().help = en_es(
-            "How bright the bloom glow is. With the engine's own bloom (the row above): toned as it is "
-            "drawn, 100 % exactly as the game draws it, lower dimmer, higher up to 200 %. With this "
-            "app's: the glow's strength, the same numbers - and at 0 % the glow adds nothing while the "
-            "whole chain costs nothing. It applies at once.",
-            "Qué tan brillante es el resplandor del bloom. Con el bloom del motor (la fila de arriba): "
-            "ajustado al dibujarse, 100 % exactamente como lo dibuja el juego, menos más tenue, más "
-            "hasta 200 %. Con el de esta app: la fuerza del resplandor, los mismos números - y en 0 % "
-            "no agrega nada y toda la cadena no cuesta nada. Se aplica al momento.");
-    }
+        "aplica al momento. El renderizador dibuja la cadena del motor a la resolución propia de la "
+        "3DS - los búferes del resplandor una escala interna arriba de la de la consola - así que su "
+        "costo es una fracción del que era; apagado sigue siendo más nítido y más rápido.");
     static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch", "realism", "hdr"};
     add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 6, c.colour_grade),
                {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto"), en_es("Realism", "Realismo"), "HDR"},
@@ -3921,8 +3866,7 @@ void rows_graphics_35(std::vector<Row>& r) {
 }
 void reset_graphics_35() {
     s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness;
-    s.draft.upscale = defaults().upscale, s.draft.bloom_intensity = defaults().bloom_intensity;
-    s.draft.bloom_mode = defaults().bloom_mode;
+    s.draft.upscale = defaults().upscale;
     s.draft.colour_grade = defaults().colour_grade;
 #ifndef __ANDROID__
     s.draft.pc.upscale = 0;  // (the PC's Smooth)
@@ -7779,7 +7723,8 @@ void settings_panel(bool* open) {
     text_input(*open && s.view == View::Keyboard ? std::max(1, g_text_input) : 0);
     if (!net_lines().empty()) s.seen_line = net_lines().back().serial;
     is_dirty = *open && (dirty() || confirmation());
-    shared_screens_set_colour(colour_of(*open ? s.draft : s.saved));  // (Graphics & Audio > Colour: the screens follow the draft)
+    shared_screens_set_colour(colour_of(*open ? s.draft : s.saved),
+                              *open ? s.draft.colour_grade.c_str() : nullptr);  // (Graphics & Audio > Colour: the screens follow the draft; 1.2.4: the grade's row too, at once)
 #ifndef __ANDROID__
     pc_hdr_preview((*open ? s.draft : s.saved).pc.hdr_brightness, (*open ? s.draft : s.saved).pc.hdr_highlights);
 #endif
@@ -7790,23 +7735,6 @@ void settings_panel(bool* open) {
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
-    }
-    {  // (1.1.9) the ENGINE's bloom follows its rows at once, before Save (as the HUD's size does):
-        // the Bloom switch and the brightness both live keys of the port (mh4u.ini's bloom and
-        // bloom_intensity - SetOption routes the tone to the renderer's GPU, BloomToneControl), so
-        // the glow the player sees under the open menu is the one the rows say. Closed without
-        // saving, the saved values go back the same way.
-        static int tone_shown = -1;
-        const int tone = (*open ? s.draft : s.saved).bloom_intensity;
-        if (tone != tone_shown) {
-            if (tone_shown >= 0) {  // (1.2.0) the scale too, as the port reads it
-                char preview[8];
-                std::snprintf(preview, sizeof preview, "%.2f", tone / 100.0);
-                game_option_preview("bloom_intensity", preview);
-                touch_bloom_preview_changed();  // (1.2.1) the game runs a moment: the tone reaches the renderer at once
-            }
-            tone_shown = tone;
-        }
     }
     {  // (1.0.2) Screen and HUD > HUD size: the game's HUD follows the row at once, before Save (mh4u.ini keeps it at Save;
        // closed without saving, the saved one goes back). The game, held while the settings are open, runs for a moment

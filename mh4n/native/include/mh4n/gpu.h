@@ -94,15 +94,13 @@ public:
 // own bloom values are untouched; what the bloom's passes add to the picture is scaled where the
 // renderer composites them. The native GPU implements it; FindGpu<BloomToneControl> reaches it
 // through the renderer's queue wrapper.
-// (1.2.3) SetBloomPending: the app's own bloom (bloom_mode = app, mh4u.ini) - the hook skipped the
-// engine's bloom whole (FilterRender), and the renderer draws its own chain at the next drawing
-// command in the stream, the depth of field's or the HUD's, before anything else touches the
-// picture. Thread-safe (an atomic), as SetBloomTone is.
+// (1.2.4) the row that set it is gone - the engine's composite reads the glow through the scene
+// texture's own rows, so no tone of the buffers' copies ever reached what the picture showed, and
+// the row changed nothing of the cost either. The API stays for the day a tone is reachable.
 class BloomToneControl {
 public:
     virtual ~BloomToneControl() = default;
     virtual void SetBloomTone(float scale) = 0;
-    virtual void SetBloomPending() = 0;
 };
 
 // A GPU that runs another one (the renderer thread's queue, gpu/queue): what it wraps, for the lookups made while

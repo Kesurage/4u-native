@@ -2,6 +2,35 @@
 
 [Español más abajo](#español)
 
+## 1.2.4-g100
+
+The engine's own bloom, at the 3DS's own resolution - and the numbers sharp.
+
+- **The bloom, as the game draws it, for a ninth of the pixels.** The app's own bloom of 1.2.3 never drew
+  on this phone, and its tuning rows never changed anything on any phone - both are gone (the rows, the
+  chain, the drawn-by choice; the game's own Bloom switch stays, and the depth of field never left).
+  What is new is under the engine's own bloom: the engine keeps its chain exactly as it drew it, but the
+  buffers it blooms into - the 64-, 32- and 16-wide inside the wide scene target - are drawn at the
+  3DS's own 1x whatever the internal scale: at 3x the chain pays a ninth of the pixels, and the glow is
+  the resolution a real console's was. Their tiles reach the scene's image by a scaled blit, linearly.
+  On this phone that is most of the bloom's cost gone while it looks the same as it ever did.
+- **The damage numbers, sharp and slick.** The numbers were drawn with the interface's font, baked at
+  32 px and stretched up to four times that - a blur at exactly the sizes that matter. They now draw
+  with a scalable font, crisp at every size (the pop-in spring, the rise, the fade and the wobble as
+  before). The bigger numbers are smaller: a critical hit's 1.45 became 1.15, the damage ladder caps at
+  1.3 (a big crit reaches 1.5 of the base, was 2.75), and the crit's own extra jump is gone - the
+  spring's overshoot is the punch. And where a hit lands, a SPIKE now: eight sharp rays out and gone in
+  a fifth of a second, in the hit's own colour with a white core - the mark of the hit at its place,
+  where the soft blob of 1.1.5 was not a mark.
+- **The colour grades apply at once.** The Realism and HDR rows (all the grade rows) changed the
+  setting but nothing read it until the menu closed and saved - while their help said "applies at
+  once". Now the row itself is what the screens show, the moment it moves.
+- The white lines in dark corners: the app's own bloom of 1.2.3 drew its glow from rows the picture
+  never covered, which is where its white came from. It is gone with it; if a line remains in the
+  engine's bloom, send the log - the renderer's counters will say where.
+
+It installs over 1.2.3-g100. Your code library stays valid.
+
 ## 1.2.3-g100
 
 The bloom decided by this app, and two colour grades more.

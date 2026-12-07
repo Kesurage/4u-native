@@ -11,6 +11,7 @@
 #include "app_settings.h"
 #include "hunt_aids.h"
 #include "imgui.h"
+#include "ui.h"
 
 namespace {
 
@@ -82,7 +83,9 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
                        : style == kStyleWilds  ? step(.85f)  // (1.1.6: a touch smaller, the sharpness carries it)
                                                 : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
-    const float crit_size = step(1.45f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
+    // (1.2.4) a crit's own size: 1.15, was 1.45 - with the ladder's 1.9 and the jump's 1.12 a big crit reached
+    // past three times the base ("the bigger numbers are too big"); a crit is a touch bigger now, not a poster
+    const float crit_size = step(1.15f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
     const double life = style == kStyleCompact ? kCompactSeconds
                         : style == kStyleWilds ? kWildsSeconds
                                                : Port::HuntAids::kNumberSeconds;
@@ -122,13 +125,15 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         d.y = top.y + n.y * top.h - rise;
         d.size = pop ? size * (.45f + .55f * spring) : size;
         if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
-        if (style == kStyleWilds && n.crit > 0 && now_ns - since < kJumpNs) d.size = crit_size * 1.12f;
+        // (1.2.4: the crit's own 1.12 jump gone - the pop's spring already overshoots, and the jump stacked
+        // on the ladder was the "too big" of the bigger numbers)
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
-        // (Wilds, 1.1.5) the size by the damage itself, ABSOLUTE (hunt_aids.cpp: n.scale is 0.9..1.9 over
-        // 5..400 damage, the same ladder for every monster and every weapon - 1.1.2-1.1.4 scaled each hit
-        // against its own monster's run, and every number of one run came the same size): 25 damage 0.95, 100
-        // 1.35, 250 1.65, 400 and over 1.9. The crit's star and jump still ride on top of it.
-        if (style == kStyleWilds) d.size = std::max(8.f, d.size * std::clamp(n.scale, 0.9f, 1.9f));
+        // (Wilds, 1.1.5) the size by the damage itself, ABSOLUTE (hunt_aids.cpp: n.scale over 5..400 damage, the
+        // same ladder for every monster and every weapon - 1.1.2-1.1.4 scaled each hit against its own
+        // monster's run, and every number of one run came the same size). (1.2.4) capped 0.85..1.3, was
+        // 0.9..1.9: with a crit at 1.15 the biggest reached 2.75 of the base - now 1.5, the ladder still
+        // reads at a glance. The crit's star still rides on top of it.
+        if (style == kStyleWilds) d.size = std::max(8.f, d.size * std::clamp(n.scale, 0.85f, 1.3f));
         d.alpha = t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade);
         if (pop) d.alpha *= 1.25f;  // (a touch more than full as it pops: the punch of the hit)
         d.value = n.value;
@@ -148,7 +153,11 @@ void hunt_numbers_draw(const SDL_FRect& top) {
     const Style& look = style(now);
     const std::vector<HuntNumberDrawn> numbers = hunt_numbers_layout(top, now, look.height, look.style);
     if (numbers.empty()) return;
-    ImFont* font = ImGui::GetFont();
+    // (1.2.4) the numbers' own font: the SCALABLE one (ui_number_font), sharp at every size the ladder and the
+    // crits reach - the UI's TTF is baked at 32 px, and a number from half that to four times it was every step
+    // a blur ("the numbers are not sharp"). The marks (brackets, the null sign, the star, the minus) were shapes
+    // already: now the digits are as crisp as they are.
+    ImFont* font = ui_number_font() != nullptr ? ui_number_font() : ImGui::GetFont();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();  // (under the touch controls and the menus, as the FPS counter)
     dl->PushClipRect(ImVec2(top.x, top.y), ImVec2(top.x + top.w, top.y + top.h), true);
     for (const HuntNumberDrawn& d : numbers) {
@@ -234,16 +243,30 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 dl->AddLine(ImVec2(x0, y0), ImVec2(x0 + lw, y0), gcol, w2);
             }
         }
-        // (Wilds, 1.1.5) the hit's own flash: a soft ring where it landed, over the number's first quarter second,
-        // fading out as the number settles - the punch Wilds' own numbers carry that a bare AddText never will
-        // (the player: "the visuals and sprites of the numbers are plain"). Nothing but the one quad, no sprites.
+        // (Wilds, 1.2.4) the hit's own SPIKE: a sharp star burst exactly where it landed - eight rays, long on
+        // the diagonals and short on the axes, out fast over the first fifth of a second and gone by a quarter -
+        // the hit's mark at its place (the soft circle of 1.1.5 was a blob, not a mark: "the visual indicators
+        // are not good or slick"). The rays ride the number's own colour, a white core for its first blink.
         if (look.style == kStyleWilds) {
-            const float age_s = (float)std::clamp((double)(now - d.born_ns) / 250000000.0, 0.0, 1.0);
-            if (age_s < 1.0f) {
-                const float r = d.size * (1.1f + 1.6f * age_s), fa = (1.0f - age_s) * (1.0f - age_s);
-                const ImU32 flash = (colour & ~IM_COL32(0, 0, 0, 255)) |  // (its own colour, our alpha: A is the
-                                    IM_COL32(0, 0, 0, (int)(150 * std::clamp(d.alpha, 0.f, 1.f) * fa));
-                dl->AddCircleFilled(ImVec2(d.x, d.y), r * .35f, flash, 12);
+            const float spike_t = (float)std::clamp((double)(now - d.born_ns) / 220000000.0, 0.0, 1.0);
+            if (spike_t < 1.0f) {
+                const float e = 1.f - (1.f - spike_t) * (1.f - spike_t);  // (eased out: out fast, gone slow)
+                const float fade = (1.f - spike_t) * (1.f - spike_t);
+                const float reach = d.size * (.5f + 1.1f * e);
+                const float width = std::max(1.5f, d.size * .07f * (1.f - .6f * e));
+                for (int k = 0; k < 8; ++k) {
+                    const float a = k * 0.78539816f + 0.39269908f;  // 45 degrees apart, a diagonal first
+                    const float len = reach * (k % 2 == 0 ? 1.f : .58f);
+                    const float ca = std::cos(a), sa = std::sin(a);
+                    const ImU32 ray = (colour & ~IM_COL32(0, 0, 0, 255)) |
+                                      IM_COL32(0, 0, 0, (int)(200 * std::clamp(d.alpha, 0.f, 1.f) * fade));
+                    dl->AddLine(ImVec2(d.x + ca * reach * .3f, d.y + sa * reach * .3f),
+                                ImVec2(d.x + ca * len, d.y + sa * len), ray, width);
+                }
+                if (spike_t < .45f) {  // (the white core, its first blink only)
+                    const float core = d.size * .22f * (1.f - spike_t / .45f);
+                    dl->AddCircleFilled(ImVec2(d.x, d.y), core, IM_COL32(255, 255, 255, (int)(180 * fade)), 8);
+                }
             }
         }
         if (look.style == kStyleWilds && d.crit > 0) {

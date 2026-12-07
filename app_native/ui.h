@@ -61,6 +61,12 @@ struct UiGameState {
 };
 
 void ui_init(SDL_Window* window, SDL_Renderer* renderer, const std::string& data_dir);
+
+// (1.2.4) The damage numbers' font: ImGui's embedded SCALABLE font, sharp at any size - the UI's own font is a
+// system TTF baked at one size (32 px), and the numbers run from half of that to four times it, every step off
+// its bake a blur. Nullptr: the vector font could not be had (the UI's font itself is used then).
+struct ImFont;
+ImFont* ui_number_font();
 // Every SDL event goes here first: true when the interface took it (a finger on a control, the settings). A finger
 // that lands on the touch screen's corner while it shows is never taken: it is the game's.
 bool ui_event(const SDL_Event& e, const UiScreens& screens);
@@ -106,8 +112,4 @@ void touch_hud_size_changed();
 bool touch_chat_place(float* fx, float* fy, float* fr);
 bool touch_hud_size_runs();
 bool touch_hud_size_recent();
-// (1.2.1) the settings' Bloom brightness changed: the game held for the settings runs a moment of every
-// 100 ms the same way, so the engine bloom the row tones is drawn at the new value at once under the menu
-void touch_bloom_preview_changed();
-bool touch_bloom_preview_runs();
 void ui_shutdown();

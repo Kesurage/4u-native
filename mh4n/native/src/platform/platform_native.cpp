@@ -305,29 +305,9 @@ void NativePlatform::SetTopScreenWidth(std::uint32_t width) {
 }
 
 bool NativePlatform::SetOption(const std::string& key, const std::string& value) {
-    // (1.1.9) the bloom's drawn brightness (the app's BloomIntensity row, the player's "tone down
-    // its intensity"): told to the renderer's own GPU through the queue wrapper (BloomToneControl,
-    // gpu.h) - it scales what the game's bloom passes add to the picture, the game's own values
-    // untouched. The Port::Hooks::SetOption side keeps the key in mh4u.ini; this side applies it.
-    if (key == "bloom_intensity") {
-        const float tone = std::strtof(value.c_str(), nullptr);
-        if (tone > 0.0f && tone <= 2.0f) {
-            if (auto* tone_control = gpu::FindGpu<gpu::BloomToneControl>(runtime_.Interfaces().gpu)) {
-                tone_control->SetBloomTone(tone);
-            }
-            return true;
-        }
-        return false;
-    }
-    // (1.2.3) the app's own bloom (bloom_mode = app): the engine's bloom was just skipped whole (FilterRender, on
-    // the game's thread) - the renderer owes its own chain at the next drawing command in the stream. Set from the
-    // hook, not the settings panel; nothing is stored.
-    if (key == "bloom_pending") {
-        if (auto* tone_control = gpu::FindGpu<gpu::BloomToneControl>(runtime_.Interfaces().gpu)) {
-            tone_control->SetBloomPending();
-        }
-        return true;
-    }
+    // (1.2.4) the bloom's tone keys are gone with their rows: the engine's composite reads the glow through
+    // the scene texture's own rows, so no tone ever reached what the picture showed (BloomToneControl's API
+    // stays in gpu.h for the day a tone is reachable). The aspect ratio stays.
     if (key != "aspect_ratio" || !KnownAspectRatio(value)) {
         return false;
     }

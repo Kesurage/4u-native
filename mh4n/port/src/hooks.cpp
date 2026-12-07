@@ -208,16 +208,6 @@ struct Options {
     float net_sync_slack = 0;  // net_sync_slack / MH4U_NET_SYNC_SLACK: ms, 0 = the default
     u32 filters_off = 0;    // bloom, motion_blur, depth_of_field, radial_blur, haze = off: the
                             // screen filters (FILTER_* bits) the port skips
-    float bloom_intensity = 1.0f;  // bloom_intensity (1.1.9): the ENGINE's bloom toned as it is drawn -
-                                   // 1.0 as a 3DS draws it, less dimmer, more brighter, 0 still drawn
-                                   // (the game's own brightness value untouched; BloomTone scales what
-                                   // the pass writes)
-    bool bloom_mode_app = false;   // bloom_mode (1.2.3) = app: the engine's bloom skipped whole and the
-                                   // renderer's own chain drawn instead (a quarter-size glow of its own
-                                   // whatever the internal scale; the Bloom brightness row is that
-                                   // chain's strength, at 0 the whole chain free). engine (the default):
-                                   // as a 3DS draws it. The depth of field and the other filters run
-                                   // either way - only bloom's pass is replaced
     bool trace_filters = false;  // trace_filters / MH4U_TRACE_FILTERS: log the filters drawn
     bool trace_state = false;    // trace_state / MH4U_TRACE_STATE: log the game's state (GameState) as it changes
     bool trace_state_actions = false;  // trace_state = actions: the hunter's every action too
@@ -519,19 +509,6 @@ void Set(Options& o, const std::string& key, const std::string& value) {
         // (the PC's first 1.0.2 test builds wrote "dx dy hidden": hidden too)
         if (key != "item_bar" && value.find("hidden") != std::string::npos) o.hud_hidden[part] = true;
 #endif
-    } else if (key == "bloom_intensity") {
-        // (1.1.9) the app's side option for the ENGINE's bloom, the player's ask: "a side option to
-        // tone down its intensity, how bright it should be etc". 100 (as a 3DS) leaves the engine's
-        // own value alone; under 100 the FilterRender hook scales the pass's brightness as it is
-        // drawn (see BloomTone there - the engine's own numbers untouched, only the drawn glow
-        // toned, and back at 100 the pass draws exactly as the game drew it).
-        // (1.2.1) the ini holds the scale (1.00) since 1.2.0; 1.1.9's wrote the percent (50): read both
-        float raw = std::strtof(value.c_str(), nullptr);
-        if (raw > 2.0f) raw /= 100.0f;  // (a percent from an old ini: 100 -> 1.00, 50 -> 0.50)
-        o.bloom_intensity = std::clamp(raw, 0.0f, 2.0f);
-    } else if (key == "bloom_mode") {
-        // (1.2.3) "app": the engine's chain skipped, the renderer's own drawn (FilterRender); "engine": as it is
-        o.bloom_mode_app = value == "app";
     } else {
         for (const auto& [name, bit] : FILTER_OPTIONS) {
             if (key == name) {
@@ -2285,29 +2262,18 @@ void FilterRender(RCtx* ctx, RFunc original) {
         if (SCREEN_FILTERS[i].vtable != vtable) {
             continue;
         }
-        // (1.1.9) the ENGINE's bloom runs again, through the original port, as the player asked: the
-        // game's own bloom row says whether it draws (options.filters_off's own bit, as every other
-        // filter's row does - 1.1.6 had skipped it unconditionally for the app's tuned chain, which
-        // never showed on their phone and the row in the game's settings changed nothing: "the tune
-        // does not work"). The intensity of what it draws is toned app side (the BloomIntensity row,
-        // mh4n/render: the pass's own brightness value) - that is the player's "a side option to tone
-        // down its intensity, how bright it should be". The pass's cost stands as the engine's own
-        // (~15 FPS on their Mali, as it was on a 3DS); the row that turns it off is the player's.
+        // (1.1.9) the ENGINE's bloom runs, through the original port, as the player asked: the game's
+        // own bloom row says whether it draws (options.filters_off's own bit, as every other filter's
+        // row does - 1.1.6 had skipped it unconditionally for the app's tuned chain, which never showed
+        // on their phone and the row in the game's settings changed nothing: "the tune does not work").
+        // (1.2.4) the tone rows are gone: the engine's composite reads the glow through the scene
+        // texture's own rows, so no tone the app handed the renderer ever reached what the picture
+        // showed (the 1.2.2/1.2.3 rows changed nothing of the look or the cost - "for show", their
+        // word). The bloom that draws is the engine's own, and the renderer pays it at the 3DS's own
+        // resolution: the narrow buffers a 1x of the internal scale (FindTarget), the glow as a real
+        // 3DS drew it, for a fraction of the chain's pixels.
         if (SCREEN_FILTERS[i].option & options.filters_off) {
             filters_skipped |= 1u << i;
-            rc_hook_return(ctx);
-            return;
-        }
-        // (1.2.3) the app's own bloom (bloom_mode = app, mh4u.ini): the engine's chain skipped whole - its
-        // quarter-resolution buffers inside the wide scene target, every pass of it paying that target's
-        // width - and the renderer told to draw its own instead (SetBloomPending: at the next drawing
-        // command in the stream, before the depth of field's or the HUD's, exactly where this pass would
-        // have drawn). The Bloom brightness row is that chain's strength, and at 0 the chain is free. The
-        // depth of field and every other filter run as they are - only this pass is replaced, where the
-        // console's own cheat (a `bx lr` over bloom's render) took the depth of field with it.
-        if (SCREEN_FILTERS[i].option == FILTER_BLOOM && options.bloom_mode_app) {
-            filters_skipped |= 1u << i;
-            P().SetOption("bloom_pending", "1");
             rc_hook_return(ctx);
             return;
         }
@@ -4258,13 +4224,6 @@ std::vector<std::string> Install(const RCodeInfo& info) {
     WeaponTree::SetLog([](const std::string& line) { LogInfo("{}", line); });
     Online::Install(&P(), [](const std::string& line) { LogInfo("{}", line); });
     options = LoadOptions(log);
-    // (1.1.9) the engine's bloom tone from the ini (bloom_intensity, the app's BloomIntensity row):
-    // told to the platform once here - its GPU is up before the game draws its first frame - and
-    // again live whenever the row changes (SetOption above). 1.0: exactly as the game draws it.
-    if (options.bloom_intensity != 1.0f) {
-        P().SetOption("bloom_intensity", fmt::format("{:.2f}", options.bloom_intensity));
-        log.push_back(fmt::format("bloom intensity {:.2f}: the engine's bloom toned as it is drawn", options.bloom_intensity));
-    }
     // (gather.cpp calls the game's functions only when this library has them at this version's addresses)
     if (const std::string why = Gather::Check(info); !why.empty()) log.push_back(why);
     if (HuntAids::MonstersOnMap()) log.push_back("monsters always on the map: large monsters kept painted (quests alone)");
@@ -4634,19 +4593,6 @@ bool SetOption(const std::string& key, const std::string& value) {
     }
     if (key == "test_stall") {  // (the runner's --set, for tests: the next frame stalls that many ms)
         test_stall_ms = std::clamp(static_cast<int>(std::strtol(value.c_str(), nullptr, 10)), 0, 60000);
-        return true;
-    }
-    if (key == "bloom_intensity") {  // (1.1.9) the ENGINE's bloom toned as it is drawn (the app's BloomIntensity row,
-        // the player's "tone down its intensity"): kept in the options (the ini, at the next start too) and applied at
-        // once through the platform (the renderer's GPU, BloomToneControl) - the game's own bloom values untouched.
-        Set(options, key, value);
-        P().SetOption(key, value);
-        return true;
-    }
-    if (key == "bloom_mode") {  // (1.2.3) the app's own bloom: kept in the options (the ini too); the FilterRender
-        // hook reads the flag as it runs, so the next frame already draws the one it says
-        Set(options, key, value);
-        P().SetOption(key, value);  // (the native side knows the key not: false, kept all the same)
         return true;
     }
     if (Gather::SetOption(key, value)) {  // gather_all, gather_trace (and the tests' gather_test): at the next frame
