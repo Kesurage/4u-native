@@ -71,7 +71,8 @@ public:
     // Reads the packs under `root` (or none: an empty root, a folder that isn't there). `sync`: each file read and decoded
     // when its texture is first drawn, the frame waiting for it (a --deterministic run draws the same frames every time)
     // `bc7`: the device samples BC7 (a KTX2 file may then be drawn in it: ktx2.h)
-    void Load(const std::string& root, bool sync = false, bool bc7 = false);
+    // `astc`: it samples ASTC 4x4 (a Basis file takes it first: every Mali of the phones')
+    void Load(const std::string& root, bool sync = false, bool bc7 = false, bool astc = false);
     bool active() const { return !by_hash_[0].empty() || !by_hash_[1].empty() || !dump_dir_.empty(); }
 
     // The pack's texture for a texture whose content hash (the texture cache's) is `content` and whose memory is `data`;
@@ -143,7 +144,8 @@ private:
     bool sync_ = false;               // (Load's `sync`, or MH4N_HD_SYNC=1)
     bool half_ = false;               // (MH4N_HD_SCALE=half)
     bool bc7_ = false;                // (Load's `bc7`)
-    u64 ktx2_bc7_ = 0, ktx2_rgba8_ = 0;  // the KTX2 files sized so far, by what their textures get
+    bool astc_ = false;               // (Load's `astc`)
+    u64 ktx2_astc_ = 0, ktx2_bc7_ = 0, ktx2_rgba8_ = 0;  // the KTX2 files sized so far, by what their textures get
     u64 halved_ = 0;                  // the files drawn at half their size
     std::vector<File> files_;
     std::unordered_map<u64, u32> by_hash_[2];  // old hash, new hash -> file

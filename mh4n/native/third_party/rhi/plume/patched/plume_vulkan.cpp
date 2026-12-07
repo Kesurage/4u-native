@@ -307,6 +307,8 @@ namespace plume {
             return VK_FORMAT_BC7_UNORM_BLOCK;
         case RenderFormat::BC7_UNORM_SRGB:
             return VK_FORMAT_BC7_SRGB_BLOCK;
+        case RenderFormat::ASTC4x4_UNORM:
+            return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
         case RenderFormat::D24_UNORM_S8_UINT:
             return VK_FORMAT_D24_UNORM_S8_UINT;
         case RenderFormat::R5G6B5_UNORM:

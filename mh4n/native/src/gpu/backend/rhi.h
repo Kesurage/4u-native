@@ -163,15 +163,16 @@ enum class Cap : u8 {
     PipelineLibrary,    // "pipeline_library"
     Eds3Blend,          // "eds3_blend": blend enable, equation, write mask and logic-op enable as dynamic state
     Bc7,                // "bc7": block-compressed textures (BC1, BC3, BC5 and BC7: one device feature gates them all)
+    Astc,               // "astc": ASTC 4x4 textures (textureCompressionASTC_LDR; every Mali of the phones' has it)
     Timeline,           // "timeline": timeline semaphores (without them every submission uses a fence)
     PresentWait,        // "present_wait": a presentation id and a wait for it
     DirectUpload,       // "direct_upload": the host can write device memory directly (else uploads are staged)
     GeometryShader,     // "geometry_shader": geometry shaders (N2-34: the device enables the feature only when this is on)
 };
-inline constexpr u32 kCapCount = 14;
+inline constexpr u32 kCapCount = 15;
 
 // The name of a bit: "d24s8", "interlock", "index_uint8", "custom_border_color", "triangle_fans",
-// "logic_op", "dynamic_rendering", "pipeline_library", "eds3_blend", "bc7", "timeline", "present_wait",
+// "logic_op", "dynamic_rendering", "pipeline_library", "eds3_blend", "bc7", "astc", "timeline", "present_wait",
 // "direct_upload", "geometry_shader".
 std::string_view CapName(Cap cap);
 
@@ -207,6 +208,7 @@ struct Capabilities {
     bool pipeline_library = false;    // reported; no path uses it: the pipeline cache alone
     bool eds3_blend = false;          // reported; no path uses it: blend state is baked into pipelines
     bool bc7 = false;
+    bool astc = false;  // (1.2.2) ASTC 4x4 sampled: the KTX2 packs take it on the phones (a quarter of RGBA8's memory)
     bool timeline = false;
     bool present_wait = false;
     // Some host-visible, device-local memory lives in a heap as large as the biggest device-local one.
@@ -259,6 +261,7 @@ struct Capabilities {
         case Cap::PipelineLibrary: return pipeline_library;
         case Cap::Eds3Blend: return eds3_blend;
         case Cap::Bc7: return bc7;
+        case Cap::Astc: return astc;
         case Cap::Timeline: return timeline;
         case Cap::PresentWait: return present_wait;
         case Cap::DirectUpload: return direct_upload;
@@ -402,6 +405,7 @@ enum class Format : u8 {
     Bc3Unorm,
     Bc5Unorm,
     Bc7Unorm,
+    Astc4x4Unorm,  // (1.2.2) ASTC 4x4, 16 bytes a block: the astc bit gates it (the phones' own, the KTX2 packs')
     // depth and stencil
     D16Unorm,
     D24S8,  // PICA: 24-bit depth, 8-bit stencil (when the device lacks it, D32S8 is used)
@@ -813,7 +817,8 @@ enum class Conversion : u8 {
     None,
     Rgb8ToRgba8,     // Rgb8 is stored as Rgba8: add an opaque alpha
     UnpackToRgba8,   // a 16-bit colour format the device cannot use: the caller stores Rgba8
-    // the bc7 bit is off: decode the block-compressed data (BC1, BC3, BC5 or BC7) on the CPU and store Rgba8
+    // the bc7 bit is off: decode the block-compressed data (BC1, BC3, BC5 or BC7) on the CPU and store Rgba8 (an
+    // ASTC 4x4 the astc bit is off, the chooser's own safety, the same)
     DecodeBc,
     DepthStencilTo32,  // D24S8 is stored as D32S8: convert the depth
 };

@@ -575,8 +575,9 @@ textures came from the pack and how much memory they take. No pack comes with th
 
 A pack can bring `.ktx2` files too, named as its `.png` files (`tex1_..._12.ktx2`); where a texture has both, the `.ktx2` is
 used, so a pack can keep its PNGs for older versions. KTX2 files are smaller and quicker to read. Read: Basis Universal's ETC1S
-and UASTC, and files already in RGBA8 or BC7. On a phone they take the same memory as a PNG for now (they are turned into
-RGBA8). To convert a pack yourself, with your own copy and your own tools:
+and UASTC, and files already in RGBA8 or BC7. On a phone a Basis file is transcoded to ASTC 4x4 and the GPU samples the
+blocks themselves: a quarter of RGBA8's memory (a phone without ASTC takes RGBA8, as a top-down file does, since blocks
+cannot be turned over). To convert a pack yourself, with your own copy and your own tools:
 
 - toktx (KTX-Software): `toktx --t2 --encode uastc --zcmp 18 --lower_left_maps_to_s0t0 tex1_..._12.ktx2 tex1_..._12.png`
   (`--encode etc1s` makes smaller files, a little less sharp).

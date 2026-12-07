@@ -32,7 +32,7 @@ Variants VariantsOf(Format format) {
 
 bool IsCompressed(Format format) {
     return format == Format::Bc1Unorm || format == Format::Bc3Unorm || format == Format::Bc5Unorm ||
-           format == Format::Bc7Unorm;
+           format == Format::Bc7Unorm || format == Format::Astc4x4Unorm;
 }
 
 } // namespace
@@ -64,7 +64,13 @@ ChosenFormat ChooseFormatWith(Format format, FormatUse use, const Capabilities& 
         chosen.conversion = Conversion::UnpackToRgba8;
         return chosen;
     }
-    if (IsCompressed(format) && !(caps.bc7 && support(format).sampled)) {
+    if (IsCompressed(format) && !(caps.bc7 && support(format).sampled) && format != Format::Astc4x4Unorm) {
+        chosen.format = Format::Rgba8Unorm;
+        chosen.conversion = Conversion::DecodeBc;
+    }
+    if (format == Format::Astc4x4Unorm && !(caps.astc && support(format).sampled)) {
+        // (1.2.2) the phones' own block format, off: the KTX2 reader picks another target (BC7 or RGBA8) instead,
+        // so this is the chooser's own safety, the same decode fall as the BC formats'
         chosen.format = Format::Rgba8Unorm;
         chosen.conversion = Conversion::DecodeBc;
     }
@@ -96,6 +102,7 @@ VkFormat ToVkFormat(Format format) {
     case Format::Bc3Unorm: return VK_FORMAT_BC3_UNORM_BLOCK;
     case Format::Bc5Unorm: return VK_FORMAT_BC5_UNORM_BLOCK;
     case Format::Bc7Unorm: return VK_FORMAT_BC7_UNORM_BLOCK;
+    case Format::Astc4x4Unorm: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
     case Format::D16Unorm: return VK_FORMAT_D16_UNORM;
     case Format::D24S8: return VK_FORMAT_D24_UNORM_S8_UINT;
     case Format::D32Float: return VK_FORMAT_D32_SFLOAT;

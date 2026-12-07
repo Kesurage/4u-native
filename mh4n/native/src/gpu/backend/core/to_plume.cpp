@@ -33,6 +33,7 @@ RenderFormat ToPlumeFormat(Format format) {
     case Format::Bc3Unorm: return RenderFormat::BC3_UNORM;
     case Format::Bc5Unorm: return RenderFormat::BC5_UNORM;
     case Format::Bc7Unorm: return RenderFormat::BC7_UNORM;
+    case Format::Astc4x4Unorm: return RenderFormat::ASTC4x4_UNORM;
     case Format::D16Unorm: return RenderFormat::D16_UNORM;
     case Format::D24S8: return RenderFormat::D24_UNORM_S8_UINT;
     case Format::D32Float: return RenderFormat::D32_FLOAT;

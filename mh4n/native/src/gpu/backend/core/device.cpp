@@ -187,6 +187,10 @@ Probe ProbePhysicalDevice(VkPhysicalDevice device, u32 index, VkSurfaceKHR surfa
                             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
     caps.bc7 = probe.features.textureCompressionBC != VK_FALSE &&
                format_has(VK_FORMAT_BC7_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+    // (1.2.2) ASTC 4x4: every Mali of the phones' has it (textureCompressionASTC_LDR), where BC7 is not; the KTX2
+    // packs' UASTC transcoded to it takes a quarter of RGBA8's memory on the device that samples it.
+    caps.astc = probe.features.textureCompressionASTC_LDR != VK_FALSE &&
+                format_has(VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
 
     // Memory: the host can write device memory directly when a host-visible, device-local type sits in
     // a heap as large as the biggest device-local heap (unified memory, resizable BAR).
@@ -254,6 +258,7 @@ void ApplyMask(Capabilities& caps, CapabilityMask mask) {
     if (mask.Has(Cap::PipelineLibrary)) caps.pipeline_library = false;
     if (mask.Has(Cap::Eds3Blend)) caps.eds3_blend = false;
     if (mask.Has(Cap::Bc7)) caps.bc7 = false;
+    if (mask.Has(Cap::Astc)) caps.astc = false;
     if (mask.Has(Cap::Timeline)) caps.timeline = false;
     if (mask.Has(Cap::PresentWait)) caps.present_wait = false;
     if (mask.Has(Cap::DirectUpload)) caps.direct_upload = false;
@@ -535,6 +540,7 @@ Result<std::shared_ptr<Backend>> CreateBackend(std::shared_ptr<Instance> instanc
     wanted_features.imageCubeArray = VK_TRUE;
     wanted_features.logicOp = mask.Has(Cap::LogicOp) ? VK_FALSE : VK_TRUE;
     wanted_features.textureCompressionBC = mask.Has(Cap::Bc7) ? VK_FALSE : VK_TRUE;
+    wanted_features.textureCompressionASTC_LDR = mask.Has(Cap::Astc) ? VK_FALSE : VK_TRUE;
     extras.coreFeatures = wanted_features;
     std::vector<std::string> extensions = {
         VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME,
@@ -626,6 +632,7 @@ Result<std::shared_ptr<Backend>> CreateBackend(std::shared_ptr<Instance> instanc
     caps.timeline = caps.timeline && enabled.timelineSemaphore;
     caps.logic_op = caps.logic_op && device->enabledCoreFeatures.logicOp;
     caps.bc7 = caps.bc7 && device->enabledCoreFeatures.textureCompressionBC;
+    caps.astc = caps.astc && device->enabledCoreFeatures.textureCompressionASTC_LDR != VK_FALSE;
     caps.geometry_shader = caps.geometry_shader && device->enabledCoreFeatures.geometryShader != VK_FALSE;
     caps.clip_distance = caps.clip_distance && device->enabledCoreFeatures.shaderClipDistance != VK_FALSE;
     impl->present_wait_available =

@@ -168,7 +168,8 @@ Result<std::shared_ptr<Image>> MakeImage(const std::shared_ptr<Backend::Impl>& b
     Backend tmp(backend_ptr);  // shares the impl; a view of the backend for ChooseFormat
     const bool depth_request = core::IsDepthFormat(desc.format);
     const bool compressed = desc.format == Format::Bc1Unorm || desc.format == Format::Bc3Unorm ||
-                            desc.format == Format::Bc5Unorm || desc.format == Format::Bc7Unorm;
+                            desc.format == Format::Bc5Unorm || desc.format == Format::Bc7Unorm ||
+                            desc.format == Format::Astc4x4Unorm;
     const ChosenFormat chosen = tmp.ChooseFormat(
         desc.format, depth_request ? FormatUse::DepthTarget : (compressed ? FormatUse::Sampled : FormatUse::ColorTarget));
     const Format stored = chosen.format;

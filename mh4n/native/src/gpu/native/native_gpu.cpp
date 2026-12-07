@@ -463,6 +463,14 @@ struct Target {
     // ping-pong boxes 720, so a ping-pong's twin is given 24 columns beside its box, not 48 (gpu4).
     std::vector<std::pair<u32, u32>> twin_wide;
     u32 twin_x1 = 0;
+    // (1.2.2) The bloom's tone copy (GlowTone below): one of the screen filters' small buffers inside the wide scene
+    // target (the bloom's 64-, 32- and 16-wide) is sampled through this copy instead when the draw's own colour target
+    // is that scene, the copy's colour scaled by the tone. The buffer's own image - the chain's next passes, the
+    // write-backs, the next frame - never holds the scaled colour. tone_version/tone_value: what the copy was rendered
+    // from, and at.
+    std::shared_ptr<rhi::Image> tone_image;
+    u64 tone_version = 0;
+    float tone_value = 0.0f;
     // The top screen's target: its images are shared, and its picture is its own image (ScreenTarget, gpu3).
     std::unique_ptr<ScreenTarget> screen;
     bool screen_failed = false;  // it could not be made one
@@ -789,6 +797,29 @@ struct TileRegionBlock {
     float size[4];
     s32 r[2 * kTileRegionsPerDraw][4];
 };
+
+// The bloom's tone (1.2.2, Impl::GlowTone below): a screen filter's small buffer (the bloom's glow) scaled by the tone
+// into a copy the composite samples. One fullscreen triangle over the copy's whole image, every texel the source's own
+// texel times the tone: the copy is the source's size exactly, so a texel fetch like the tile pass's, and no texture
+// coordinates to compute.
+constexpr const char* kGlowVertexGlsl = R"(#version 450
+void main() {
+    // a triangle over the whole target: (-1,-1), (3,-1), (-1,3)
+    vec2 xy = vec2(float((gl_VertexIndex & 1) << 2), float((gl_VertexIndex >> 1) << 2));
+    gl_Position = vec4(xy - 1.0, 0.0, 1.0);
+}
+)";
+constexpr const char* kGlowFragmentGlsl = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(std140, set = 0, binding = 1) uniform Tone {
+    vec4 tone;  // x: the scale, every channel the same
+} p;
+layout(location = 0) out vec4 color;
+void main() {
+    color = texelFetch(src, ivec2(gl_FragCoord.xy), 0) * p.tone.x;
+}
+)";
 
 // ---- the textures (N2-23) ------------------------------------------------------------------------------------------------
 
@@ -1704,6 +1735,7 @@ public:
         add("tile_copies", frame_.tile_copies);
         add("tile_copies_reused", frame_.tile_copies_reused);
         add("tile_draws", frame_.tile_draws);
+        add("glow_tones", frame_.glow_tones);
         add("fixup_draws", frame_.fixup_draws);
         add("pull_draws", frame_.pull_draws);
         add("pull_vertices", frame_.pull_vertices);
@@ -1891,6 +1923,7 @@ private:
         u64 tile_copies = 0;  // TargetAsTexture: another target's tiles copied instead of written back
         u64 tile_copies_reused = 0;  // ... and not copied again: the target still holds them
         u64 tile_draws = 0;          // ... drawn in one pass instead of copied (DrawTiles, gpu4)
+        u64 glow_tones = 0;  // GlowTone: a filter's small buffer toned into its copy (the tone's own passes)
         u64 fixup_draws = 0;  // draws with the lighting fix-up's geometry stage
         u64 pull_draws = 0, pull_vertices = 0;  // ... with it in the vertex stage, and their vertices
         u64 cpu_flushes = 0, cpu_flush_bytes = 0;  // the CPU's flushes (FlushRegion) and their bytes
@@ -2149,7 +2182,8 @@ private:
             } else if (std::optional<std::string> user = options_.options.Get("--user")) {
                 packs = *user + "/load/textures";
             }
-            hd_.Load(packs, options_.options.Has("--deterministic"), backend_->Caps().bc7);  // (BC7: a KTX2's, 1.0.2)
+            // (BC7: a KTX2's, 1.0.2; ASTC: the phones', 1.2.2)
+            hd_.Load(packs, options_.options.Has("--deterministic"), backend_->Caps().bc7, backend_->Caps().astc);
         }
         {  // the texture budgets (memory_budget.h): with a pack, by the memory available now (1.0.2, S9)
             u64 device_mb = DeviceMemoryMb();
@@ -3043,6 +3077,39 @@ private:
         }
         tile_pipeline_ = *pipeline;
         tile_pipeline_failed_ = false;
+        return true;
+    }
+
+    // (1.2.2) The bloom's tone pass (kGlowVertexGlsl/kGlowFragmentGlsl): one fullscreen triangle over the tone copy, its
+    // pipeline built as the tile pass's is.
+    bool EnsureGlowPipeline() {
+        if (glow_pipeline_ != nullptr) {
+            return true;
+        }
+        if (glow_pipeline_failed_ || !EnsureScreenPipeline()) {
+            return false;
+        }
+        glow_pipeline_failed_ = true;
+        std::string error;
+        if (!shader::CompileGlslToSpirv(kGlowVertexGlsl, glow_vs_, error) ||
+            !fragment::CompileFragmentGlslToSpirv(kGlowFragmentGlsl, glow_fs_, error)) {
+            MH4N_LOG(Error, kLog, "the glow tone pass's shaders do not compile: {}", error);
+            return false;
+        }
+        rhi::GraphicsPipelineDesc desc;
+        desc.vertex.spirv = glow_vs_;
+        desc.fragment.spirv = glow_fs_;
+        desc.topology = rhi::Topology::TriangleList;
+        desc.color_format = backend_->ChooseFormat(rhi::Format::Rgba8Unorm, rhi::FormatUse::ColorTarget).format;
+        desc.sets = {ScreenSetDesc()};
+        desc.name = "glow tone";
+        rhi::Result<std::shared_ptr<rhi::Pipeline>> pipeline = backend_->CreateGraphicsPipeline(desc);
+        if (!pipeline.ok()) {
+            MH4N_LOG(Error, kLog, "the glow tone pass's pipeline: {}", pipeline.error());
+            return false;
+        }
+        glow_pipeline_ = *pipeline;
+        glow_pipeline_failed_ = false;
         return true;
     }
 
@@ -5011,6 +5078,9 @@ private:
             if (t->twin != nullptr) {
                 backend_->Retire(t->twin, last_submit_);
             }
+            if (t->tone_image != nullptr) {
+                backend_->Retire(t->tone_image, last_submit_);  // (1.2.2: the bloom's tone copy with the rest)
+            }
             for (auto& other : targets_) {  // (no target keeps a pointer to one that is gone)
                 for (size_t i = 0; i < other->copied.size();) {
                     if (other->copied[i].src == t) {
@@ -5300,8 +5370,8 @@ private:
         return true;
     }
 
-    // A KTX2's BC7 blocks (ktx2.h: rows of blocks bottom-up, the image's order) into its image, in bands of at most 4 MB as
-    // UploadHd's, in order (1.0.2, S9b)
+    // A KTX2's BC7 or ASTC blocks (ktx2.h: rows of 4x4 blocks bottom-up, the image's order; both 16 bytes a block) into
+    // its image, in bands of at most 4 MB as UploadHd's, in order (1.0.2, S9b)
     bool UploadHdBlocks(rhi::Image& image, u32 width, u32 height, const std::vector<u8>& blocks) {
         constexpr u64 kBand = 4u << 20;
         const u64 row = static_cast<u64>((width + 3) / 4) * 16;
@@ -5317,7 +5387,7 @@ private:
                 r = fragment::sampling::UploadBlockRows(*rec_, *staging_ring_, image, 0, 0, width, height, first, count, blocks);
             }
             if (!r.ok()) {
-                MH4N_LOG(Error, kLog, "HD texture upload {}x{} BC7 (block rows {} to {}): {}", width, height, first, first + count,
+                MH4N_LOG(Error, kLog, "HD texture upload {}x{} blocks (block rows {} to {}): {}", width, height, first, first + count,
                          r.error());
                 return false;
             }
@@ -5503,7 +5573,9 @@ private:
         }
         if (it == texture_images_.end()) {
             rhi::ImageDesc desc;
-            desc.format = hd != nullptr && hd->format == HdFormat::Bc7 ? rhi::Format::Bc7Unorm : rhi::Format::Rgba8Unorm;
+            desc.format = hd != nullptr && hd->format == HdFormat::Astc   ? rhi::Format::Astc4x4Unorm
+                          : hd != nullptr && hd->format == HdFormat::Bc7 ? rhi::Format::Bc7Unorm
+                                                                         : rhi::Format::Rgba8Unorm;
             desc.width = image_w;
             desc.height = image_h;
             desc.mip_levels = levels;
@@ -5577,7 +5649,7 @@ private:
             bool uploaded;
             if (entry.hd >= 0) {  // (an HD pack's texture: its file's pixels from the loader, let go once uploaded)
                 uploaded = hd_pixels_ready &&
-                           (hd->format == HdFormat::Bc7
+                           (hd->format != HdFormat::Rgba8
                                 ? UploadHdBlocks(*entry.image, entry.width, entry.height, hd_pixels)
                                 : UploadHd(*entry.image, entry.width, entry.height, hd_pixels, unread_here && entry.stamp == recording_serial_));
                 if (uploaded) {
@@ -5641,6 +5713,103 @@ private:
         return entry.image.get();
     }
 
+    // (1.2.2) The bloom's tone where the glow actually reaches the picture. The engine's screen filters keep their small
+    // buffers inside the wide scene target's rows (the bloom's 64-, 32- and 16-wide), and the composite that draws into
+    // the scene samples them beside the scene itself: the glow's brightness rides those buffers' own colour. The
+    // composite is a replace-write (ReplacesColour: its picture and glow are computed in the fragment stages and written
+    // whole), so the constant-colour blend the 1.1.9-1.2.1 row scaled is not what it reads - which is why the row changed
+    // nothing on the phone. So a target that is one of those buffers (a quarter of the width of the draw's own colour
+    // target or less, its whole guest range inside that target's, the same format) is sampled through a copy scaled by
+    // the tone: rendered by the glow pass (kGlowFragmentGlsl) whenever it differs from what the copy holds, and the copy
+    // is what the composite samples. The buffer's own image - the chain's next passes, the write-backs, the next frame -
+    // keeps the game's own colour. At the tone 1.0 nothing is drawn and the buffer is sampled as it is; at 0 the glow
+    // adds nothing while the chain still runs. The depth of field's blurred quarter-resolution copy tones with it: its
+    // composite is the same shape on the same road, and the row is the filters' glow and blur both.
+    rhi::Image* GlowTone(Target& t, u32 color_address) {
+        const float tone = bloom_tone_.load(std::memory_order_relaxed);
+        if (tone == 1.0f || t.depth || t.shadow) {
+            return t.image.get();
+        }
+        const Target* scene = nullptr;
+        for (const auto& other : targets_) {
+            if (!other->depth && !other->shadow && other->paddr == color_address && other->format == t.format &&
+                4 * t.width <= other->width && other->paddr <= t.paddr && t.paddr + t.bytes <= other->paddr + other->bytes) {
+                scene = other.get();
+                break;
+            }
+        }
+        if (scene == nullptr) {
+            return t.image.get();  // (not one of the draw's own target's small buffers: sampled as it is)
+        }
+        if (t.tone_image == nullptr) {
+            rhi::ImageDesc desc;
+            desc.format = rhi::Format::Rgba8Unorm;
+            desc.width = t.width * t.scale;
+            desc.height = t.height * t.scale;
+            desc.name = "pica colour buffer (tone)";
+            rhi::Result<std::shared_ptr<rhi::Image>> image = backend_->CreateImage(desc);
+            if (!image.ok()) {
+                MH4N_LOG(Error, kLog, "the tone copy of a filter's buffer: {}", image.error());
+                return t.image.get();
+            }
+            t.tone_image = *image;
+            t.tone_version = 0;
+            t.tone_value = -1.0f;  // (nothing rendered into it yet)
+        }
+        if (t.tone_version != t.version || t.tone_value != tone) {
+            if (!EnsureGlowPipeline()) {
+                return t.image.get();  // (no pass: the game's own glow, untoned)
+            }
+            struct Block {
+                float tone[4];
+            };
+            const u64 alignment = std::max<u64>(backend_->Caps().uniform_buffer_offset_alignment, 256);
+            rhi::Result<rhi::RingAllocation> alloc = vs_ring_->Map(sizeof(Block), alignment);
+            if (!alloc.ok()) {
+                return t.image.get();
+            }
+            Block* out = reinterpret_cast<Block*>(alloc->data.data());
+            out->tone[0] = out->tone[1] = out->tone[2] = out->tone[3] = tone;
+            vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(Block));
+            if (!vs_ring_->Commit(sizeof(Block)).ok()) {
+                return t.image.get();
+            }
+            rhi::Result<rhi::BindingSet*> set = screen_arena_->Acquire(ScreenSetDesc());
+            if (!set.ok()) {
+                return t.image.get();
+            }
+            rhi::Result<void> bound = (*set)->SetSampledImage(0, *t.image, rhi::ImageView::Sampled);
+            if (bound.ok()) {
+                bound = (*set)->SetUniformBuffer(1, *vs_ring_->GetBuffer(), alloc->offset, sizeof(Block));
+            }
+            if (!bound.ok()) {
+                return t.image.get();
+            }
+            const u32 width = t.width * t.scale, height = t.height * t.scale;
+            EnsureRecording();
+            composer_->EndPass(*rec_);  // (the pass open over the buffer's own rows, if any: stored before it is sampled)
+            rhi::TargetPassDesc pass;
+            pass.color = t.tone_image.get();
+            pass.color_load = rhi::LoadOp::DontCare;
+            pass.area = rhi::Rect{0, 0, width, height};
+            rec_->BeginTargetPass(pass);
+            rec_->SetPipeline(*glow_pipeline_);
+            rhi::Viewport viewport;
+            viewport.width = static_cast<float>(width);
+            viewport.height = static_cast<float>(height);
+            viewport.max_depth = 1.0f;
+            rec_->SetViewport(viewport);
+            rec_->SetScissor(pass.area);
+            rec_->Bind(**set, 0);
+            rec_->Draw(3, 1);
+            rec_->EndPass();
+            t.tone_version = t.version;
+            t.tone_value = tone;
+            ++frame_.glow_tones;
+        }
+        return t.tone_image.get();
+    }
+
     // Render to texture (`--target-textures`, on by default, at any scale): the image of the colour target that is exactly
     // this texture (address, size and format), when it is not older than guest memory, in place of the write-back, the
     // decode and the upload; at a scale it is also what keeps the picture at that scale. A target's image holds its rows
@@ -5666,15 +5835,19 @@ private:
         // A draw into this target that writes every pixel of its box (ping-pong, below) reads only the rows its texture
         // coordinates reach: only those are brought up to date here (gpu4). MH4U's colour filters on a wide screen read the
         // scene's rows, and the bloom's buffers lie in the target's other rows: their tiles are not copied in for them.
+        // (1.2.2) Every plain 2D read of a target narrows its rows the same way, not a ping-pong draw's alone: the bloom's
+        // first downsample is an ordinary read of the scene, and its conservative whole-target read was what copied the
+        // bloom rows in every frame (the ~110 copies, or DrawTiles' pass) although its coordinates reach the picture's
+        // rows only. A read that cannot be told apart from the whole target keeps it (SampledRows: none).
         const u32 color_address = pica::BitsOf(state.regs[kRegColorAddress], 0, 28) * 8;
         std::optional<rhi::Rect> pingpong_box;
         std::pair<u32, u32> rows{0, found->height};  // the guest rows the draw can read
         if (found->paddr == color_address) {
             pingpong_box = PingPongBox(*found);
-            if (pingpong_box && plain_2d && LazyTilesOn()) {
-                if (const std::optional<std::pair<u32, u32>> read = SampledRows(*found, unit, state)) {
-                    rows = *read;
-                }
+        }
+        if (plain_2d && LazyTilesOn()) {
+            if (const std::optional<std::pair<u32, u32>> read = SampledRows(*found, unit, state)) {
+                rows = *read;
             }
         }
         const u32 read_begin = found->paddr + rows.first / 8 * TileRowBytes(*found);
@@ -5712,7 +5885,8 @@ private:
         ScreenRead(*found, rows.first == 0 && rows.second >= found->height ? WholeImage(*found) : RowsRect(*found, rows.first, rows.second),
                    "a texture");
         if (found->paddr != color_address) {
-            return found->image.get();
+            // (1.2.2) one of the screen filters' small buffers inside the draw's own target: sampled through the tone's copy
+            return GlowTone(*found, color_address);
         }
         // The draw's own target: its copy, brought up to date in the rows that changed since (the whole image the first
         // time), sampled in its place.
@@ -9031,6 +9205,9 @@ private:
     std::shared_ptr<rhi::Pipeline> tile_pipeline_;  // DrawTiles (gpu4)
     std::vector<u32> tile_vs_, tile_fs_;
     bool tile_pipeline_failed_ = false;
+    std::shared_ptr<rhi::Pipeline> glow_pipeline_;  // GlowTone (1.2.2, the bloom's tone)
+    std::vector<u32> glow_vs_, glow_fs_;
+    bool glow_pipeline_failed_ = false;
     u32 screen_fallback_logs_ = 0;
     u32 stale_screen_logs_ = 0;  // (NoteUnscaledScreen: a stale target's, apart)
     // MH4N_SCALE_LOG: what marks targets stale now (StaleWhy), each event's last game frame, the lines written

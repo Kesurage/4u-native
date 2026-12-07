@@ -106,7 +106,7 @@ TEST_CASE("ktx2: RGBA8 files, either way up, are read upright") {
         CHECK(info.width == w);
         CHECK(info.height == h);
         CHECK(info.bottom_up == up);
-        CHECK(Ktx2Target(info, true) == HdFormat::Rgba8);  // (RGBA8 stays RGBA8)
+        CHECK(Ktx2Target(info, true, true) == HdFormat::Rgba8);  // (RGBA8 stays RGBA8)
         std::vector<u8> out;
         std::string error;
         REQUIRE(ReadKtx2(path, HdFormat::Rgba8, w, h, out, error));
@@ -128,8 +128,10 @@ TEST_CASE("ktx2: BC7 files go to the GPU as blocks only bottom-up, else decoded 
     Ktx2Info info;
     REQUIRE(Ktx2Header(ru, info));
     CHECK(info.kind == "BC7");
-    CHECK(Ktx2Target(info, true) == HdFormat::Bc7);
-    CHECK(Ktx2Target(info, false) == HdFormat::Rgba8);  // (a device without BC7)
+    CHECK(Ktx2Target(info, true, false) == HdFormat::Bc7);
+    CHECK(Ktx2Target(info, true, true) == HdFormat::Bc7);  // (a file already BC7: not re-encoded to ASTC)
+    CHECK(Ktx2Target(info, false, true) == HdFormat::Rgba8);  // (an ASTC-only device: decoded)
+    CHECK(Ktx2Target(info, false, false) == HdFormat::Rgba8);  // (a device without BC7)
     std::vector<u8> out;
     std::string error;
     REQUIRE(ReadKtx2(ru, HdFormat::Bc7, w, h, out, error));
@@ -142,7 +144,7 @@ TEST_CASE("ktx2: BC7 files go to the GPU as blocks only bottom-up, else decoded 
 
     const std::string rd = Write(t.path / "rd.ktx2", Ktx2(145, w, h, blocks_top_down, "rd"));
     REQUIRE(Ktx2Header(rd, info));
-    CHECK(Ktx2Target(info, true) == HdFormat::Rgba8);  // (top-down blocks can't be turned over)
+    CHECK(Ktx2Target(info, true, true) == HdFormat::Rgba8);  // (top-down blocks can't be turned over)
     REQUIRE(ReadKtx2(rd, HdFormat::Rgba8, w, h, out, error));
     off = 0;
     for (std::size_t i = 0; i < out.size(); ++i) off += std::abs(int(out[i]) - int(upright[i])) > 8;
@@ -165,8 +167,27 @@ TEST_CASE("ktx2: what isn't read is refused with a reason") {
     const std::string fake = Write(t.path / "etc1s.ktx2", Ktx2(0, 8, 8, std::vector<u8>(64, 0), "rd", 1));  // (BasisLZ, no data)
     REQUIRE(Ktx2Header(fake, info));
     CHECK(info.etc1s);
-    CHECK(Ktx2Target(info, true) == HdFormat::Rgba8);  // (rows top-down)
+    CHECK(Ktx2Target(info, true, true) == HdFormat::Rgba8);  // (rows top-down)
     CHECK_FALSE(ReadKtx2(fake, HdFormat::Rgba8, 8, 8, out, error));
+}
+
+TEST_CASE("ktx2: a Basis file goes to ASTC on a phone, BC7 on a PC, RGBA8 without either") {
+    TempDir t;
+    Ktx2Info info;
+    // (a UASTC-shaped header: the decision is the header's alone, the level's data never read for it)
+    const std::string ru = Write(t.path / "uastc_ru.ktx2", Ktx2(0, 8, 8, std::vector<u8>(64, 0), "ru"));
+    REQUIRE(Ktx2Header(ru, info));
+    CHECK(info.basis);
+    CHECK(info.uastc);
+    CHECK(Ktx2Target(info, false, true) == HdFormat::Astc);  // (the phone: every Mali)
+    CHECK(Ktx2Target(info, true, true) == HdFormat::Astc);   // (both: ASTC first)
+    CHECK(Ktx2Target(info, true, false) == HdFormat::Bc7);   // (a PC)
+    CHECK(Ktx2Target(info, false, false) == HdFormat::Rgba8);
+    CHECK(Ktx2Target(info, false, true) != HdFormat::Rgba8);  // (bottom-up blocks: not turned over into RGBA8 here)
+    CHECK(HdBytes(HdFormat::Astc, 1024, 1024) == HdBytes(HdFormat::Bc7, 1024, 1024));
+    const std::string rd = Write(t.path / "uastc_rd.ktx2", Ktx2(0, 8, 8, std::vector<u8>(64, 0), "rd"));
+    REQUIRE(Ktx2Header(rd, info));
+    CHECK(Ktx2Target(info, true, true) == HdFormat::Rgba8);  // (rows top-down: only RGBA8 is turned over)
 }
 
 TEST_CASE("ktx2: a pack's .ktx2 wins over the .png of the same texture") {

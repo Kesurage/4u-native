@@ -232,8 +232,9 @@ HdTextures::HdTextures() = default;
 HdTextures::~HdTextures() {
     if (replaced_ > 0) {
         MH4N_LOG(Info, kLog, "HD textures: {} drawn from the packs in this run{}{}", replaced_, LoaderStats(),
-                 ktx2_bc7_ + ktx2_rgba8_ ? fmt::format("; KTX2 files: {} as BC7, {} as RGBA8", ktx2_bc7_, ktx2_rgba8_)
-                                         : std::string());
+                 ktx2_astc_ + ktx2_bc7_ + ktx2_rgba8_
+                     ? fmt::format("; KTX2 files: {} as ASTC, {} as BC7, {} as RGBA8", ktx2_astc_, ktx2_bc7_, ktx2_rgba8_)
+                     : std::string());
     }
 }
 
@@ -246,8 +247,10 @@ bool HdTextures::Sized(File& f, u32 game_width, u32 game_height) {
             read = Ktx2Header(f.path, info) && info.readable;
             if (read) {
                 f.file_width = info.width, f.file_height = info.height;
-                f.format = Ktx2Target(info, bc7_);
-                ++(f.format == HdFormat::Bc7 ? ktx2_bc7_ : ktx2_rgba8_);
+                f.format = Ktx2Target(info, bc7_, astc_);
+                ++(f.format == HdFormat::Astc   ? ktx2_astc_
+                    : f.format == HdFormat::Bc7 ? ktx2_bc7_
+                                                : ktx2_rgba8_);
             } else {
                 MH4N_LOG(Warning, kLog, "{}: not a KTX2 file this port reads ({})", f.path,
                          info.kind.empty() ? "no KTX2 header" : info.kind);
@@ -336,9 +339,10 @@ void HdTextures::Tick() {
     if (freed) l.cv.notify_all();
 }
 
-void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
+void HdTextures::Load(const std::string& root, bool sync, bool bc7, bool astc) {
     sync_ = SyncFor(sync);
     bc7_ = bc7;
+    astc_ = astc;
     if (const char* v = std::getenv("MH4N_HD_SCALE"); v != nullptr && std::string(v) == "half") {
         half_ = true;
         MH4N_LOG(Info, kLog, "MH4N_HD_SCALE=half: a pack's files four times the game's texture or more are drawn at half their "
@@ -415,8 +419,9 @@ void HdTextures::Load(const std::string& root, bool sync, bool bc7) {
         if (ktx2) {
             MH4N_LOG(Info, kLog, "texture pack {}: {} KTX2 files ({} of them over another file of the same texture), drawn as {}",
                      dir_text, ktx2, pack->stats.ktx2_preferred,
-                     bc7 ? "BC7 where their rows run bottom-up (KTXorientation ru: a quarter of the memory), else RGBA8"
-                         : "RGBA8 (this device has no BC7: the same memory as a PNG)");
+                     astc  ? "ASTC 4x4 where their rows run bottom-up (KTXorientation ru: a quarter of the memory), else RGBA8"
+                     : bc7 ? "BC7 where their rows run bottom-up (KTXorientation ru: a quarter of the memory), else RGBA8"
+                           : "RGBA8 (this device has no ASTC and no BC7: the same memory as a PNG)");
         }
     }
     if (total_files) {
@@ -465,7 +470,10 @@ const HdTextures::Replacement* HdTextures::Find(u64 content, const u8* data, std
             if (++replaced_ <= 30 || replaced_ % 100 == 0) {
                 MH4N_LOG(Info, kLog, "{} {}x{} format {} drawn from {} ({}x{}{}, {:.1f} MB; {} textures from packs so far)",
                          texture::CustomTextureStem(width, height, hashes[mode], format), width, height,
-                         static_cast<u32>(format), f.path, f.width, f.height, f.format == HdFormat::Bc7 ? " BC7" : "",
+                         static_cast<u32>(format), f.path, f.width, f.height,
+                         f.format == HdFormat::Astc   ? " ASTC"
+                         : f.format == HdFormat::Bc7 ? " BC7"
+                                                     : "",
                          HdBytes(f.format, f.width, f.height) / 1048576.0, replaced_);
             }
         }

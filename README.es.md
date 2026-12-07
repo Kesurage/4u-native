@@ -611,8 +611,9 @@ memoria ocupan. Esta app no trae ningún pack: consíguelo de su autor.
 
 Un pack también puede traer archivos `.ktx2`, con los mismos nombres que sus `.png` (`tex1_..._12.ktx2`); si una textura tiene
 los dos, se usa el `.ktx2`, así el pack puede conservar sus PNG para las versiones viejas. Los KTX2 ocupan menos y se leen más
-rápido. Se leen: ETC1S y UASTC de Basis Universal, y archivos que ya vienen en RGBA8 o BC7. En el teléfono, por ahora, ocupan la
-misma memoria que un PNG (se convierten a RGBA8). Para convertir un pack tú mismo, con tu propia copia y tus herramientas:
+rápido. Se leen: ETC1S y UASTC de Basis Universal, y archivos que ya vienen en RGBA8 o BC7. En el teléfono, un archivo de
+Basis se transcodifica a ASTC 4x4 y la GPU muestrea los bloques mismos: un cuarto de la memoria de RGBA8 (un teléfono sin
+ASTC toma RGBA8, como un archivo de filas hacia abajo: los bloques no se pueden voltear). Para convertir un pack tú mismo, con tu propia copia y tus herramientas:
 
 - toktx (KTX-Software): `toktx --t2 --encode uastc --zcmp 18 --lower_left_maps_to_s0t0 tex1_..._12.ktx2 tex1_..._12.png`
   (`--encode etc1s` hace archivos más chicos, un poco menos nítidos).

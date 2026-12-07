@@ -37,6 +37,7 @@ std::vector<RhiField> RhiFields(const rhi::Capabilities& c) {
         {"pipeline_library", Bool(c.pipeline_library)},
         {"eds3_blend", Bool(c.eds3_blend)},
         {"bc7", Bool(c.bc7)},
+        {"astc", Bool(c.astc)},
         {"timeline", Bool(c.timeline)},
         {"present_wait", Bool(c.present_wait)},
         {"direct_upload", Bool(c.direct_upload)},

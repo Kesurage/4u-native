@@ -184,6 +184,9 @@ namespace plume {
         BC7_TYPELESS,
         BC7_UNORM,
         BC7_UNORM_SRGB,
+        // mh4n (patch 25): ASTC 4x4, the phones' own block format (the Mali of every one of them): 16 bytes a 4x4
+        // block, a quarter of RGBA8's memory, the KTX2 packs' textures transcoded to it.
+        ASTC4x4_UNORM,
         // mh4n (patch 11): the 24-bit depth with 8-bit stencil, and the 16-bit colour formats in both component orders.
         D24_UNORM_S8_UINT,
         R5G6B5_UNORM,
@@ -638,6 +641,7 @@ namespace plume {
         case RenderFormat::BC6H_SF16:
         case RenderFormat::BC7_UNORM:
         case RenderFormat::BC7_UNORM_SRGB:
+        case RenderFormat::ASTC4x4_UNORM:
             return 16;
         default:
             assert(false && "Unknown format.");
@@ -730,6 +734,7 @@ namespace plume {
         case RenderFormat::BC7_TYPELESS:
         case RenderFormat::BC7_UNORM:
         case RenderFormat::BC7_UNORM_SRGB:
+        case RenderFormat::ASTC4x4_UNORM:
             return 4;
         default:
             assert(false && "Unknown format.");

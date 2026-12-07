@@ -112,9 +112,16 @@ bool Ktx2Header(const std::string& path, Ktx2Info& info) {
     return Parse(head.data(), head.size(), info);
 }
 
-HdFormat Ktx2Target(const Ktx2Info& info, bool bc7) {
-    const bool blocks = info.basis || info.kind == "BC7";
-    return bc7 && blocks && info.bottom_up ? HdFormat::Bc7 : HdFormat::Rgba8;
+HdFormat Ktx2Target(const Ktx2Info& info, bool bc7, bool astc) {
+    // (blocks need the file's rows bottom-up: they cannot be turned over without encoding them again)
+    if (!info.bottom_up) {
+        return HdFormat::Rgba8;
+    }
+    if (info.basis) {
+        // (1.2.2) ASTC 4x4 first: the phones' own (every Mali) where BC7 is not; a PC's takes its BC7
+        return astc ? HdFormat::Astc : (bc7 ? HdFormat::Bc7 : HdFormat::Rgba8);
+    }
+    return bc7 && info.kind == "BC7" ? HdFormat::Bc7 : HdFormat::Rgba8;
 }
 
 bool ReadKtx2(const std::string& path, HdFormat target, u32 width, u32 height, std::vector<u8>& out, std::string& error) {
@@ -134,7 +141,7 @@ bool ReadKtx2(const std::string& path, HdFormat target, u32 width, u32 height, s
         return false;
     }
     const u32 bw = (width + 3) / 4, bh = (height + 3) / 4;
-    const bool want_blocks = target == HdFormat::Bc7;
+    const bool want_blocks = target == HdFormat::Bc7 || target == HdFormat::Astc;
     if (info.basis) {
         BasisInit();
         basist::ktx2_transcoder t;
@@ -148,8 +155,11 @@ bool ReadKtx2(const std::string& path, HdFormat target, u32 width, u32 height, s
         }
         if (want_blocks) {
             out.resize(u64{bw} * bh * 16);
-            if (!t.transcode_image_level(0, 0, 0, out.data(), bw * bh, basist::transcoder_texture_format::cTFBC7_RGBA)) {
-                error = "could not be transcoded to BC7";
+            const basist::transcoder_texture_format to =
+                target == HdFormat::Astc ? basist::transcoder_texture_format::cTFASTC_LDR_4x4_RGBA
+                                         : basist::transcoder_texture_format::cTFBC7_RGBA;
+            if (!t.transcode_image_level(0, 0, 0, out.data(), bw * bh, to)) {
+                error = target == HdFormat::Astc ? "could not be transcoded to ASTC 4x4" : "could not be transcoded to BC7";
                 return false;
             }
             return true;  // (bottom-up already: Ktx2Target asks for blocks only then)

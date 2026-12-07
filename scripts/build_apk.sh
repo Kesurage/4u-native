@@ -27,7 +27,10 @@ MAP="-ffile-prefix-map=$R/= -ffile-prefix-map=$N/=ndk/"
 "$CMAKE" -S "$R/app_native" -B "$(native_path "$BUILD")" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMH4N_DIR="$R/mh4n" -DSDL3_DIR="$(native_path "$SDL3_DIR")/lib/cmake/SDL3" \
-    -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" -DCMAKE_ASM_FLAGS="$MAP"
+    -DCMAKE_C_FLAGS="$MAP" -DCMAKE_CXX_FLAGS="$MAP" -DCMAKE_ASM_FLAGS="$MAP" \
+    -DMH4N_RENDERER_FLAGS="-O3"
+# (1.2.2: the renderer's own modules at -O3, the hook MH4N_RENDERER_FLAGS was made for - the renderer is where the
+# phone's frames go; the rest keeps RelWithDebInfo's -O2, the debug info stays for the log's addresses)
 HOOKS="hook_impl main_hook file_redirect_hook gsl_alloc_hook"
 TOOLS="pyrun zigcc"   # (the on-phone builder's launchers: programs named lib*.so, so Android lets the app run them)
 # shellcheck disable=SC2086

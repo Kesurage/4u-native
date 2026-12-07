@@ -2,6 +2,37 @@
 
 [Español más abajo](#español)
 
+## 1.2.2-g100
+
+The bloom row that was still for show, and the texture packs' memory on this phone.
+
+- **Bloom brightness, the real road.** The row scaled the PICA's blend constant, believing the engine's
+  composites read it; they do not. The composite is a replace-write: its picture and glow are computed
+  whole in the fragment stages from the bloom's own small buffers (64, 32 and 16 pixels wide, inside the
+  scene target's rows), and the glow's brightness rides those buffers' colour, not any blend factor - the
+  row changed nothing on the phone, exactly as the player said. Now the buffers are what it tones: a
+  buffer a quarter of the scene's width or less, sampled by a draw into the scene itself, is sampled
+  through a copy scaled by the tone (one small pass over it, only while the tone is not 100); the
+  buffers' own colour - the chain's next passes, the write-backs, the next frame - is the game's own,
+  untouched. At 100 nothing is drawn at all; at 0 the glow adds nothing while the chain still runs. The
+  depth of field's blurred copy tones with it: its composite is the same shape on the same road.
+- **The bloom's cost, less of it.** The chain's first downsample read "every row of the scene target",
+  so the bloom buffers' tiles were copied into it every frame (about 110 small copies, or the tile pass's
+  draw, at 3x) although the downsample's coordinates reach the picture's rows only. Now every read of a
+  target as a texture narrows its rows to the rows its coordinates reach, as a replace-write's read
+  already did - the buffers' tiles are not copied in for the downsample, and a read that cannot be told
+  apart still takes the whole target.
+- **Texture packs in the phone's own blocks.** A KTX2 file of Basis Universal's (ETC1S or UASTC) with its
+  rows bottom-up is now transcoded to ASTC 4x4 and the GPU samples the blocks themselves: a quarter of
+  RGBA8's memory, where before the phone decoded every one to RGBA8 (the same memory as the PNG). Every
+  Mali of these phones has ASTC; a PC keeps its BC7, and a file whose rows run top-down still takes RGBA8
+  (blocks cannot be turned over). The log says which, per pack and in the run's summary.
+- **The renderer at -O3.** The APK build now compiles the renderer's own modules (native/src/gpu/...) at
+  -O3 - the hook the build kept for exactly this - where the rest keeps RelWithDebInfo's -O2 and its
+  debug info for the log's addresses.
+
+It installs over 1.2.1-g100. Your code library stays valid.
+
 ## 1.2.1-g100
 
 Three things the players asked for, found and fixed: the slowdown after a few quests, the Bloom row that
