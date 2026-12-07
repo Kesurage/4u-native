@@ -2422,8 +2422,17 @@ private:
     // before its bloom chain runs, so it does. At 3x the chain that draws the buffer pays a ninth of the
     // pixels, and the glow is the resolution a real console's was; its tiles reach the bigger target's image
     // by a blit (BlitTiles below: the scales differ, and a copy cannot scale).
+    // (1.2.5) OFF BY DEFAULT, MH4N_NARROW_BLOOM=1 to try it: 1.2.4 shipped it on, and the glow it made
+    // glitched on the player's phone (the linear vkCmdBlitImage between images of different scales - the
+    // tiles' bookkeeping here was checked and holds; the blit itself is what a driver mishandles). With it
+    // off the engine's chain draws at the internal scale exactly as 1.2.3 did - the glow as it always was,
+    // the cost as it always was - and BlitTiles below never runs (CanBlitTiles sees no 1x companions).
     u32 NarrowCompanionScale(u32 paddr, u32 format, u32 width, u32 height) const {
-        if (scale_ == 1 || width == 0 || width > 64 || height == 0) {
+        static const bool on = [] {
+            const char* v = std::getenv("MH4N_NARROW_BLOOM");
+            return v != nullptr && *v == '1';
+        }();
+        if (!on || scale_ == 1 || width == 0 || width > 64 || height == 0) {
             return scale_;
         }
         const u64 end = u64{paddr} + u64{width} * height * ColorBytesPerPixel(format);

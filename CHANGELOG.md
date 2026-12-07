@@ -2,6 +2,39 @@
 
 [Español más abajo](#español)
 
+## 1.2.5-g100
+
+The bloom's glitch gone, the numbers exactly Wilds', and the colour grades working at last.
+
+- **The bloom, back as 1.2.3 drew it.** 1.2.4 drew the engine's bloom buffers at the 3DS's own 1x and brought
+  their tiles into the scene's image by a scaled linear blit - the glow glitched on this phone (the blit
+  itself, between images of different scales, is what the driver mishandles; the bookkeeping around it was
+  checked and holds). The narrow buffers and their blits are off by default now: the engine's chain draws at
+  the internal scale exactly as before, the glow as it always was. `MH4N_NARROW_BLOOM=1` in launch.txt's env=
+  tries the 1x road again for the day a driver update takes it.
+- **The damage numbers, the exact MH Wilds look.** The Wilds style now draws the very sprites of the
+  m4-mods project's Wilds damage numbers (the same atlas its built mod ships, Open Sans digits with the
+  game's outline), not a font stretched over the game's picture: gold (255, 196, 64) on a weak spot, white on
+  a standard part and on fixed damage (the gunlance's shells, the bombs), grey (150, 150, 150) on a bounce or
+  an armoured part - and the critical hit's four-point star in deep pink (255, 80, 170) with its bright core
+  (255, 240, 250) under the number, as the mod anchors it. The motion is the mod's own faithful tuning: the
+  number pops in at 1.45 of its size and settles over 0.12 s, rises 16 layout units over its life, fades over
+  its last 30 %, and a combo on one spot stacks a step higher per hit. The size still follows the damage, the
+  spike of 1.2.4 is gone with the font, and the other styles (Classic, Outlined, Compact, Burst) are as they
+  were.
+- **The colour grades, applied at last - and honestly tuned.** The colour filter's shader for the texture
+  path was 2.6 KB in a 2048-byte buffer: truncated mid-function, it never compiled, and the grade rows
+  (ACES, Vibrant, Punch, Realism, HDR) changed nothing on that path while saying they did. The source is
+  assembled without a fixed buffer now, and the two broken grades are retuned: Realism a real filmic S-curve
+  you can see (0.55 of the curve, the colours calmer at 0.88, the shoulder on the highlights), HDR the
+  HDR-on-SDR look with the exposure up at 1.15, the filmic shoulder holding the highlights' detail, and the
+  colours stronger at 1.18 so the brightness does not wash them out.
+- The shadow and cave glitch reports of 1.2.4: the shadow map's own path is untouched this round (the
+  compare, the biases and the write pass are as 1.2.3's, which the player's log showed clean); if it remains,
+  the log's renderer counters (gear, System, Share log) say where, and it gets its own round.
+
+It installs over 1.2.4-g100. Your code library stays valid.
+
 ## 1.2.4-g100
 
 The engine's own bloom, at the 3DS's own resolution - and the numbers sharp.

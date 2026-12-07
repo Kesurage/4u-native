@@ -242,20 +242,27 @@ vec3 Filter(vec3 c) {
             float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
             g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
         } else if (u_grade < 4.5) {
-            // realism (1.2.3): a gentle S-curve for contrast, the shadows a touch lifted and the whites kept under
-            // 1, the colours a hair calmer - a natural film's grade, nothing pushed
-            g = mix(g, g * g * (3.0 - 2.0 * g), 0.30);
+            // realism (1.2.5): a natural film's grade, plain to see at last - the contrast a real S-curve (the
+            // shadows pressed down, the mid-tones held, the highlights kept), the colours calmer the way film's
+            // dyes are, and a touch of the filmic shoulder so the brightest skies keep their shape. (1.2.3's
+            // 0.30 S-mix was near invisible: a bump of 0.02 on a mid grey. Now 0.55 of the curve, the saturation
+            // 0.88, the shoulder on the top.)
+            g = mix(g, g * g * (3.0 - 2.0 * g), 0.55);
+            g = Aces(g * 1.08) / Aces(vec3(1.08));
             float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = mix(vec3(l), g, 0.93);
-            g = g * 0.97 + vec3(0.012);
+            g = mix(vec3(l), g, 0.88);
         } else {
-            // hdr (1.2.3): the HDR look - the exposure up (the middle greys move), the filmic shoulder compressing
-            // the highlights with their detail kept, the colours a little stronger
+            // hdr (1.2.5): the HDR look, honestly tuned for an SDR panel - the exposure up enough to read (the
+            // shadows open, the mid-tones bright), the filmic shoulder compressing what would clip so the
+            // highlights keep their detail, and the colours stronger so the brightness does not wash them out.
+            // (1.2.3's 1.35 exposure over-brightened the mid-tones while the shoulder crushed the whites: a
+            // washed-out picture. Now 1.15, a gentler shoulder through ACES at the display's own white, and a
+            // real saturation lift.)
             g = pow(g, vec3(2.2));
-            g = Aces(g * 1.35);
+            g = Aces(g * 1.15) / Aces(vec3(1.15));
             g = pow(g, vec3(1.0 / 2.2));
             float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = clamp(mix(vec3(l), g, 1.12), 0.0, 1.0);
+            g = clamp(mix(vec3(l), g, 1.18), 0.0, 1.0);
         }
         r = g;
     }
@@ -563,10 +570,25 @@ TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0)
 
 TextureProgram MakeTextureProgram(bool external) {
     TextureProgram p;
-    char fragment[2048];
-    std::snprintf(fragment, sizeof(fragment), kTextureFragment, external ? "#extension GL_OES_EGL_image_external : require" : "",
-                  external ? "samplerExternalOES" : "sampler2D", kFilterCode);
-    p.program = LinkProgram(kTextureVertex, fragment, "a screen's (colour filter)");
+    // (1.2.5) the source assembled by hand, no fixed buffer: the filter's source with the Realism and HDR grades
+    // is ~2.6 KB, and the 2048-byte buffer of before truncated it - the shader ended mid-function, never compiled,
+    // and the colour filter (the grade rows with it) silently never applied on this path, the screens drawn as
+    // without it ("the colour grade realism is broken or not usable"). The template's three %s: the extension
+    // line, the sampler's type, the filter's code, in that order.
+    const char* slots[3] = {external ? "#extension GL_OES_EGL_image_external : require" : "",
+                            external ? "samplerExternalOES" : "sampler2D", kFilterCode};
+    std::string fragment;
+    fragment.reserve(4096);
+    int slot = 0;
+    for (const char* at = kTextureFragment; *at != '\0'; ++at) {
+        if (at[0] == '%' && at[1] == 's') {
+            fragment += slots[slot++];
+            ++at;
+        } else {
+            fragment += *at;
+        }
+    }
+    p.program = LinkProgram(kTextureVertex, fragment.c_str(), "a screen's (colour filter)");
     if (p.program != 0) {
         p.u_tex = glGetUniformLocation(p.program, "u_tex");
         p.u_rect = glGetUniformLocation(p.program, "u_rect");
