@@ -2,6 +2,27 @@
 
 [Español más abajo](#español)
 
+## 1.2.0-g100
+
+The upstream developer's 1.0.2.6, merged with ours - and the Bloom brightness row's real fix.
+
+- **The upstream's 1.0.2.6 is in.** Monster health by the number of hunters on a Gathering Hall quest
+  (in someone else's hall, its host's values for everyone), Caravan quests in the Gathering Hall with L / R
+  at the counter, small monsters synced, Mipmaps, the MHXX rows (Grass; Skip scenes with A; Eat and drink
+  faster), less work for the renderer, and the fixes (End the wait online waits for every player of this
+  app; the new default hub server; PC folders with non-English letters).
+- **Bloom brightness, the fix at last.** The row never worked as intended: it wrote its percent (100)
+  where the port reads a scale (1.00), so every value came to the clamp's top (2.00: double brightness)
+  or never reached the renderer at all - it could only ever double the glow, never dim it. The row now
+  writes the scale the port reads (an old ini's percent is still understood), and the glow under the open
+  menu follows the row at once, as it was always meant to.
+- Our own of the merge: Anisotropic filtering and Mipmaps both kept (the two rows sit together under
+  Graphics & Audio), and the fork's frame pacing, FSR 1 fixes, SGSR 1, the Wilds damage numbers and the
+  bloom tone ride on top of the upstream's renderer work unchanged.
+
+It installs over 1.1.9-g100. **Build your code library again** - the upstream's 1.0.2.6 needs a new one
+(small monsters sync online), and this release is built on it.
+
 ## 1.0.2.6
 
 **Build your code library again.** Unlike 1.0.2.5, this version needs a new one: small monsters are now synced online
@@ -980,6 +1001,29 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.0-g100
+
+La 1.0.2.6 del desarrollador original, fusionada con la nuestra - y el arreglo de verdad para la fila de
+Brillo del bloom.
+
+- **La 1.0.2.6 del original está dentro.** La vida de los monstruos según los cazadores de la misión del
+  Gathering Hall (en el hall de otro, los valores de su anfitrión para todos), misiones de la Caravana en
+  el Gathering Hall con L / R en el mostrador, monstruos chicos sincronizados, Mipmaps, las filas del MHXX
+  (Pasto; Saltar escenas con A; Comer y beber más rápido), menos trabajo para el renderer, y los arreglos
+  (Esperar al final espera a todos los de esta app; el nuevo servidor de hubs predeterminado; carpetas de
+  la PC con letras que no son del inglés).
+- **Brillo del bloom, el arreglo al fin.** La fila nunca funcionó como debía: escribía su porcentaje (100)
+  donde el puerto lee una escala (1,00), así que todo valor quedaba en el tope (2,00: el doble de brillo)
+  o nunca llegaba al renderer - sólo podía duplicar el resplandor, nunca atenuarlo. Ahora escribe la escala
+  que el puerto lee (un ini viejo con el porcentaje se entiende igual), y el resplandor bajo el menú abierto
+  sigue la fila al momento, como siempre debió ser.
+- Lo propio de la fusión: el filtrado anisotrópico y los Mipmaps quedan los dos (las dos filas juntas bajo
+  Gráficos y audio), y la cadencia de cuadros, los arreglos de FSR 1, el SGSR 1, los números de daño estilo
+  Wilds y el brillo del bloom van encima del trabajo del renderer del original sin cambios.
+
+Se instala encima de la 1.1.9-g100. **Crea tu librería de código de nuevo** - la 1.0.2.6 del original
+necesita una nueva (los monstruos chicos se sincronizan en línea), y esta versión está construida sobre ella.
 
 ## 1.0.2.6
 

@@ -962,7 +962,13 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     // (1.1.9) the engine's bloom: the game's own row and its tone (mh4u.ini's bloom / bloom_intensity;
     // an old ini's Graphics.Bloom of the tuned days is not read - the game's own row is the word)
-    d.bloom_intensity = std::clamp(std::atoi(game_option_get("bloom_intensity", "100").c_str()), 5, 200);
+    // (1.2.0) the ini holds the SCALE the port reads (1.00 = as the game draws it); 1.1.9 wrote the
+    // row's percent there, so every value clamped to the top (2.00: double brightness) or never reached
+    // the renderer - the row could only double the glow, never dim it. Both forms read here.
+    {
+        const float raw = std::strtof(game_option_get("bloom_intensity", "1.00").c_str(), nullptr);
+        d.bloom_intensity = std::clamp(static_cast<int>(raw > 2.0f ? raw : raw * 100.0f + 0.5f), 5, 200);
+    }
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
@@ -1202,7 +1208,11 @@ bool save() {
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
     if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
-    if (d.bloom_intensity != o.bloom_intensity) game_option_set("bloom_intensity", std::to_string(d.bloom_intensity));
+    if (d.bloom_intensity != o.bloom_intensity) {  // (1.2.0) the scale, as the port and the platform read it
+        char tone[8];
+        std::snprintf(tone, sizeof tone, "%.2f", d.bloom_intensity / 100.0);
+        game_option_set("bloom_intensity", tone);
+    }
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
@@ -2314,6 +2324,7 @@ std::string factor_text(const std::string& v) {
     const float f = std::strtof(v.c_str(), nullptr);
     return fmt("x%.2f", f >= 0.05f && f <= 20.0f ? f : 1.0f);
 }
+void add_factor_tap(std::string* value);
 void add_factor(std::vector<Row>& rows, const char* id, const std::string& name, std::string* value, const char* key,
                 const std::string& help) {
     Row r;
@@ -2327,7 +2338,15 @@ void add_factor(std::vector<Row>& rows, const char* id, const std::string& name,
         *value = fmt("%.2f", f);
     };
     r.help = help;
+    // (1.2.0) a tap on the row itself steps it too (add_factor left activate unset: on a phone only
+    // the -/+ plates worked, a tap on the row did nothing - "can't use any options in multiplayer")
+    r.activate = [value]() { add_factor_tap(value); };
     rows.push_back(std::move(r));
+}
+void add_factor_tap(std::string* value) {
+    float f = std::strtof(value->c_str(), nullptr);
+    if (!(f >= 0.05f && f <= 20.0f)) f = 1.0f;
+    *value = fmt("%.2f", std::clamp(f + 0.05f, 0.05f, 20.0f));
 }
 std::string monster_health_summary() {
     const Draft& c = s.draft;
@@ -7744,7 +7763,11 @@ void settings_panel(bool* open) {
         static int tone_shown = -1;
         const int tone = (*open ? s.draft : s.saved).bloom_intensity;
         if (tone != tone_shown) {
-            if (tone_shown >= 0) game_option_preview("bloom_intensity", std::to_string(tone));
+            if (tone_shown >= 0) {  // (1.2.0) the scale too, as the port reads it
+                char preview[8];
+                std::snprintf(preview, sizeof preview, "%.2f", tone / 100.0);
+                game_option_preview("bloom_intensity", preview);
+            }
             tone_shown = tone;
         }
     }
