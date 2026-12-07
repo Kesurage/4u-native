@@ -1799,7 +1799,13 @@ std::string error_text(rooms::Error e) {
     case rooms::Error::ConsoleIdCollision: return say("A console with the same ID is already in the room: the same save folder copied to two devices?", "Ya hay en la sala una consola con el mismo ID: ¿la misma carpeta de partida copiada en dos equipos?");
     case rooms::Error::WrongVersion: return say("The room runs another version of the multiplayer protocol.", "La sala usa otra versión del protocolo multijugador.");
     case rooms::Error::WrongPassword: return say("Wrong password for this room.", "La contraseña de la sala no es correcta.");
-    case rooms::Error::CouldNotConnect: return say("The room does not answer. Check the address and the port, and that the host's UDP port is open.", "La sala no responde. Revisa la dirección y el puerto, y que el puerto UDP del anfitrión esté abierto.");
+    case rooms::Error::CouldNotConnect:
+        // (1.2.1) through a hub there is no address or port of the player's to check: the host or the relay did
+        // not answer (before, the room's advice - "open the host's UDP port" - sent hub players nowhere)
+        if (net_in_hub()) {
+            return say("The hub's host did not answer: their app may be closed or in the background.", "El anfitrión del hub no respondió: puede tener la app cerrada o en segundo plano.");
+        }
+        return say("The room does not answer. Check the address and the port, and that the host's UDP port is open.", "La sala no responde. Revisa la dirección y el puerto, y que el puerto UDP del anfitrión esté abierto.");
     case rooms::Error::RoomIsFull: return say("The room is full.", "La sala está llena.");
     case rooms::Error::HostBanned: return say("You are banned from this room.", "Tienes prohibida la entrada a esta sala.");
     case rooms::Error::PermissionDenied: return say("Only a moderator can do that.", "Solo un moderador puede hacer eso.");
@@ -7767,6 +7773,7 @@ void settings_panel(bool* open) {
                 char preview[8];
                 std::snprintf(preview, sizeof preview, "%.2f", tone / 100.0);
                 game_option_preview("bloom_intensity", preview);
+                touch_bloom_preview_changed();  // (1.2.1) the game runs a moment: the tone reaches the renderer at once
             }
             tone_shown = tone;
         }

@@ -5269,6 +5269,17 @@ bool touch_hud_size_runs() {
 }
 bool touch_hud_size_recent() { return g_hud_size_ns && SDL_GetTicksNS() - g_hud_size_ns <= 600 * MS; }
 
+// (1.2.1) The settings' Bloom brightness changed (Graphics & Audio > Bloom brightness): the game, held while the
+// settings are open, runs a moment the same way as for the HUD's size, so the engine bloom the row tones is drawn
+// at the new value at once (the tone reaches the renderer through the live options' queue, which only the game's
+// own frames drain - held, the row changed nothing under the menu until it closed)
+uint64_t g_bloom_preview_ns;
+void touch_bloom_preview_changed() { g_bloom_preview_ns = SDL_GetTicksNS(); }
+bool touch_bloom_preview_runs() {
+    const uint64_t EDIT_STEP = 100 * MS, EDIT_RUN = 40 * MS, now = SDL_GetTicksNS();
+    return g_bloom_preview_ns && now - g_bloom_preview_ns <= 3 * EDIT_STEP && now % EDIT_STEP < EDIT_RUN;
+}
+
 void touch_edit_begin() {
     State &s = g_s;
     ensure_loaded(s);

@@ -519,7 +519,10 @@ void Set(Options& o, const std::string& key, const std::string& value) {
         // own value alone; under 100 the FilterRender hook scales the pass's brightness as it is
         // drawn (see BloomTone there - the engine's own numbers untouched, only the drawn glow
         // toned, and back at 100 the pass draws exactly as the game drew it).
-        o.bloom_intensity = std::clamp(std::strtof(value.c_str(), nullptr), 0.0f, 2.0f);
+        // (1.2.1) the ini holds the scale (1.00) since 1.2.0; 1.1.9's wrote the percent (50): read both
+        float raw = std::strtof(value.c_str(), nullptr);
+        if (raw > 2.0f) raw /= 100.0f;  // (a percent from an old ini: 100 -> 1.00, 50 -> 0.50)
+        o.bloom_intensity = std::clamp(raw, 0.0f, 2.0f);
     } else {
         for (const auto& [name, bit] : FILTER_OPTIONS) {
             if (key == name) {

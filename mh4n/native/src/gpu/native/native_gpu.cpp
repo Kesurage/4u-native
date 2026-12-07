@@ -431,6 +431,7 @@ struct Target {
     std::shared_ptr<rhi::Image> upload;  // scaled colour targets: the 1x image a load from guest memory goes through
     u64 drawn = 0;                       // the draw serial of the last draw into it
     u64 version = 0;                     // bumped whenever its image changes (a draw, a load, tiles copied into it)
+    u64 touched_picture = 0;             // (1.2.1) the picture it was last looked at (ReleaseTargets' idle test)
     // Another target's tiles copied into this one (CopyTiles): the source, its version then, and the guest rows of this
     // target they cover. Copied again only when the source has changed since; a change of those rows here forgets it.
     struct Copied {
@@ -1822,6 +1823,7 @@ public:
     // constants are read at each draw, so it needs no pipeline rebuild.
     void SetBloomTone(float scale) override {
         bloom_tone_.store(std::clamp(scale, 0.0f, 2.0f), std::memory_order_relaxed);
+        fragment::SetBlendTone(bloom_tone_.load(std::memory_order_relaxed));  // (1.2.1) the in-shader blend half too
     }
 
     // The GPU's time per screen, from two timestamps around the work of each (DrawScaledScreen), read without a wait:
@@ -2350,7 +2352,10 @@ private:
     void ForTargetsAt(u32 paddr, F&& f) {
         if (!TargetIndexOn()) {
             for (u32 i = 0; i < targets_.size(); ++i) {
-                if (targets_[i]->paddr == paddr) f(*targets_[i], i);
+                if (targets_[i]->paddr == paddr) {
+                    targets_[i]->touched_picture = picture_now_;  // (1.2.1) looked at: not idle
+                    f(*targets_[i], i);
+                }
             }
             return;
         }
@@ -2358,6 +2363,7 @@ private:
         auto it = std::lower_bound(target_spans_.begin(), target_spans_.end(), paddr,
                                    [](const TargetSpan& s, u32 v) { return s.begin < v; });
         for (; it != target_spans_.end() && it->begin == paddr; ++it) {
+            targets_[it->index]->touched_picture = picture_now_;  // (1.2.1) looked at: not idle
             f(*targets_[it->index], it->index);
         }
     }
@@ -2367,7 +2373,10 @@ private:
     void ForTargetsOverlapping(u32 begin, u32 end, F&& f) {
         if (!TargetIndexOn()) {
             for (size_t i = 0; i < targets_.size(); ++i) {
-                if (targets_[i]->Overlaps(begin, end)) f(*targets_[i]);
+                if (targets_[i]->Overlaps(begin, end)) {
+                    targets_[i]->touched_picture = picture_now_;  // (1.2.1) looked at: not idle
+                    f(*targets_[i]);
+                }
             }
             return;
         }
@@ -2386,7 +2395,10 @@ private:
             if (targets_[span.index]->Overlaps(begin, end)) hits.push_back(span.index);
         }
         std::sort(hits.begin(), hits.end());
-        for (const u32 i : hits) f(*targets_[i]);
+        for (const u32 i : hits) {
+            targets_[i]->touched_picture = picture_now_;  // (1.2.1) looked at: not idle
+            f(*targets_[i]);
+        }
         hits.swap(target_hits_);
     }
 
@@ -4969,6 +4981,56 @@ private:
         }
     }
 
+    // (1.2.1) The targets the game has not looked at for 1800 pictures (about 15 s) go, with their images: a long
+    // session's quests each left their framebuffers behind (every area's, every format's) and the map only grew,
+    // its memory and the loops that walk it slowing the game down quest by quest (MemoryLine counts them, and the
+    // writes about "what keeps growing until the game closes"). A target drawn every picture is never touched by
+    // this; one that comes back is made again by GetTarget and loaded from guest memory, as a stale one is. The
+    // screens' own targets stay (their pictures are shared); one still owing a write-back stays (gpu_dirty);
+    // others' copies of it forget it (Target::copied: copied again when next needed). Called where the texture
+    // cache is swept, at a picture's start.
+    void ReleaseTargets(u64 keep_from) {
+        if (binding_textures_) {  // not while a draw is still collecting its images
+            return;
+        }
+        std::vector<const Target*> idle;
+        for (auto& t : targets_) {
+            if (t->screen == nullptr && !t->gpu_dirty && t->touched_picture < keep_from) {
+                idle.push_back(t.get());
+            }
+        }
+        if (idle.empty()) {
+            return;
+        }
+        const size_t before = targets_.size();
+        for (const Target* t : idle) {
+            backend_->Retire(t->image, last_submit_);
+            if (t->upload != nullptr) {
+                backend_->Retire(t->upload, last_submit_);
+            }
+            if (t->twin != nullptr) {
+                backend_->Retire(t->twin, last_submit_);
+            }
+            for (auto& other : targets_) {  // (no target keeps a pointer to one that is gone)
+                for (size_t i = 0; i < other->copied.size();) {
+                    if (other->copied[i].src == t) {
+                        other->copied.erase(other->copied.begin() + i);
+                    } else {
+                        ++i;
+                    }
+                }
+            }
+        }
+        targets_.erase(std::remove_if(targets_.begin(), targets_.end(),
+                                      [&idle](const std::unique_ptr<Target>& t) {
+                                          return std::find(idle.begin(), idle.end(), t.get()) != idle.end();
+                                      }),
+                       targets_.end());
+        target_spans_of_ = 0;  // (render2: the spans are made again, without the ones let go)
+        MH4N_LOG(Info, kLog, "{} of {} render targets let go (not looked at for 1800 pictures); {} stay",
+                 idle.size(), before, targets_.size());
+    }
+
     u64 TextureFrame() const {
         return texture_cache_ != nullptr ? texture_cache_->frame() : 0;
     }
@@ -4997,6 +5059,7 @@ private:
     // (TrimForMemory); the memory line (MemoryLine) every minute.
     void MemoryHousekeeping() {
         const u64 frame = TextureFrame();
+        picture_now_ = frame;  // (1.2.1) what the target index marks its targets with (ReleaseTargets)
         for (auto old = tex_old_.begin(); old != tex_old_.end();) {  // (mipmaps: images made again with other levels)
             if (old->second != recording_serial_) {
                 backend_->Retire(std::move(old->first), last_submit_);
@@ -5007,6 +5070,7 @@ private:
         }
         if (frame % 600 == 0) {
             texture_cache_->Sweep(36000, 600);
+            ReleaseTargets(frame > 1800 ? frame - 1800 : 0);  // (1.2.1) the quests' framebuffers, let go at last
         }
         Ps1Housekeeping(frame);
         if (const int low = g_memory_low.load(std::memory_order_relaxed); low != memory_low_taken_) {
@@ -8957,6 +9021,7 @@ private:
 
     // the screens at the internal scale (scaled_screens.h)
     u64 draw_serial_ = 0;
+    u64 picture_now_ = 0;  // (1.2.1) the picture the target index last marked its targets with (ReleaseTargets)
     PassTrace trace_;
     std::vector<ScaledScreen> scaled_screens_;
     std::shared_ptr<rhi::Pipeline> screen_pipeline_;

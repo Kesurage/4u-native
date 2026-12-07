@@ -14,6 +14,8 @@
 // Copyright 2017-2024 Citra Emulator Project / Azahar Emulator Project (regs_texturing.h)
 #include "gpu/fragment/uniforms.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "gpu/fragment/feature.h"
@@ -23,6 +25,19 @@ namespace mh4n::gpu::fragment {
 Vec4f ColorRGBA8(u32 word) {
     return {static_cast<float>(word & 0xFF) / 255.0f, static_cast<float>((word >> 8) & 0xFF) / 255.0f,
             static_cast<float>((word >> 16) & 0xFF) / 255.0f, static_cast<float>((word >> 24) & 0xFF) / 255.0f};
+}
+
+namespace {
+// (1.2.1) The bloom's tone (BloomToneControl) as the IN-SHADER half of the blend reads it: the fixed-function
+// half scales the recorder's blend constants (fbops); a Min or Max half that moved into the fragment shader
+// reads the blend_color uniform, which stayed at the game's own value - the row toned only some of the bloom's
+// composites. 1.0: exactly the game's own. Filled on the renderer's thread (one writer).
+std::atomic<float> g_blend_tone{1.0f};
+float g_blend_tone_last = -1.0f;  // (the uniform is refilled only when the register or the tone changed)
+}  // namespace
+
+void SetBlendTone(float tone) {
+    g_blend_tone.store(std::clamp(tone, 0.0f, 2.0f), std::memory_order_relaxed);
 }
 
 void FillCoreUniforms(const pica::PicaState& state, FragmentUniforms& uniforms, UniformDirty& dirty,
@@ -36,10 +51,13 @@ void FillCoreUniforms(const pica::PicaState& state, FragmentUniforms& uniforms, 
         dirty.Mark();
     }
 
-    // Alpha testing and blending uniforms (CheckBlend).
-    if (dirty.all || state.dirty.Test(freg::kBlendConst) || state.dirty.Test(freg::kAlphaTest)) {
+    // Alpha testing and blending uniforms (CheckBlend). The tone (SetBlendTone) refills the blend colour too.
+    const float tone = g_blend_tone.load(std::memory_order_relaxed);
+    if (dirty.all || state.dirty.Test(freg::kBlendConst) || state.dirty.Test(freg::kAlphaTest) || tone != g_blend_tone_last) {
         uniforms.alphatest_ref = static_cast<int>(Bits(regs[freg::kAlphaTest], 8, 8));
-        uniforms.blend_color = ColorRGBA8(regs[freg::kBlendConst]);
+        const Vec4f colour = ColorRGBA8(regs[freg::kBlendConst]);
+        uniforms.blend_color = {colour.x * tone, colour.y * tone, colour.z * tone, colour.w * tone};
+        g_blend_tone_last = tone;
         dirty.Mark();
     }
 

@@ -2,6 +2,31 @@
 
 [Español más abajo](#español)
 
+## 1.2.1-g100
+
+Three things the players asked for, found and fixed: the slowdown after a few quests, the Bloom row that
+still did nothing, and multiplayer's connecting troubles.
+
+- **The slowdown after a few quests.** Every quest left its framebuffers behind and the renderer never let
+  one go: area by area, format by format, they piled up - their memory, and the walk of them every drawing
+  command takes, grew quest by quest until the game felt slower and slower. Now the ones the game has not
+  looked at for about fifteen seconds go, whole (their images retired); one that comes back is made again
+  and loaded as before. The screens' own stay, and one that still owes a write-back stays.
+- **Bloom brightness, three real causes, all fixed.** An old 1.1.9 ini's percent (50) was read as the scale
+  at startup - the glow doubled where the row said dimmed; the row's live preview never showed at all under
+  the open menu (the game is held there, and only the game's own frames carry the value to the renderer -
+  it runs a moment now, as the HUD's size does); and the blends the shader computes for itself read the
+  blend colour at the game's own value, unscaled - now they are toned with the rest.
+- **Multiplayer, connecting.** A hub join that fails now says the hub's own words (the host did not answer),
+  not the room's advice to open a UDP port you do not have; joining a Gathering Hall through a hub waits
+  twice as long (the relay's round trips are slow, and 5 s cut the handshake short); a stray socket wakeup
+  no longer ends the tunnel as if the host had closed it; a hub server whose address moves (a dynamic name)
+  no longer silently loses its datagrams until the link dies; the hub list's send obeys the row's 4 s
+  budget; and a channel's receive queue drops the oldest when it fills, as the console's own buffer does
+  (before it grew without end through a long load).
+
+It installs over 1.2.0-g100. Your code library stays valid.
+
 ## 1.2.0-g100
 
 The upstream developer's 1.0.2.6, merged with ours - and the Bloom brightness row's real fix.

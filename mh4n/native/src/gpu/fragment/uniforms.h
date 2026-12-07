@@ -205,6 +205,11 @@ class FeatureRegistry;
 void FillCoreUniforms(const pica::PicaState& state, FragmentUniforms& uniforms, UniformDirty& dirty,
                       const UniformContext& context = {});
 
+// (1.2.1) The bloom's tone for the blends computed in the fragment shader (called by the renderer's
+// SetBloomTone): the fixed-function half scales the recorder's blend constants; this one scales the
+// `blend_color` uniform. 1.0: exactly the game's own value.
+void SetBlendTone(float tone);
+
 // `FillCoreUniforms` on `block.uniforms`, then each registered feature's `FillUniforms` (they get the whole block:
 // their members of `uniforms` and, for `fog/`, the gas region). This is the spec's
 // `FillUniforms(PicaState, FragmentUniforms&, UniformDirty&)` with the block in place of the structure alone,

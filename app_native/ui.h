@@ -106,4 +106,8 @@ void touch_hud_size_changed();
 bool touch_chat_place(float* fx, float* fy, float* fr);
 bool touch_hud_size_runs();
 bool touch_hud_size_recent();
+// (1.2.1) the settings' Bloom brightness changed: the game held for the settings runs a moment of every
+// 100 ms the same way, so the engine bloom the row tones is drawn at the new value at once under the menu
+void touch_bloom_preview_changed();
+bool touch_bloom_preview_runs();
 void ui_shutdown();

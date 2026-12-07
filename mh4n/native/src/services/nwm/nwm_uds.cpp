@@ -788,7 +788,13 @@ void HandleSecureDataPacket(const std::shared_ptr<UdsState>& state, const rooms:
         channel_info->second.network_node_id != secure_data->src_node_id) {
         return;
     }
-    channel_info->second.received_packets.push_back(packet.data);
+    // (1.2.1) the console's own shared receive buffer drops the oldest when it fills; this queue had no end, and
+    // a game that stops pulling while the others keep sending (a long load) grew it without bound
+    auto& received = channel_info->second.received_packets;
+    if (received.size() >= 0x800) {
+        received.pop_front();
+    }
+    received.push_back(packet.data);
     Signal(state, channel_info->second.event);
     // How long this node was silent (game data for this console, at the moment it is handed to the game)
     const s64 now_ms = HostMs();
@@ -1219,8 +1225,14 @@ private:
         }
         s.connect_request = request.Share();
         const std::weak_ptr<UdsState> weak = state_;
+        // (1.2.1) through a hub the EAPoL handshake crosses the relay (round trips the code itself measures at
+        // ~800 ms): 5 s - the direct room's - times two there, or the game's join of a Gathering Hall times out
+        // while the room link is fine
+        const rooms::Status st = rooms::GetStatus();
+        const u64 timeout_ns = static_cast<u64>(kConnectionTimeoutNs) *
+            ((st.state == rooms::State::Joined || st.state == rooms::State::Moderator) ? 2 : 1);
         s.connect_timeout = kernel.ScheduleAt(
-            kernel.NowTicks() + NsToTicks(static_cast<u64>(kConnectionTimeoutNs)), [weak] {
+            kernel.NowTicks() + NsToTicks(timeout_ns), [weak] {
                 const std::shared_ptr<UdsState> locked = weak.lock();
                 if (locked == nullptr) {
                     return;

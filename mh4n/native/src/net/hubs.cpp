@@ -344,7 +344,8 @@ bool SendAll(ENetSocket socket, const u8* data, std::size_t size, int timeout_ms
     return true;
 }
 
-bool SendFrame(ENetSocket socket, u8 type, const u8* a, std::size_t a_size, const u8* b = nullptr, std::size_t b_size = 0) {
+bool SendFrame(ENetSocket socket, u8 type, const u8* a, std::size_t a_size, const u8* b = nullptr, std::size_t b_size = 0,
+               int timeout_ms = 5000) {
     std::vector<u8> frame(5 + a_size + b_size);
     Put32(frame.data(), static_cast<u32>(1 + a_size + b_size));
     frame[4] = type;
@@ -354,7 +355,7 @@ bool SendFrame(ENetSocket socket, u8 type, const u8* a, std::size_t a_size, cons
     if (b_size > 0) {
         std::memcpy(frame.data() + 5 + a_size, b, b_size);
     }
-    return SendAll(socket, frame.data(), frame.size());
+    return SendAll(socket, frame.data(), frame.size(), timeout_ms);
 }
 
 void SendDatagram(ENetSocket socket, const ENetAddress& to, const u8* data, std::size_t size) {
@@ -375,8 +376,19 @@ public:
         buffer.data = chunk;
         buffer.dataLength = sizeof(chunk);
         const int n = enet_socket_receive(socket, nullptr, &buffer, 1);
-        if (n <= 0) {
-            return false;  // (called when readable: 0 is the end of the stream)
+        if (n < 0) {
+            return false;
+        }
+        if (n == 0) {
+            // (1.2.1) ENet's receive answers 0 both for the end of the stream and for "nothing to read now": a
+            // readable socket whose receive came back empty is usually a spurious wakeup (the poll's error and
+            // hangup flags count as readable above). Poll once more with no wait: still readable, the end of the
+            // stream; not, nothing this time (before, one spurious wakeup broke the whole tunnel)
+            enet_uint32 wait = ENET_SOCKET_WAIT_RECEIVE;
+            if (enet_socket_wait(socket, &wait, 0) == 0 && (wait & ENET_SOCKET_WAIT_RECEIVE) != 0) {
+                return false;
+            }
+            return true;
         }
         data_.insert(data_.end(), chunk, chunk + n);
         return true;
@@ -831,7 +843,7 @@ ListResult List(const std::string& server, Region region, const std::string& key
     std::vector<u8> payload;
     const s64 asked = NowMs();
     const int left = static_cast<int>(std::max<s64>(timeout_ms - (asked - start), 500));
-    if (!SendFrame(socket.Get(), kList, header.data(), header.size()) ||
+    if (!SendFrame(socket.Get(), kList, header.data(), header.size(), nullptr, 0, left) ||  // (1.2.1) the send inside the budget too
         !ReadFrame(socket.Get(), reader, left, &type, &payload)) {
         result.state = ServerState::NoAnswer;
         return result;
@@ -1555,7 +1567,8 @@ void TunnelThread(std::shared_ptr<JoinSession> s) {
     ENetAddress client_address{};
     bool have_client = false;
     bool udp_up = false;
-    s64 now = NowMs(), last_rx = now, udp_rx = 0, next_hello = 0, next_ping = now + kLinkPingMs, next_watch = now;
+    s64 now = NowMs(), last_rx = now, udp_rx = 0, next_hello = 0, next_ping = now + kLinkPingMs, next_watch = now,
+        next_resolve = now + 30000;
     std::vector<u8> buf(65536);
     std::vector<u8> udp(kRelayPrefix + kUdpHeader + 65536);
     bool lost = false, left = false;
@@ -1566,6 +1579,16 @@ void TunnelThread(std::shared_ptr<JoinSession> s) {
             next_hello = 0;  // (the host hears so at once)
             MH4N_LOG(Info, kLog, "{}: nothing by UDP for 6 s: datagrams go through the TCP link", who);
             SetJoinStatus(s.get(), [](JoinStatus& st) { st.udp = false; });
+        }
+        if (now >= next_resolve) {
+            // (1.2.1) a dynamic name's address can move mid-session: the filter below dropped the server's
+            // datagrams from its new address until the link died; the host side already re-resolves each cycle
+            next_resolve = now + 30000;
+            ENetAddress again{};
+            if (Resolve(host, port, &again) && again.host != server.host) {
+                MH4N_LOG(Info, kLog, "{}: the hub server's address moved: its datagrams follow it", who);
+                server = again;
+            }
         }
         if (relay && now >= next_hello) {
             next_hello = now + (udp_up ? 2000 : 500);
