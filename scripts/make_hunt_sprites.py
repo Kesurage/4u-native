@@ -49,7 +49,7 @@ def emit_cell(f, name, cell):
     f.write(f"constexpr unsigned char k{name}Pix[{w * h * 4}] = {{\n")
     for i in range(0, len(data), w):
         row = data[i:i + w]
-        f.write("    " + ",".join(f"{{{r},{g},{b},{a}}}" for r, g, b, a in row) + ",\n")
+        f.write("    " + ",".join(f"{r},{g},{b},{a}" for r, g, b, a in row) + ",\n")
     f.write("};\n\n")
 
 with OUT.open("w") as f:
