@@ -63,7 +63,10 @@ APK=$(ls android/app/build/outputs/apk/*/*.apk 2>/dev/null | head -n 1)
 [ -n "$APK" ] || { echo "no APK under android/app/build/outputs/apk/" >&2; exit 1; }
 echo "built: $APK ($(wc -c <"$APK") bytes)"
 TAG="g100-${GITHUB_RUN_NUMBER:-$(date -u +%Y%m%d%H%M)}"
-NOTES="1.1.9-g100: the bloom through the original port, as asked - the 'Bloom (tuned)' row, its strength/threshold sliders and the whole tuned chain removed; the game's own engine bloom pass runs again (the Bloom row works at once: 1.1.6 had forced it off and on the player's phone the row changed nothing - their log shows four toggles with no effect); a side 'Bloom brightness' row (5-200%, 100 = as the game draws it) tones the engine's glow as it is drawn - the renderer scales the bloom composites' blend constants (BloomToneControl), live, the game's own values untouched."
+# (1.2.1) the notes of the release: the top section of CHANGELOG.md (an old copy pasted here said
+# 1.1.9's story for three releases after; the changelog is the one place the version is written)
+NOTES=$(awk 'BEGIN{f=0} /^## /{ if (f) exit; f=1; sub(/^## */,""); print; next } f && /^# /{exit} f{ print }' CHANGELOG.md)
+[ -n "$NOTES" ] || NOTES="See CHANGELOG.md."
 if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
     gh release create "$TAG" "$APK" --title "MH4U for the Helio G100 ($TAG)" --prerelease --notes "$NOTES" \
         || echo "[Warning] the release could not be made: the APK is in this run's artifacts"
