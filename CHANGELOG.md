@@ -2,6 +2,74 @@
 
 [Español más abajo](#español)
 
+## 1.0.2.6
+
+**Build your code library again.** Unlike 1.0.2.5, this version needs a new one: small monsters are now synced online
+(below), and that changes the game code. The first time you open 1.0.2.6, the app says your library is from another
+version: tap **Build on this phone** (or build it on a PC with this version's tool, as in step 3, and copy both files to
+your folder). On PC, `MH4U.exe` says the same: press **Build the game code on this PC**, then **Build** (the tools are
+already there if you built it on this PC before). Your save, settings and control profiles stay as they are.
+
+1.0.2.6 brings MHGU for Android's online options, three rows of the MHXX port, fewer graphics built again, Mipmaps and
+less work for the renderer.
+
+### Online, as in MHGU for Android (gear, **Multiplayer**)
+
+- **Monster health** (a new page): the large monsters' health in the Gathering Hall's quests by the number of hunters on
+  the quest, one value each for 1, 2, 3 and 4 hunters (x1.00 is the game's, as it comes). It applies from the next quest.
+  In someone else's Gathering Hall its host's values are used, so everyone fights the same monster (between players of
+  this app; players on Azahar see the game's health).
+- **Caravan quests in the Gathering Hall** (on as it comes): at the hall's counter, L or R while the quest cards are shown
+  switches to the Caravan's quests (1 to 3 stars at the Low Rank counter, 4 to 10 at the High Rank one), to play them
+  together; L or R again, the hall's. One your save hasn't unlocked shows, but the game won't let you take it. Everyone
+  who joins needs this on too. Their large monsters' health: **Caravan quests in the Hall** (x2.00 as it comes, on the
+  **Monster health** page), then the hunters' value.
+- **Sync small monsters** (on as it comes): in a quest with others, the first hunter in an area runs its small monsters
+  and the others see the same ones in the same places. Before, each phone ran its own, so they were somewhere else on
+  each. Everyone needs it on; off, each one runs its own again. This is why the code library is new.
+
+### From the MHXX port
+
+- **Grass** (gear, **Graphics & Audio**, under **Effects**; on as it comes): off, the grass fields that cover the ground in
+  some maps aren't drawn, for a weak phone. It applies at once.
+- **Skip scenes with A** (gear, **Gameplay**, **Comforts**; on as it comes): while one of the game's scenes plays (the
+  story's, or one as you arrive somewhere new), A plays the rest of it in a moment. Everything in it still happens, in
+  order.
+- **Eat and drink faster** (gear, **Gameplay**, **Comforts**; off as it comes): potions, drinks and meat as fast as with the
+  Speed Eating skill, without having it; **Faster still** makes drinks even quicker. You still can't walk while drinking.
+  It takes the place of the two eating cheats earlier versions added to your cheats: they are taken out, and if one of
+  them was on, the comfort comes on the same way.
+
+### Graphics
+
+- **Fewer graphics built again:** the game loads its vertex programs over each other, so a program that came after a
+  longer one looked new, and the graphics that use it were built again while the picture waited. Now a program is known
+  by the part of it the game runs, and the picture is the same. The first start after the update builds the saved list
+  of graphics again, once.
+- **Mipmaps** (gear, **Graphics & Audio**; on as it comes): far textures are drawn from the smaller copies of them the
+  game keeps, with the game's own filters and level of detail, as the console draws them: far ground, walls and grass no
+  longer shimmer when the camera moves. Off: every texture at its full size, as before. It applies at once.
+- **Less work for the renderer:** the part of the drawing that runs on the processor does the same work in less time
+  (fewer checks and copies for each thing it draws), and before using an image the graphics card no longer waits for a
+  stage of work the renderer never gives it. The picture is the same. Where the processor held the renderer back, that
+  is more frames; on a phone that already reaches its screen's rate, nothing changes.
+
+### Fixed
+
+- **End the wait, online, now waits for everyone:** after a quest with others, holding ZL+ZR (gear, **Gameplay**, **End the
+  wait (held)**) ended the wait only for whoever held it: that player went on to the rewards while the others still
+  stood in the map, waiting. Now the wait ends once every player of this app in the quest has held the buttons, as the
+  option's help says and as in MHGU for Android. Alone, it still ends at once.
+- **Hubs on the default server:** the default hub server is now `meoli.viewdns.net`, run by Klark231, a player of the
+  community (not by this project), and it hosts MH4U's hubs. The one before, run by MHGU's players, only lists MHGU's
+  hubs: it answered that the app speaks another version and the app said it "did not answer", so MH4U's hubs never
+  worked there. If you kept the default, the app moves to the new one by itself; a server you typed stays as it is. A
+  server that doesn't host this game's hubs now says so (in **Check hub server**, when creating a hub and when joining
+  one) instead of "did not answer".
+- **PC, a folder with letters outside English:** with `MH4U.exe` in a folder whose path has letters such as é, ñ,
+  Cyrillic or Japanese, on a drive without short (8.3) file names (most drives other than C:), the game didn't read the
+  options it keeps in `user\mh4u.ini` (the comforts, the hunting aids, multiplayer and the rest) and played with their
+  defaults. It reads them now.
 ## 1.1.9-g100
 
 It installs over 1.1.6; your code library stays valid.
@@ -18,24 +86,6 @@ is drawn, the game's own values untouched. It applies at once, live under the op
 
 Note, honestly: the engine's own bloom pass costs about 15 FPS on this phone (the 3DS engine's own
 work; the Bloom row that turns it off is yours - the brightness row only tones what it draws).
-
-## 1.1.9-g100
-
-Se instala encima de la 1.1.6; tu librería de código sigue sirviendo.
-
-EL BLOOM, POR EL PUERTO ORIGINAL, COMO PEDISTE. El "Bloom (ajustado)" se fue - la fila, sus
-deslizadores, toda la cadena ajustada, eliminada. Lo que brilla ahora es el bloom propio del motor
-del juego, corriendo otra vez por el puerto original: la fila Bloom del juego vuelve a funcionar,
-al momento (1.1.6 había forzado el pase del motor apagado, y en tu teléfono la fila no cambiaba
-nada - tu log muestra que la cambiaste cuatro veces sin efecto).
-
-UNA OPCIÓN LATERAL PARA SU INTENSIDAD, tu pedido: "Brillo del bloom" (Gráficos y audio > la página
-del Filtro de escalado), de 5 a 200 %, 100 exactamente como lo dibuja el juego, menos más tenue -
-el resplandor ajustado al dibujarse, los valores propios del juego intactos. Se aplica al momento.
-
-Nota, con honestidad: el pase de bloom del motor cuesta unos 15 FPS en este teléfono (trabajo
-propio del motor de la 3DS; la fila Bloom que lo apaga es tuya - la de brillo sólo ajusta lo que
-dibuja).
 
 ## 1.1.6-g100
 
@@ -59,28 +109,6 @@ its minus line and a positive one its star.
 Not finished this round (next release): the accuracy work (splitting same-frame multi-hit drops into
 per-hit numbers) and motion smoothing in frame generation - both documented in PHASE-8-LOG as the next
 steps; the damage math itself is unchanged from 1.1.5.
-
-## 1.1.6-g100
-
-Se instala encima de la 1.1.5; tu librería de código sigue sirviendo.
-
-El bloom es TU plan esta vez, y el log que mandaste lo probó: con el bloom del motor encendido, tu teléfono
-corría a 39-43 FPS; apenas lo apagaste, 54-57. El bloom del motor cuesta unos 15 FPS en tu MT6789 - así
-que nunca más corre (el port se salta su pase para siempre). La fila Bloom (filtros de pantalla, en
-Jugabilidad) ahora significa NUESTRO bloom ajustado: encendido (como viene la app), la cadena a un cuarto
-de resolución con la máscara VERTICAL, tus propios números - la banda del cielo a un octavo de la fuerza
-("un cuarto de la mitad del nativo"), la del suelo nada, el medio (armas, monstruos, fuegos) completo;
-fuerza 90, umbral 62 de fábrica, ambas filas al lado. El brillo de un arma se ve claro; el cielo susurra;
-el suelo queda oscuro. Apagado: ningún bloom.
-
-El look de los números es el de Wilds, vivo: cada uno aterriza con un resorte (easeOutBack: salta past su
-tamaño y se asienta, un vaivén al caer) en vez de un simple fundido, en píxeles enteros (nítido - un toque
-más chico, 0.85 del tamaño). El daño fijo va entre corchetes [25], una parte dura lleva su anillo tachado
-(el signo nulo), un crítico negativo su línea de menos y uno positivo su estrella.
-
-No terminado esta rueda (próxima entrega): la exactitud (separar los golpes múltiples del mismo cuadro en
-números por golpe) y el suavizado de movimiento en la generación de cuadros - ambos anotados en el
-PHASE-8-LOG como pasos siguientes; la matemática del daño sigue como en la 1.1.5.
 
 ## 1.1.5-g100
 
@@ -115,44 +143,6 @@ game's own damage numbers (the MH4U damage formula, the hitzones of its 104 mons
   its quarter-resolution chain. The rows are gone, and an old ini's Bloom=on no longer runs the chain. Your
   mh4u.ini's bloom (the game's own, the Screen filters' "Bloom" row) is the one that stays - it was off in your
   ini; turning that row on is what lights the weapons up.
-
-## 1.1.5-g100
-
-Se instala encima de la 1.1.4; tu librería de código sigue sirviendo.
-
-Los veredictos de esta ronda apuntaban al modelo mismo, y la investigación dijo lo mismo: es el rework, con los
-números de daño del propio juego (la fórmula de daño de MH4U, las zonas de golpe de sus 104 monstruos) como
-referencia.
-
-- **Las partes por fin conservan su identidad, y los colores las siguen.** La 1.1.4 decía "la misma parte" por
-  el lugar en el mundo del golpe - pero el monstruo se mueve, así que la cabeza de un Gran Jaggi que caminaba
-  nunca era la misma cabeza dos veces, la parte nunca llegaba a sus tres golpes, y todos los números salían
-  blancos (sólo el Fuego de Wyvern se notaba: él solo es daño fijo). La parte se dice ahora por su DESPLAZAMIENTO
-  desde el centro del monstruo, que viaja con el cuerpo: la cabeza sigue siendo la cabeza mientras camina, gira y
-  cojea. Los cortes están en 1.15 / 0.85 (la propia relación cabeza/cuerpo del dataset de 104 monstruos es 1.57
-  a la mediana; la cabeza del Gran Jaggi es 75 de corte contra 48 del cuerpo): una seguidilla en la cabeza sobre
-  una racha de cuerpo muestra amarillo en cada golpe, una de patas con caparazón blanco-grisáceo, blanco entre
-  medias - como los muestra Wilds (blanco una parte dura, amarillo una blanda, rojo daño fijo).
-- **Los cartuchos y el Fuego de Wyvern leen como el daño fijo que son.** El juego no toma zona de golpe de ellos
-  ("no importa dónde pega un cartucho", el FAQ de lanza pistola de GameFAQs), así que ninguna palabra de parte
-  significa algo en ellos: una racha de golpes que queda plana (cada golpe dentro del 8 % del anterior) y por
-  debajo de la racha del monstruo es un cañonazo - rojo, el color del daño fijo, desde el cuarto cartucho. El
-  veneno, las bombas y los barriles conservan su rojo como siempre.
-- **El tamaño es el del daño mismo, absoluto - todo monstruo y toda arma en la misma escala.** La 1.1.2-1.1.4
-  escalaban cada golpe contra la racha de su propio monstruo, y en un Gran Jaggi de 2600 de vida cada estocada
-  de rango bajo leía "1.0 de la racha" - todos los números del mismo tamaño, tu "los cálculos no cuadran".
-  Ahora 25 de daño lee 0.95 de la altura base, 100 lee 1.35, 250 lee 1.65, 400 y más el 1.9 completo - una
-  cacería de rango bajo y una de 140 de rango alto en la misma escala, como en Wilds.
-- **El look de los números es el de Wilds, no texto plano.** Cada número entra con un destello donde cayó (un
-  anillo suave de su propio color en su primer cuarto de segundo), salta desde el 45 % de su tamaño, lleva un
-  contorno más grueso (12 % de su altura), sube un quinto de la pantalla y se desvanece en 1.2 s; la estrella
-  del crítico sigue barriendo sobre su número.
-- **El bloom propio de la app (el brillo) se quitó, por tu palabra.** El brillo que valía la pena era el del
-  juego - el bloom del motor 3DS, en la lista de filtros de pantalla (Jugabilidad), que ilumina el brillo de las
-  armas y el cielo en la imagen que la app ya recibe; el halo de post-proceso de la app agregaba poco o nada
-  encima y costaba su cadena a un cuarto de resolución. Las filas se fueron, y un Bloom=on de un ini viejo ya
-  no corre la cadena. El bloom de tu mh4u.ini (el del juego, la fila "Bloom" de los filtros de pantalla) es el
-  que queda - estaba apagado en tu ini; encender esa fila es lo que enciende las armas.
 
 ## 1.1.4-g100
 
@@ -246,7 +236,6 @@ and the spots at 20, the damage numbers that never changed colour or size, and t
   the quarter-resolution chain) are gone from the FSR 1 path: the glow is added inside the upscale's own pass. And a
   strength of 0 (what the first run wrote) showed nothing at all: turning the bloom on brings a 0 strength to its 35 %
   default the once.
-
 ## 1.0.2.5
 
 It installs over 1.0.2, and your code library stays valid: there's no need to build it again.
@@ -992,6 +981,156 @@ came with ads, it isn't the official one. Check the APK's SHA-256 against the re
 
 ## Español
 
+## 1.0.2.6
+
+**Crea tu librería de código de nuevo.** A diferencia de la 1.0.2.5, esta versión necesita una nueva: ahora los
+monstruos chicos se sincronizan en línea (más abajo), y eso cambia el código del juego. La primera vez que abres la
+1.0.2.6, la app dice que tu librería es de otra versión: toca **Crear en este teléfono** (o créala en una PC con la
+herramienta de esta versión, como en el paso 3, y copia los dos archivos a tu carpeta). En PC, `MH4U.exe` dice lo mismo:
+toca **Crear el código del juego en esta PC** y después **Crear** (las herramientas ya están si la creaste en esta PC
+antes). Tu partida, tus ajustes y tus perfiles de controles quedan como están.
+
+La 1.0.2.6 trae las opciones en línea del MHGU para Android, tres filas del port del MHXX, menos gráficos armados de
+nuevo, Mipmaps y menos trabajo para el renderer.
+
+### En línea, como en el MHGU para Android (engranaje, **Multijugador**)
+
+- **Vida de los monstruos** (una página nueva): la vida de los monstruos grandes en las misiones del Gathering Hall según
+  la cantidad de cazadores en la misión, un valor para 1, 2, 3 y 4 cazadores (x1.00 es la del juego, como viene). Se
+  aplica desde la próxima misión. En el Gathering Hall de otro se usan los valores de su anfitrión, así todos pelean
+  contra el mismo monstruo (entre jugadores de esta app; quien juega con Azahar ve la vida del juego).
+- **Misiones de la Caravana en el Gathering Hall** (activado como viene): en el mostrador del Hall, L o R con las tarjetas
+  de misiones a la vista cambia a las misiones de la Caravana (de 1 a 3 estrellas en el mostrador de rango bajo, de 4 a 10
+  en el de rango alto), para jugarlas juntos; L o R otra vez, las del Hall. Una que tu partida no desbloqueó se ve, pero el
+  juego no te deja tomarla. Todos los que se unan necesitan esto activado. La vida de sus monstruos grandes: **Misiones de
+  la Caravana en el Hall** (x2.00 como viene, en la página **Vida de los monstruos**) y después el valor de los cazadores.
+- **Sincronizar monstruos chicos** (activado como viene): en una misión con otros, el primer cazador que llega a una zona
+  mueve sus monstruos chicos y los demás ven los mismos en los mismos lugares. Antes cada teléfono movía los suyos, así
+  que estaban en otro lugar en cada uno. Todos lo necesitan activado; apagado, cada uno mueve los suyos otra vez. Por esto
+  la librería de código es nueva.
+
+### Del port del MHXX
+
+- **Pasto** (engranaje, **Gráficos y audio**, debajo de **Efectos**; activado como viene): apagado, no se dibujan los
+  campos de pasto que cubren el suelo en algunos mapas, para un teléfono débil. Se aplica al momento.
+- **Saltar escenas con A** (engranaje, **Juego**, **Comodidades**; activado como viene): mientras se ve una escena del
+  juego (de la historia, o al llegar a un lugar nuevo), A muestra el resto en un momento. Todo lo que pasa en ella sigue
+  pasando, en orden.
+- **Comer y beber más rápido** (engranaje, **Juego**, **Comodidades**; apagado como viene): pociones, bebidas y carne tan
+  rápido como con la habilidad Comer rápido, sin tenerla; **Más rápido aún** acelera todavía más las bebidas. Igual no se
+  puede caminar mientras bebes. Reemplaza a los dos trucos para comer que las versiones anteriores sumaban a tus trucos:
+  se sacan, y si uno estaba activado, la comodidad queda activada igual.
+
+### Gráficos
+
+- **Menos gráficos armados de nuevo:** el juego carga sus programas de vértices uno encima del otro, así que un programa
+  que venía después de uno más largo parecía nuevo, y los gráficos que lo usan se volvían a armar mientras la imagen
+  esperaba. Ahora un programa se reconoce por la parte que el juego ejecuta, y la imagen es la misma. El primer inicio
+  después de actualizar vuelve a armar la lista guardada de gráficos, una vez.
+- **Mipmaps** (engranaje, **Gráficos y audio**; activado como viene): las texturas lejanas se dibujan con las copias más
+  pequeñas que el juego trae de ellas, con los filtros y el nivel de detalle del propio juego, como las dibuja la
+  consola: el suelo, las paredes y el pasto lejanos ya no titilan al mover la cámara. Apagado: cada textura a su tamaño
+  completo, como antes. Se aplica al momento.
+- **Menos trabajo para el renderer:** la parte del dibujo que corre en el procesador hace el mismo trabajo en menos tiempo
+  (menos comprobaciones y copias por cada cosa que dibuja), y antes de usar una imagen la tarjeta gráfica ya no espera a
+  una etapa de trabajo que el renderer nunca le da. La imagen es la misma. Donde el procesador frenaba al renderer, son
+  más cuadros; en un teléfono que ya llega a la frecuencia de su pantalla no cambia nada.
+
+### Arreglado
+
+- **Terminar la espera, en línea, ahora espera a todos:** después de una misión con otros, mantener ZL+ZR (engranaje,
+  **Juego**, **Terminar la espera (mantener)**) terminaba la espera solo de quien los mantenía: ese jugador pasaba a las
+  recompensas mientras los demás seguían parados en el mapa, esperando. Ahora la espera termina cuando todos los
+  jugadores de esta app en la misión mantuvieron los botones, como dice la ayuda de la opción y como en el MHGU para
+  Android. Solo, sigue terminando en el acto.
+- **Hubs con el servidor predeterminado:** el servidor de hubs predeterminado ahora es `meoli.viewdns.net`, que mantiene
+  Klark231, un jugador de la comunidad (no este proyecto), y aloja los hubs del MH4U. El de antes, que mantienen
+  jugadores del MHGU, solo lista los hubs del MHGU: respondía que la app usa otra versión y la app decía que "no
+  respondió", así que los hubs del MH4U nunca anduvieron ahí. Si dejaste el predeterminado, la app pasa sola al nuevo;
+  un servidor que escribiste queda como está. Un servidor que no aloja los hubs de este juego ahora lo dice (en
+  **Comprobar el servidor de hubs**, al crear un hub y al entrar a uno) en vez de "no respondió".
+- **PC, una carpeta con letras que no son del inglés:** con `MH4U.exe` en una carpeta cuya ruta tiene letras como é, ñ,
+  cirílicas o japonesas, en un disco sin nombres cortos (8.3) de archivo (casi todos los que no son C:), el juego no leía
+  las opciones que guarda en `user\mh4u.ini` (las comodidades, las ayudas de caza, el multijugador y el resto) y jugaba
+  con las que vienen por defecto. Ahora las lee.
+## 1.1.9-g100
+
+Se instala encima de la 1.1.6; tu librería de código sigue sirviendo.
+
+EL BLOOM, POR EL PUERTO ORIGINAL, COMO PEDISTE. El "Bloom (ajustado)" se fue - la fila, sus
+deslizadores, toda la cadena ajustada, eliminada. Lo que brilla ahora es el bloom propio del motor
+del juego, corriendo otra vez por el puerto original: la fila Bloom del juego vuelve a funcionar,
+al momento (1.1.6 había forzado el pase del motor apagado, y en tu teléfono la fila no cambiaba
+nada - tu log muestra que la cambiaste cuatro veces sin efecto).
+
+UNA OPCIÓN LATERAL PARA SU INTENSIDAD, tu pedido: "Brillo del bloom" (Gráficos y audio > la página
+del Filtro de escalado), de 5 a 200 %, 100 exactamente como lo dibuja el juego, menos más tenue -
+el resplandor ajustado al dibujarse, los valores propios del juego intactos. Se aplica al momento.
+
+Nota, con honestidad: el pase de bloom del motor cuesta unos 15 FPS en este teléfono (trabajo
+propio del motor de la 3DS; la fila Bloom que lo apaga es tuya - la de brillo sólo ajusta lo que
+dibuja).
+
+## 1.1.6-g100
+
+Se instala encima de la 1.1.5; tu librería de código sigue sirviendo.
+
+El bloom es TU plan esta vez, y el log que mandaste lo probó: con el bloom del motor encendido, tu teléfono
+corría a 39-43 FPS; apenas lo apagaste, 54-57. El bloom del motor cuesta unos 15 FPS en tu MT6789 - así
+que nunca más corre (el port se salta su pase para siempre). La fila Bloom (filtros de pantalla, en
+Jugabilidad) ahora significa NUESTRO bloom ajustado: encendido (como viene la app), la cadena a un cuarto
+de resolución con la máscara VERTICAL, tus propios números - la banda del cielo a un octavo de la fuerza
+("un cuarto de la mitad del nativo"), la del suelo nada, el medio (armas, monstruos, fuegos) completo;
+fuerza 90, umbral 62 de fábrica, ambas filas al lado. El brillo de un arma se ve claro; el cielo susurra;
+el suelo queda oscuro. Apagado: ningún bloom.
+
+El look de los números es el de Wilds, vivo: cada uno aterriza con un resorte (easeOutBack: salta past su
+tamaño y se asienta, un vaivén al caer) en vez de un simple fundido, en píxeles enteros (nítido - un toque
+más chico, 0.85 del tamaño). El daño fijo va entre corchetes [25], una parte dura lleva su anillo tachado
+(el signo nulo), un crítico negativo su línea de menos y uno positivo su estrella.
+
+No terminado esta rueda (próxima entrega): la exactitud (separar los golpes múltiples del mismo cuadro en
+números por golpe) y el suavizado de movimiento en la generación de cuadros - ambos anotados en el
+PHASE-8-LOG como pasos siguientes; la matemática del daño sigue como en la 1.1.5.
+
+## 1.1.5-g100
+
+Se instala encima de la 1.1.4; tu librería de código sigue sirviendo.
+
+Los veredictos de esta ronda apuntaban al modelo mismo, y la investigación dijo lo mismo: es el rework, con los
+números de daño del propio juego (la fórmula de daño de MH4U, las zonas de golpe de sus 104 monstruos) como
+referencia.
+
+- **Las partes por fin conservan su identidad, y los colores las siguen.** La 1.1.4 decía "la misma parte" por
+  el lugar en el mundo del golpe - pero el monstruo se mueve, así que la cabeza de un Gran Jaggi que caminaba
+  nunca era la misma cabeza dos veces, la parte nunca llegaba a sus tres golpes, y todos los números salían
+  blancos (sólo el Fuego de Wyvern se notaba: él solo es daño fijo). La parte se dice ahora por su DESPLAZAMIENTO
+  desde el centro del monstruo, que viaja con el cuerpo: la cabeza sigue siendo la cabeza mientras camina, gira y
+  cojea. Los cortes están en 1.15 / 0.85 (la propia relación cabeza/cuerpo del dataset de 104 monstruos es 1.57
+  a la mediana; la cabeza del Gran Jaggi es 75 de corte contra 48 del cuerpo): una seguidilla en la cabeza sobre
+  una racha de cuerpo muestra amarillo en cada golpe, una de patas con caparazón blanco-grisáceo, blanco entre
+  medias - como los muestra Wilds (blanco una parte dura, amarillo una blanda, rojo daño fijo).
+- **Los cartuchos y el Fuego de Wyvern leen como el daño fijo que son.** El juego no toma zona de golpe de ellos
+  ("no importa dónde pega un cartucho", el FAQ de lanza pistola de GameFAQs), así que ninguna palabra de parte
+  significa algo en ellos: una racha de golpes que queda plana (cada golpe dentro del 8 % del anterior) y por
+  debajo de la racha del monstruo es un cañonazo - rojo, el color del daño fijo, desde el cuarto cartucho. El
+  veneno, las bombas y los barriles conservan su rojo como siempre.
+- **El tamaño es el del daño mismo, absoluto - todo monstruo y toda arma en la misma escala.** La 1.1.2-1.1.4
+  escalaban cada golpe contra la racha de su propio monstruo, y en un Gran Jaggi de 2600 de vida cada estocada
+  de rango bajo leía "1.0 de la racha" - todos los números del mismo tamaño, tu "los cálculos no cuadran".
+  Ahora 25 de daño lee 0.95 de la altura base, 100 lee 1.35, 250 lee 1.65, 400 y más el 1.9 completo - una
+  cacería de rango bajo y una de 140 de rango alto en la misma escala, como en Wilds.
+- **El look de los números es el de Wilds, no texto plano.** Cada número entra con un destello donde cayó (un
+  anillo suave de su propio color en su primer cuarto de segundo), salta desde el 45 % de su tamaño, lleva un
+  contorno más grueso (12 % de su altura), sube un quinto de la pantalla y se desvanece en 1.2 s; la estrella
+  del crítico sigue barriendo sobre su número.
+- **El bloom propio de la app (el brillo) se quitó, por tu palabra.** El brillo que valía la pena era el del
+  juego - el bloom del motor 3DS, en la lista de filtros de pantalla (Jugabilidad), que ilumina el brillo de las
+  armas y el cielo en la imagen que la app ya recibe; el halo de post-proceso de la app agregaba poco o nada
+  encima y costaba su cadena a un cuarto de resolución. Las filas se fueron, y un Bloom=on de un ini viejo ya
+  no corre la cadena. El bloom de tu mh4u.ini (el del juego, la fila "Bloom" de los filtros de pantalla) es el
+  que queda - estaba apagado en tu ini; encender esa fila es lo que enciende las armas.
+
 ## 1.1.4-g100
 
 Se instala encima de la 1.1.3; tu librería de código sigue sirviendo.
@@ -1089,7 +1228,6 @@ demasiado.
   encima de la cadena de resolución de cuarto) desaparecen del camino de FSR 1: el brillo se agrega dentro del propio
   pase de escalado. Y una fuerza de 0 (lo que escribió la primera ejecución) no mostraba nada: encender el bloom
   lleva una fuerza de 0 a su 35 % de fábrica, una vez.
-
 ## 1.0.2.5
 
 Se instala encima de la 1.0.2, y tu librería de código sigue sirviendo: no hace falta crearla de nuevo.
