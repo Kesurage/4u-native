@@ -212,6 +212,12 @@ struct Options {
                                    // 1.0 as a 3DS draws it, less dimmer, more brighter, 0 still drawn
                                    // (the game's own brightness value untouched; BloomTone scales what
                                    // the pass writes)
+    bool bloom_mode_app = false;   // bloom_mode (1.2.3) = app: the engine's bloom skipped whole and the
+                                   // renderer's own chain drawn instead (a quarter-size glow of its own
+                                   // whatever the internal scale; the Bloom brightness row is that
+                                   // chain's strength, at 0 the whole chain free). engine (the default):
+                                   // as a 3DS draws it. The depth of field and the other filters run
+                                   // either way - only bloom's pass is replaced
     bool trace_filters = false;  // trace_filters / MH4U_TRACE_FILTERS: log the filters drawn
     bool trace_state = false;    // trace_state / MH4U_TRACE_STATE: log the game's state (GameState) as it changes
     bool trace_state_actions = false;  // trace_state = actions: the hunter's every action too
@@ -523,6 +529,9 @@ void Set(Options& o, const std::string& key, const std::string& value) {
         float raw = std::strtof(value.c_str(), nullptr);
         if (raw > 2.0f) raw /= 100.0f;  // (a percent from an old ini: 100 -> 1.00, 50 -> 0.50)
         o.bloom_intensity = std::clamp(raw, 0.0f, 2.0f);
+    } else if (key == "bloom_mode") {
+        // (1.2.3) "app": the engine's chain skipped, the renderer's own drawn (FilterRender); "engine": as it is
+        o.bloom_mode_app = value == "app";
     } else {
         for (const auto& [name, bit] : FILTER_OPTIONS) {
             if (key == name) {
@@ -2286,6 +2295,19 @@ void FilterRender(RCtx* ctx, RFunc original) {
         // (~15 FPS on their Mali, as it was on a 3DS); the row that turns it off is the player's.
         if (SCREEN_FILTERS[i].option & options.filters_off) {
             filters_skipped |= 1u << i;
+            rc_hook_return(ctx);
+            return;
+        }
+        // (1.2.3) the app's own bloom (bloom_mode = app, mh4u.ini): the engine's chain skipped whole - its
+        // quarter-resolution buffers inside the wide scene target, every pass of it paying that target's
+        // width - and the renderer told to draw its own instead (SetBloomPending: at the next drawing
+        // command in the stream, before the depth of field's or the HUD's, exactly where this pass would
+        // have drawn). The Bloom brightness row is that chain's strength, and at 0 the chain is free. The
+        // depth of field and every other filter run as they are - only this pass is replaced, where the
+        // console's own cheat (a `bx lr` over bloom's render) took the depth of field with it.
+        if (SCREEN_FILTERS[i].option == FILTER_BLOOM && options.bloom_mode_app) {
+            filters_skipped |= 1u << i;
+            P().SetOption("bloom_pending", "1");
             rc_hook_return(ctx);
             return;
         }
@@ -4619,6 +4641,12 @@ bool SetOption(const std::string& key, const std::string& value) {
         // once through the platform (the renderer's GPU, BloomToneControl) - the game's own bloom values untouched.
         Set(options, key, value);
         P().SetOption(key, value);
+        return true;
+    }
+    if (key == "bloom_mode") {  // (1.2.3) the app's own bloom: kept in the options (the ini too); the FilterRender
+        // hook reads the flag as it runs, so the next frame already draws the one it says
+        Set(options, key, value);
+        P().SetOption(key, value);  // (the native side knows the key not: false, kept all the same)
         return true;
     }
     if (Gather::SetOption(key, value)) {  // gather_all, gather_trace (and the tests' gather_test): at the next frame

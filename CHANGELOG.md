@@ -2,6 +2,37 @@
 
 [Español más abajo](#español)
 
+## 1.2.3-g100
+
+The bloom decided by this app, and two colour grades more.
+
+- **The app's own bloom (Bloom drawn by).** The engine's bloom is the 3DS's own: its quarter-resolution
+  buffers live inside the wide scene target, and every pass of its chain pays that target's whole
+  width - about 15 FPS on this phone, and the pass cannot be toned (the 1.2.2 row scaled the buffers'
+  copies, but the composite reads the glow through the scene texture's own rows, so nothing it scaled
+  was anything the glow read - the log of 1.2.2 proves it: the row swept 200 % to 5 % with the
+  picture unchanged). Now the row "Bloom drawn by" (Graphics, under the Bloom switch) chooses: the
+  engine's own (as before, as a 3DS draws it), or This app's (fast) - the engine's chain skipped
+  whole and this app's own glow drawn in its place, exactly where the engine's would have drawn: the
+  bright parts thresholded into a quarter-size buffer of this renderer's own (whatever the internal
+  scale), blurred apart and together, added back over the picture. A fraction of the engine's cost,
+  none of its copies, twin or write-backs. The Bloom brightness row is that glow's strength - and at
+  0 % the glow adds nothing while the whole chain costs nothing. The depth of field and every other
+  filter run either way: only bloom's pass is replaced (the console's own cheat took the depth of
+  field with it; this does not). The glow's shape: threshold 0.62 to 0.92 on the picture's
+  luminance, the picture's own colour above it, a wide soft blur.
+- **Realism and HDR, colour grades.** The Colour grade row grows two: Realism, a natural film's look
+  - a gentle contrast curve, the shadows lifted a touch, the colours a hair calmer; and HDR, the HDR
+  look - the exposure up and the highlights compressed with their detail kept (the filmic shoulder),
+  the colours a little stronger. This phone's panel is SDR: an HDR picture cannot leave it as it is,
+  so the HDR row is the tone map an HDR picture takes when it is shown on one - the look, honestly
+  named.
+- **ASTC, and why nothing changed for it.** The KTX2 texture-pack work of 1.2.2 only touches packs
+  that bring .ktx2 files; without an HD texture pack there is nothing to compress, so nothing to
+  see. It is in for the day a pack is used: a quarter of the memory on this phone's GPU.
+
+It installs over 1.2.2-g100. Your code library stays valid.
+
 ## 1.2.2-g100
 
 The bloom row that was still for show, and the texture packs' memory on this phone.

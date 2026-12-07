@@ -319,6 +319,15 @@ bool NativePlatform::SetOption(const std::string& key, const std::string& value)
         }
         return false;
     }
+    // (1.2.3) the app's own bloom (bloom_mode = app): the engine's bloom was just skipped whole (FilterRender, on
+    // the game's thread) - the renderer owes its own chain at the next drawing command in the stream. Set from the
+    // hook, not the settings panel; nothing is stored.
+    if (key == "bloom_pending") {
+        if (auto* tone_control = gpu::FindGpu<gpu::BloomToneControl>(runtime_.Interfaces().gpu)) {
+            tone_control->SetBloomPending();
+        }
+        return true;
+    }
     if (key != "aspect_ratio" || !KnownAspectRatio(value)) {
         return false;
     }

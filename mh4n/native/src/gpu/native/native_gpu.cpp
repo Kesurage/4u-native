@@ -821,6 +821,82 @@ void main() {
 }
 )";
 
+// (1.2.3) The app's own bloom (bloom_mode = app in mh4u.ini): the engine's chain skipped whole (FilterRender's hook),
+// this chain drawn at the next drawing command - the glow's own shape, at a resolution of its own whatever the internal
+// scale (the engine's buffers, 64, 32 and 16 wide, live inside the wide scene target and every pass of its chain pays
+// that target's whole width; these pay a quarter of the picture's pixels and touch nothing of the target machinery -
+// no twin, no tile copies, no write-backs). One fullscreen triangle a pass (kGlowVertexGlsl), the parameters in the UBO
+// (p.a: the source's width and height, and the tone where the pass takes one; p.b: the pass's own).
+constexpr const char* kOwnBloomThresholdGlsl = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(std140, set = 0, binding = 1) uniform Params {
+    vec4 a;  // x, y: the source's extent; z: the tone (the Bloom brightness row)
+    vec4 b;
+} p;
+layout(location = 0) out vec4 color;
+void main() {
+    // one glow texel a 4x4 block of the picture's (a box filter down to a quarter), and only what is bright:
+    // the picture's own colour over the knee, nothing under it (the engine's bright-pass shape)
+    ivec2 base = ivec2(gl_FragCoord.xy) * 4;
+    vec3 c = vec3(0.0);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            c += texelFetch(src, clamp(base + ivec2(x, y), ivec2(0), ivec2(p.a.xy) - 1), 0).rgb;
+        }
+    }
+    c /= 16.0;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c *= smoothstep(0.62, 0.92, l);
+    color = vec4(c * p.a.z, 1.0);
+}
+)";
+constexpr const char* kOwnBloomBlurGlsl = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(std140, set = 0, binding = 1) uniform Params {
+    vec4 a;  // x, y: the source's extent
+    vec4 b;  // x, y: the direction (one texel apart); z: the stride between taps
+} p;
+layout(location = 0) out vec4 color;
+void main() {
+    // five taps of a Gaussian, each `stride` texels apart along the direction: apart and together the passes make
+    // the wide soft glow (four passes: along, across, and again, each at the glow's own small resolution)
+    const float w[3] = float[3](0.3618, 0.2428, 0.0626);
+    ivec2 step = ivec2(p.b.xy * p.b.z);
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    ivec2 extent = ivec2(p.a.xy) - 1;
+    vec3 outc = vec3(0.0);
+    for (int i = -2; i <= 2; ++i) {
+        outc += texelFetch(src, clamp(c + step * i, ivec2(0), extent), 0).rgb * w[abs(i)];
+    }
+    color = vec4(outc, 1.0);
+}
+)";
+constexpr const char* kOwnBloomCompositeGlsl = R"(#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(std140, set = 0, binding = 1) uniform Params {
+    vec4 a;  // x, y: the glow's extent; z: the tone (the Bloom brightness row)
+    vec4 b;  // x, y: the picture's offset in its image (the pass's area)
+} p;
+layout(location = 0) out vec4 color;
+void main() {
+    // the glow brought back up fourfold, bilinearly, and handed to the blender (src One + dst One: added over the
+    // picture as the engine's composite adds its own)
+    vec2 g = (gl_FragCoord.xy - p.b.xy - 0.5) * 0.25;
+    ivec2 f = ivec2(floor(g));
+    vec2 t = fract(g);
+    ivec2 extent = ivec2(p.a.xy) - 1;
+    vec3 a = texelFetch(src, clamp(f, ivec2(0), extent), 0).rgb;
+    vec3 b = texelFetch(src, clamp(f + ivec2(1, 0), ivec2(0), extent), 0).rgb;
+    vec3 c = texelFetch(src, clamp(f + ivec2(0, 1), ivec2(0), extent), 0).rgb;
+    vec3 d = texelFetch(src, clamp(f + ivec2(1, 1), ivec2(0), extent), 0).rgb;
+    vec3 glow = mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+    color = vec4(glow * p.a.z, 0.0);
+}
+)";
+
 // ---- the textures (N2-23) ------------------------------------------------------------------------------------------------
 
 // A texture image is keyed by what the cache is keyed by: a 2D texture by one cache key, a cube by its six faces.
@@ -947,6 +1023,11 @@ public:
     // ---- Gpu ----
     void Execute(const GxCommand& command) override {
         FlushHeldCpuDraw();
+        // (1.2.3) the own bloom owed (SetBloomPending): drawn before this command runs, at the point in the stream
+        // where the engine's bloom would have drawn (the hook set the flag before this command was even built)
+        if (own_bloom_pending_.exchange(false, std::memory_order_acquire)) {
+            RunOwnBloom();
+        }
         if ((command.words[0] & 0xFF) == 1) {  // SubmitCmdList
             pacing::Mark(pacing::kRenderListIn, command.words[2] / 4);
             const u64 draws_before = frame_.draws;
@@ -1736,6 +1817,7 @@ public:
         add("tile_copies_reused", frame_.tile_copies_reused);
         add("tile_draws", frame_.tile_draws);
         add("glow_tones", frame_.glow_tones);
+        add("own_bloom", frame_.own_bloom);
         add("fixup_draws", frame_.fixup_draws);
         add("pull_draws", frame_.pull_draws);
         add("pull_vertices", frame_.pull_vertices);
@@ -1858,6 +1940,15 @@ public:
         fragment::SetBlendTone(bloom_tone_.load(std::memory_order_relaxed));  // (1.2.1) the in-shader blend half too
     }
 
+    // (1.2.3) The app's own bloom: the hook skipped the engine's (FilterRender, bloom_mode = app) and owes the
+    // renderer one. The next drawing command in the stream - the depth of field's first draw or the HUD's, or the
+    // scene's display transfer - draws it before anything else (RunOwnBloom at Draw and Execute); the flag is set on
+    // the game's thread before that command is even built, and the queue's own hand-off orders the two. Called from
+    // the hook through the platform (NativePlatform::SetOption's "bloom_pending").
+    void SetBloomPending() override {
+        own_bloom_pending_.store(true, std::memory_order_release);
+    }
+
     // The GPU's time per screen, from two timestamps around the work of each (DrawScaledScreen), read without a wait:
     // for the pacing trace and the hooks' steady pacing (pacing::g_gpu_total_ns). Off with MH4N_GPU_TIME=1 (its own
     // marks, read with a wait) and with MH4N_GPU_SPANS=0.
@@ -1888,6 +1979,11 @@ public:
         if (!EnsureRenderer()) {
             ++frame_.dropped;
             return;
+        }
+        // (1.2.3) the own bloom owed (SetBloomPending), before this draw is prepared: the first drawing command
+        // after the skipped filter - the depth of field's or the HUD's - is the point in the stream
+        if (own_bloom_pending_.exchange(false, std::memory_order_acquire)) {
+            RunOwnBloom();
         }
         const u64 start = NowUs();
         DrawImpl(draw);
@@ -1924,6 +2020,7 @@ private:
         u64 tile_copies_reused = 0;  // ... and not copied again: the target still holds them
         u64 tile_draws = 0;          // ... drawn in one pass instead of copied (DrawTiles, gpu4)
         u64 glow_tones = 0;  // GlowTone: a filter's small buffer toned into its copy (the tone's own passes)
+        u64 own_bloom = 0;   // RunOwnBloom: the app's own bloom chain drawn (a frame's six passes, whole)
         u64 fixup_draws = 0;  // draws with the lighting fix-up's geometry stage
         u64 pull_draws = 0, pull_vertices = 0;  // ... with it in the vertex stage, and their vertices
         u64 cpu_flushes = 0, cpu_flush_bytes = 0;  // the CPU's flushes (FlushRegion) and their bytes
@@ -3111,6 +3208,198 @@ private:
         glow_pipeline_ = *pipeline;
         glow_pipeline_failed_ = false;
         return true;
+    }
+
+    // (1.2.3) The app's own bloom's pipelines: the threshold, the blur and the composite (kOwnBloom*Glsl), the
+    // vertex stage the glow tone pass's triangle. The composite adds (src One + dst One over the picture, the
+    // destination's alpha kept); the others replace whole.
+    bool EnsureOwnBloomPipelines() {
+        if (own_threshold_pipeline_ != nullptr && own_blur_pipeline_ != nullptr && own_composite_pipeline_ != nullptr) {
+            return true;
+        }
+        if (own_bloom_pipeline_failed_ || !EnsureScreenPipeline()) {
+            return false;
+        }
+        own_bloom_pipeline_failed_ = true;
+        std::string error;
+        if (!shader::CompileGlslToSpirv(kGlowVertexGlsl, glow_vs_, error) ||
+            !fragment::CompileFragmentGlslToSpirv(kOwnBloomThresholdGlsl, own_threshold_fs_, error) ||
+            !fragment::CompileFragmentGlslToSpirv(kOwnBloomBlurGlsl, own_blur_fs_, error) ||
+            !fragment::CompileFragmentGlslToSpirv(kOwnBloomCompositeGlsl, own_composite_fs_, error)) {
+            MH4N_LOG(Error, kLog, "the own bloom's shaders do not compile: {}", error);
+            return false;
+        }
+        const rhi::Format color = backend_->ChooseFormat(rhi::Format::Rgba8Unorm, rhi::FormatUse::ColorTarget).format;
+        const auto make = [&](const std::vector<u32>& fs, rhi::FixedFunctionState state,
+                              const char* name) -> std::shared_ptr<rhi::Pipeline> {
+            rhi::GraphicsPipelineDesc desc;
+            desc.vertex.spirv = glow_vs_;
+            desc.fragment.spirv = fs;
+            desc.topology = rhi::Topology::TriangleList;
+            desc.color_format = color;
+            desc.state = state;
+            desc.sets = {ScreenSetDesc()};
+            desc.name = name;
+            rhi::Result<std::shared_ptr<rhi::Pipeline>> pipeline = backend_->CreateGraphicsPipeline(desc);
+            if (!pipeline.ok()) {
+                MH4N_LOG(Error, kLog, "the own bloom's {} pipeline: {}", name, pipeline.error());
+                return nullptr;
+            }
+            return *pipeline;
+        };
+        rhi::FixedFunctionState plain;  // replaces whole: no blend, no depth, no stencil (the defaults)
+        rhi::FixedFunctionState add;    // the composite: the glow added over the picture, the alpha kept as it is
+        add.blend_enabled = true;
+        add.src_color = rhi::BlendFactor::One;
+        add.dst_color = rhi::BlendFactor::One;
+        add.color_op = rhi::BlendOp::Add;
+        add.src_alpha = rhi::BlendFactor::Zero;
+        add.dst_alpha = rhi::BlendFactor::One;
+        add.alpha_op = rhi::BlendOp::Add;
+        own_threshold_pipeline_ = make(own_threshold_fs_, plain, "own bloom threshold");
+        own_blur_pipeline_ = make(own_blur_fs_, plain, "own bloom blur");
+        own_composite_pipeline_ = make(own_composite_fs_, add, "own bloom composite");
+        if (own_threshold_pipeline_ == nullptr || own_blur_pipeline_ == nullptr || own_composite_pipeline_ == nullptr) {
+            return false;
+        }
+        own_bloom_pipeline_failed_ = false;
+        return true;
+    }
+
+    // One pass of the own bloom: a fullscreen triangle over `dst`'s rectangle `area` (image pixels), `src` sampled
+    // whole, the UBO's two vec4s in `params`. The glow tone pass's shape, generalised to an offset area and a
+    // load operation (the composite's blend reads the destination: it loads).
+    bool OwnBloomPass(rhi::Image& dst, rhi::Image& src, rhi::Pipeline& pipeline, const rhi::Rect& area, const float (&params)[8],
+                      rhi::LoadOp load = rhi::LoadOp::DontCare) {
+        struct Block {
+            float a[4];
+            float b[4];
+        };
+        const u64 alignment = std::max<u64>(backend_->Caps().uniform_buffer_offset_alignment, 256);
+        rhi::Result<rhi::RingAllocation> alloc = vs_ring_->Map(sizeof(Block), alignment);
+        if (!alloc.ok()) {
+            return false;
+        }
+        Block* out = reinterpret_cast<Block*>(alloc->data.data());
+        std::memcpy(out, params, sizeof(Block));
+        vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(Block));
+        if (!vs_ring_->Commit(sizeof(Block)).ok()) {
+            return false;
+        }
+        rhi::Result<rhi::BindingSet*> set = screen_arena_->Acquire(ScreenSetDesc());
+        if (!set.ok()) {
+            return false;
+        }
+        rhi::Result<void> bound = (*set)->SetSampledImage(0, src, rhi::ImageView::Sampled);
+        if (bound.ok()) {
+            bound = (*set)->SetUniformBuffer(1, *vs_ring_->GetBuffer(), alloc->offset, sizeof(Block));
+        }
+        if (!bound.ok()) {
+            return false;
+        }
+        rhi::TargetPassDesc pass;
+        pass.color = &dst;
+        pass.color_load = load;
+        pass.area = area;
+        rec_->BeginTargetPass(pass);
+        rec_->SetPipeline(pipeline);
+        rhi::Viewport viewport;
+        viewport.x = static_cast<float>(area.x);
+        viewport.y = static_cast<float>(area.y);
+        viewport.width = static_cast<float>(area.width);
+        viewport.height = static_cast<float>(area.height);
+        viewport.max_depth = 1.0f;
+        rec_->SetViewport(viewport);
+        rec_->SetScissor(area);
+        rec_->Bind(**set, 0);
+        rec_->Draw(3, 1);
+        rec_->EndPass();
+        return true;
+    }
+
+    // (1.2.3) The app's own bloom, drawn where the engine's would have run (SetBloomPending, drawn at the next
+    // drawing command): the picture's bright parts thresholded into a quarter-size buffer of this renderer's own,
+    // blurred apart and together (two rounds, the second wider), added back over the picture by the tone (the Bloom
+    // brightness row: its value is the strength here, and at 0 the whole chain is free). The scene is the biggest
+    // colour target - MH4U's wide one, where the filters work; the picture is the box its draws covered (the area,
+    // image pixels). The buffers are quarter the picture whatever the internal scale, and the chain touches none
+    // of the target machinery: no twin, no tile copies, no write-backs - only the scene's own image, whose change
+    // the watchers are told of below.
+    void RunOwnBloom() {
+        if (!renderer_ready_) {
+            return;  // (nothing of the renderer's own yet: the flag stays consumed, the next frame's chain will draw)
+        }
+        const float tone = bloom_tone_.load(std::memory_order_relaxed);
+        if (tone <= 0.0f) {
+            return;  // (the row at 0: the glow adds nothing, and nothing is drawn at all)
+        }
+        Target* scene = nullptr;
+        for (const auto& t : targets_) {
+            if (!t->depth && !t->shadow && t->image != nullptr && t->area.width > 0 &&
+                (scene == nullptr || t->bytes > scene->bytes)) {
+                scene = t.get();
+            }
+        }
+        if (scene == nullptr || scene->screen != nullptr) {
+            return;  // (no picture drawn this frame, or a target the screens share: not ours to write)
+        }
+        if (!EnsureOwnBloomPipelines()) {
+            return;  // (no chain: the picture as it is, the engine's own bloom already skipped)
+        }
+        const rhi::Rect area = scene->area;
+        const u32 gw = std::max<u32>(1, (area.width + 3) / 4), gh = std::max<u32>(1, (area.height + 3) / 4);
+        if (own_glow_a_ == nullptr || own_glow_w_ != gw || own_glow_h_ != gh) {
+            rhi::ImageDesc desc;
+            desc.format = rhi::Format::Rgba8Unorm;
+            desc.width = gw;
+            desc.height = gh;
+            desc.name = "the own bloom's glow";
+            rhi::Result<std::shared_ptr<rhi::Image>> a = backend_->CreateImage(desc);
+            desc.name = "the own bloom's blur";
+            rhi::Result<std::shared_ptr<rhi::Image>> b = backend_->CreateImage(desc);
+            if (!a.ok() || !b.ok()) {
+                MH4N_LOG(Error, kLog, "the own bloom's buffers: {}", a.ok() ? b.error() : a.error());
+                return;
+            }
+            if (own_glow_a_ != nullptr) {
+                backend_->Retire(own_glow_a_, last_submit_);
+                backend_->Retire(own_glow_b_, last_submit_);
+            }
+            own_glow_a_ = *a;
+            own_glow_b_ = *b;
+            own_glow_w_ = gw;
+            own_glow_h_ = gh;
+        }
+        EnsureRecording();
+        composer_->EndPass(*rec_);  // (the scene's own pass: stored, its image whole to read)
+        const rhi::Rect glow_area{0, 0, gw, gh};
+        const float bright[8] = {static_cast<float>(area.width), static_cast<float>(area.height), tone, 0.0f,
+                                 0.0f, 0.0f, 0.0f, 0.0f};
+        OwnBloomPass(*own_glow_a_, *scene->image, *own_threshold_pipeline_, glow_area, bright);
+        rhi::Image* from = own_glow_a_.get();
+        rhi::Image* to = own_glow_b_.get();
+        const float directions[4][2] = {{1.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+        for (u32 i = 0; i < 4; ++i) {  // (along, across, and again with the stride 2: the wide soft glow)
+            const float blur[8] = {static_cast<float>(gw), static_cast<float>(gh), 0.0f, 0.0f,
+                                   directions[i][0], directions[i][1], i < 2 ? 1.0f : 2.0f, 0.0f};
+            OwnBloomPass(*to, *from, *own_blur_pipeline_, glow_area, blur);
+            std::swap(from, to);
+        }
+        const float add[8] = {static_cast<float>(gw), static_cast<float>(gh), tone, 0.0f,
+                              static_cast<float>(area.x), static_cast<float>(area.y), 0.0f, 0.0f};
+        OwnBloomPass(*scene->image, *from, *own_composite_pipeline_, area, add, rhi::LoadOp::Load);
+        // the scene's image changed: the machinery that watches it must know (the twin's rows, the write-backs)
+        scene->version++;
+        scene->gpu_dirty = true;
+        const std::pair<u32, u32> rows = GuestRows(*scene, area);
+        if (scene->dirty_first >= scene->dirty_last) {
+            scene->dirty_first = rows.first;
+            scene->dirty_last = rows.second;
+        } else {
+            scene->dirty_first = std::min(scene->dirty_first, rows.first);
+            scene->dirty_last = std::max(scene->dirty_last, rows.second);
+        }
+        ++frame_.own_bloom;
     }
 
     bool DrawTiles(const std::vector<const Target*>& from, const std::vector<std::vector<rhi::ImageCopyRegion>>& sets,
@@ -9208,6 +9497,14 @@ private:
     std::shared_ptr<rhi::Pipeline> glow_pipeline_;  // GlowTone (1.2.2, the bloom's tone)
     std::vector<u32> glow_vs_, glow_fs_;
     bool glow_pipeline_failed_ = false;
+    // (1.2.3) the app's own bloom (RunOwnBloom): its three pipelines, its two quarter-size buffers (recreated when
+    // the picture's size changes, the old ones retired), and the flag SetBloomPending sets
+    std::shared_ptr<rhi::Pipeline> own_threshold_pipeline_, own_blur_pipeline_, own_composite_pipeline_;
+    std::vector<u32> own_threshold_fs_, own_blur_fs_, own_composite_fs_;
+    bool own_bloom_pipeline_failed_ = false;
+    std::shared_ptr<rhi::Image> own_glow_a_, own_glow_b_;
+    u32 own_glow_w_ = 0, own_glow_h_ = 0;
+    std::atomic<bool> own_bloom_pending_{false};
     u32 screen_fallback_logs_ = 0;
     u32 stale_screen_logs_ = 0;  // (NoteUnscaledScreen: a stale target's, apart)
     // MH4N_SCALE_LOG: what marks targets stale now (StaleWhy), each event's last game frame, the lines written

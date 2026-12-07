@@ -232,6 +232,9 @@ struct Draft {
     // intensity tones what it adds as it is drawn (bloom_intensity in mh4u.ini, 100 = as the game
     // draws it; the tuned chain's Bloom / BloomStrength / BloomThreshold rows are gone)
     int bloom_intensity = 100;
+    // (1.2.3) bloom_mode in mh4u.ini: engine (the default, as a 3DS draws it) or app (the engine's
+    // chain skipped, this app's own glow drawn - the intensity row is that glow's strength)
+    std::string bloom_mode = "engine";
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
     int low_end = LOW_END_OFF;
@@ -969,6 +972,7 @@ Draft load() {
         const float raw = std::strtof(game_option_get("bloom_intensity", "1.00").c_str(), nullptr);
         d.bloom_intensity = std::clamp(static_cast<int>(raw > 2.0f ? raw : raw * 100.0f + 0.5f), 5, 200);
     }
+    d.bloom_mode = game_option_get("bloom_mode", "engine") == "app" ? "app" : "engine";  // (1.2.3)
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
@@ -1212,6 +1216,9 @@ bool save() {
         char tone[8];
         std::snprintf(tone, sizeof tone, "%.2f", d.bloom_intensity / 100.0);
         game_option_set("bloom_intensity", tone);
+    }
+    if (d.bloom_mode != o.bloom_mode) {  // (1.2.3) the app's own bloom: the hook reads it as it runs (live)
+        game_option_set("bloom_mode", d.bloom_mode);
     }
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
@@ -3857,31 +3864,53 @@ void rows_graphics_35(std::vector<Row>& r) {
     add_switch(r, "bloom", "Bloom", &c.bloom, "bloom");
     r.back().help = en_es(
         "The game's own bloom, as on a 3DS: the glow on the weapons' shine, the fires, the sky and the "
-        "monsters' glowing parts, drawn by the game itself. It applies at once. Note: the game's own "
-        "bloom pass costs about 15 FPS on this phone (it is the 3DS engine's own work); off is sharper "
-        "and faster. The Brightness row below tones how bright the glow is.",
+        "monsters' glowing parts, drawn by the game itself. It applies at once. Note: drawn by the "
+        "engine (the Bloom drawn by row below), its pass costs about 15 FPS on this phone (it is the "
+        "3DS engine's own work); this app's own draws its glow for a fraction of that, and off is "
+        "sharper and faster still.",
         "El bloom propio del juego, como en una 3DS: el resplandor sobre el brillo de las armas, los "
         "fuegos, el cielo y las partes brillantes de los monstruos, dibujado por el propio juego. Se "
-        "aplica al momento. Nota: el pase de bloom del juego cuesta unos 15 FPS en este teléfono (es "
-        "trabajo del motor de la 3DS); apagado es más nítido y más rápido. La fila de Brillo de abajo "
-        "ajusta cuánto brilla el resplandor.");
+        "aplica al momento. Nota: dibujado por el motor (la fila Bloom dibujado por de abajo), su pase "
+        "cuesta unos 15 FPS en este teléfono (es trabajo del motor de la 3DS); el de esta app dibuja "
+        "su resplandor por una fracción de eso, y apagado sigue siendo más nítido y más rápido.");
     if (is_on(c.bloom)) {
+        // (1.2.3) who draws the bloom: the engine's own chain (as a 3DS, its whole cost) or this app's
+        // (the engine's skipped, a quarter-size glow of its own, the Brightness row its strength)
+        add_choice(r, "bloom.mode", en_es("Bloom drawn by", "Bloom dibujado por"), c.bloom_mode == "app" ? 1 : 0,
+                   {en_es("The engine's own", "El del motor"), en_es("This app's (fast)", "El de esta app (rápido)")},
+                   [&c](int v) { c.bloom_mode = v == 1 ? "app" : "engine"; }, "bloom_mode", c.bloom_mode);
+        r.back().help = en_es(
+            "Who draws the bloom. The engine's own: as a 3DS draws it, at the full cost of its chain "
+            "(its quarter-resolution buffers sit inside the wide scene target, and every pass of it "
+            "pays that target's whole width). This app's (fast): the engine's chain skipped whole and "
+            "this app's own glow drawn instead - a quarter-size glow whatever the internal scale, at a "
+            "fraction of the cost - and the Brightness row below is that glow's strength (at 0 % the "
+            "glow adds nothing and the whole chain is free). The depth of field and every other filter "
+            "run either way.",
+            "Quién dibuja el bloom. El del motor: como lo dibuja una 3DS, al costo completo de su "
+            "cadena (sus búferes de cuarto de resolución viven dentro del objetivo ancho de la escena, "
+            "y cada pase paga todo el ancho de ese objetivo). El de esta app (rápido): la cadena del "
+            "motor se salta entera y se dibuja el resplandor propio de la app - un resplandor de "
+            "cuarto de tamaño sea cual sea la resolución interna, a una fracción del costo - y la fila "
+            "de Brillo de abajo es la fuerza de ese resplandor (en 0 % no agrega nada y toda la cadena "
+            "es gratis). El desenfoque de profundidad y los demás filtros corren igual.");
         add_number(r, "bloom.intensity", en_es("Bloom brightness", "Brillo del bloom"), &c.bloom_intensity, 5, 200, 5, "%d%%", "bloom_intensity");
         r.back().help = en_es(
-            "How bright the game's bloom glow is, toned as it is drawn: 100 % exactly as the game draws "
-            "it, lower dimmer (50 % half the glow, 5 % barely there), higher up to 200 %. It applies "
-            "at once, over what the game draws without changing anything of its own.",
-            "Qué tan brillante es el resplandor del bloom del juego, ajustado al dibujarse: 100 % "
-            "exactamente como lo dibuja el juego, menos más tenue (50 % la mitad del resplandor, 5 % "
-            "apenas visible), más hasta 200 %. Se aplica al momento, sobre lo que dibuja el juego sin "
-            "cambiar nada de lo suyo.");
+            "How bright the bloom glow is. With the engine's own bloom (the row above): toned as it is "
+            "drawn, 100 % exactly as the game draws it, lower dimmer, higher up to 200 %. With this "
+            "app's: the glow's strength, the same numbers - and at 0 % the glow adds nothing while the "
+            "whole chain costs nothing. It applies at once.",
+            "Qué tan brillante es el resplandor del bloom. Con el bloom del motor (la fila de arriba): "
+            "ajustado al dibujarse, 100 % exactamente como lo dibuja el juego, menos más tenue, más "
+            "hasta 200 %. Con el de esta app: la fuerza del resplandor, los mismos números - y en 0 % "
+            "no agrega nada y toda la cadena no cuesta nada. Se aplica al momento.");
     }
-    static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch"};
-    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 4, c.colour_grade),
-               {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto")},
+    static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch", "realism", "hdr"};
+    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 6, c.colour_grade),
+               {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto"), en_es("Realism", "Realismo"), "HDR"},
                [](int v) { s.draft.colour_grade = GRADE_KEYS[v]; }, "ColourGrade");
-    r.back().help = en_es("A colour grade over the game's two screens, as a film would grade them: ACES, the filmic tone curve (softer highlights, richer shadows); Vibrant, the colours stronger without the whites shifting; Punch, both. It applies at once, over the colour sliders below when they are on.",
-                          "Un etalonaje sobre las dos pantallas del juego, como lo haría una película: ACES, la curva de tono fílmica (luces más suaves, sombras más ricas); Vibrante, los colores más fuertes sin que se muevan los blancos; Impacto, ambos. Se aplica al momento, sobre los deslizadores de color de abajo cuando están encendidos.");
+    r.back().help = en_es("A colour grade over the game's two screens, as a film would grade them: ACES, the filmic tone curve (softer highlights, richer shadows); Vibrant, the colours stronger without the whites shifting; Punch, both; Realism, a natural film's look - a gentle contrast curve, the shadows lifted a touch, the colours a hair calmer; HDR, the HDR look - the exposure up and the highlights compressed with their detail kept (this phone's panel is SDR, so an HDR picture cannot leave it as it is: the look is the tone map). It applies at once, over the colour sliders below when they are on.",
+                          "Un etalonaje sobre las dos pantallas del juego, como lo haría una película: ACES, la curva de tono fílmica (luces más suaves, sombras más ricas); Vibrante, los colores más fuertes sin que se muevan los blancos; Impacto, ambos; Realismo, el aspecto de una película natural - una curva de contraste suave, las sombras un poco levantadas, los colores un pelo más calmados; HDR, el aspecto HDR - la exposición arriba y las luces comprimidas conservando su detalle (el panel de este teléfono es SDR, así que una imagen HDR no puede salir de él tal cual: el aspecto es el mapa de tono). Se aplica al momento, sobre los deslizadores de color de abajo cuando están encendidos.");
     if (c.fsr1) {
         // (1.1.4) capped at 95: the player's 100 (the row's old top) is RCAS at its full strength, and the
         // over-sharpening rings - a bright and a dark line along every wall's edge, their "line shadows"
@@ -3893,6 +3922,7 @@ void rows_graphics_35(std::vector<Row>& r) {
 void reset_graphics_35() {
     s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness;
     s.draft.upscale = defaults().upscale, s.draft.bloom_intensity = defaults().bloom_intensity;
+    s.draft.bloom_mode = defaults().bloom_mode;
     s.draft.colour_grade = defaults().colour_grade;
 #ifndef __ANDROID__
     s.draft.pc.upscale = 0;  // (the PC's Smooth)

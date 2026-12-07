@@ -115,7 +115,7 @@ bool g_target_programs_tried = false;
 ColourAdjust g_colour{};
 bool g_colour_on = false;
 ColourMatrix g_colour_matrix{};
-float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch; kFilterCode's u_grade)
+float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, 4 realism, 5 hdr; kFilterCode's u_grade)
 TargetProgram g_filter_target_programs[2];  // (the render target's, with the filter: made the first time it is on)
 bool g_filter_target_tried = false;
 // A screen SDL would draw, with the filter: its quad, its part of the texture, its alpha mod
@@ -203,9 +203,12 @@ void main() {
 }
 )";
 // The filter in a fragment shader (GLSL ES 1.00): three rows and the gamma (colour_filter.h ColourMatrix), and the
-// colour grade ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, in u_grade): the ACES filmic tonemap (Stephen
-// Hill's fit, as TheRealMJP/BakingLab's ACES.hlsl, MIT) round linear light, and a vibrant lift of the chroma round the
-// luma (Wilds-vibrant: the picture's colours stronger without the whites shifting)
+// colour grade ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, 4 realism, 5 hdr, in u_grade): the ACES
+// filmic tonemap (Stephen Hill's fit, as TheRealMJP/BakingLab's ACES.hlsl, MIT) round linear light, a vibrant lift of
+// the chroma round the luma (Wilds-vibrant: the picture's colours stronger without the whites shifting), a realism
+// grade of a gentle S-curve with the colours a hair calmer (a natural film's look), and an HDR look of the exposure
+// up with the filmic shoulder holding the highlights' detail (as an HDR picture shown on an SDR panel: this phone's
+// panel is SDR, so "actual HDR" cannot leave it - the look is the tone map)
 constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
 uniform float u_grade;
@@ -222,14 +225,37 @@ vec3 Filter(vec3 c) {
     vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
     if (u_grade > 0.5) {
         vec3 g = r;
-        if (u_grade < 1.5 || u_grade > 2.5) {
+        if (u_grade < 1.5) {
+            // aces: the filmic tone curve round linear light
             g = pow(g, vec3(2.2));
             g = Aces(g);
             g = pow(g, vec3(1.0 / 2.2));
-        }
-        if (u_grade > 1.5) {
+        } else if (u_grade < 2.5) {
+            // vibrant: the chroma round the luma, 1.25
             float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
             g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
+        } else if (u_grade < 3.5) {
+            // punch: aces then vibrant
+            g = pow(g, vec3(2.2));
+            g = Aces(g);
+            g = pow(g, vec3(1.0 / 2.2));
+            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+            g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
+        } else if (u_grade < 4.5) {
+            // realism (1.2.3): a gentle S-curve for contrast, the shadows a touch lifted and the whites kept under
+            // 1, the colours a hair calmer - a natural film's grade, nothing pushed
+            g = mix(g, g * g * (3.0 - 2.0 * g), 0.30);
+            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+            g = mix(vec3(l), g, 0.93);
+            g = g * 0.97 + vec3(0.012);
+        } else {
+            // hdr (1.2.3): the HDR look - the exposure up (the middle greys move), the filmic shoulder compressing
+            // the highlights with their detail kept, the colours a little stronger
+            g = pow(g, vec3(2.2));
+            g = Aces(g * 1.35);
+            g = pow(g, vec3(1.0 / 2.2));
+            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+            g = clamp(mix(vec3(l), g, 1.12), 0.0, 1.0);
         }
         r = g;
     }
@@ -1690,6 +1716,8 @@ void shared_screens_set_colour(const ColourAdjust& colour) {
     const float want = !strcasecmp(grade.c_str(), "aces") ? 1.0f
                        : !strcasecmp(grade.c_str(), "vibrant") ? 2.0f
                        : !strcasecmp(grade.c_str(), "punch")   ? 3.0f
+                       : !strcasecmp(grade.c_str(), "realism") ? 4.0f
+                       : !strcasecmp(grade.c_str(), "hdr")     ? 5.0f
                                                                : 0.0f;
     if (!std::memcmp(&colour, &g_colour, sizeof colour) && want == g_grade) return;
     g_colour = colour;
