@@ -3369,6 +3369,10 @@ private:
         scaled_tile_pipeline_ = *pipeline;
         scaled_tile_sampler_ = *linear;
         scaled_tile_pipeline_failed_ = false;
+        // (1.2.7) say it once, plainly: the next log then tells which transport the glow's tiles took - the
+        // draw below, or the blit this stand-in fell back to when the pipeline could not be made
+        MH4N_LOG(Info, kLog, "the scaled tile draw made: the 1x companions' tiles reach the scene's image by a "
+                              "sampling fragment, not a blit");
         return true;
     }
 

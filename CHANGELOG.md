@@ -2,6 +2,49 @@
 
 [Español más abajo](#español)
 
+## 1.2.7-g100
+
+The crash found and fixed, frame generation actually making pictures on the 120 Hz panels, and the truth about
+1.2.6's "broken".
+
+- **The crash, ours, found in the X6882's log and fixed.** Every session died ~3 minutes in: SIGSEGV, pc 0,
+  inside the presenter's lateness feedback. The ring of lately-sent buffers is walked once a present; its guard
+  held the timestamps function pointer at the loop's top - but the failure path inside the loop nulls that
+  pointer (after 8 queries in a row fail, which on that Mali driver is every frame: EGL_BAD_ACCESS, 268 a
+  session), and the loop's next entry re-read the global and called it: a call to null. The disassembly of the
+  shipped libmain.so showed it exactly (blr x8 at present_pacing_before_present+0x288, x8 reloaded from the
+  slot the failure path had just zeroed). The loop now ends the walk when it gives the feedback up, and the
+  call re-checks the pointer at the last moment. 1.2.5 carried the same bug and got away with it only because
+  1.2.6's other edits changed the compiler's register choices - the reload turned a latent trap into a certain
+  one.
+- **Frame generation, actually making pictures on the 120 Hz panels.** On the X6882 the panel was voted 120 Hz
+  for frame generation and the game held on its VBlank - and its frames took 1 and 2 VBlanks in turn, a count
+  that makes no whole number of the display's periods, so the presenter left every buffer unpaced ("each
+  picture shown when ready") and the generator, which reads that cadence (2 or more vsyncs a frame) to decide
+  whether to make pictures at all, never made one: 0 of 2950 in the log's minute, "not at half the refresh
+  rate or less" while 60 is exactly half of 120. The drops of a GPU-bound game then read as raw judder on the
+  120 Hz panel. The presenter now falls through to the cap's own cadence when the VBlank count makes no whole
+  number: 2 vsyncs a frame at a 60 cap on 120 Hz, the generator makes its pictures, and the drops are smoothed
+  instead of doubled. (It still gives up by itself when the GPU cannot hold the game plus the made pictures.)
+- **The measured cadence, whole fractions only.** The 1.2.6 gate engaged a measured cadence a quarter under
+  the refresh - but its fractional branch (2 and 3 vsyncs in turn at a measured 45 to 54 of a 60 cap on 120
+  Hz) replaced the cap's steady grid with an alternation the made pictures then chased. A measured rate now
+  takes the cadence only when it really is a whole fraction of the refresh (30 of 60, 40 of 120); anything
+  else leaves the cap's cadence - or "shown when ready" - alone.
+- **The bloom: unchanged, and the 1.2.6 report explained.** The X6882's log shows the 1x narrow chain ran
+  clean - the scaled tile draw made its pipeline, not one error, the frame cost the same as the internal-
+  scale chain's - while the app died mid-glow of the crash above, twice in a row. "Broken" was the crash's
+  work, and the crash is fixed. The scaled tile draw now also says plainly in the log that it made its
+  pipeline ("the scaled tile draw made..."), so the next log tells which transport the glow's tiles took;
+  MH4N_NARROW_BLOOM=0 in launch.txt's env= still turns the 1x chain off for an A/B against 1.2.5's
+  internal-scale chain.
+- The damage numbers are 1.2.6's, unchanged: the mod's own geometry (the 11.25-of-240 cell, the 0.7-cell
+  advance, the stack, the star at the number's top-left). Their "don't work as intended" session is the
+  crashed one; if they still look wrong in 1.2.7, send the log and a screenshot of a hit - the log's renderer
+  counters and the picture together say which part of the draw to chase.
+
+It installs over 1.2.6-g100. Your code library stays valid.
+
 ## 1.2.6-g100
 
 The bloom smooth and leak-free, the numbers exactly the mod's own geometry, and the frame drops no longer read as lag.
@@ -1185,6 +1228,51 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.7-g100
+
+El crash encontrado y arreglado, la generación de frames haciendo fotos de verdad en los paneles de 120 Hz, y
+la verdad sobre lo "roto" de la 1.2.6.
+
+- **El crash, nuestro, encontrado en el log del X6882 y arreglado.** Cada sesión moría a los ~3 minutos:
+  SIGSEGV, pc 0, dentro de la respuesta de puntualidad del presentador. El anillo de buffers enviados hace poco
+  se recorre una vez por present; su guarda sostenía el puntero de función de los timestamps arriba del bucle -
+  pero el camino de fallo dentro del bucle pone ese puntero a null (tras 8 consultas seguidas fallando, que en
+  ese driver Mali es cada frame: EGL_BAD_ACCESS, 268 por sesión), y la siguiente entrada del bucle releyó el
+  global y lo llamó: una llamada a null. El desensamblado del libmain.so lanzado lo mostró exacto (blr x8 en
+  present_pacing_before_present+0x288, x8 re cargado de la casilla que el camino de fallo acababa de poner a
+  cero). El bucle ahora termina el recorrido cuando suelta la respuesta, y la llamada re-comprueba el puntero
+  en el último momento. La 1.2.5 llevaba el mismo bicho y escapó solo porque las otras ediciones de la 1.2.6
+  cambiaron las elecciones de registros del compilador - la relectura convirtió una trampa latente en una
+  segura.
+- **La generación de frames, haciendo fotos de verdad en los paneles de 120 Hz.** En el X6882 el panel votó
+  120 Hz para la generación y el juego se agarró a su VBlank - y sus frames tardaban 1 y 2 VBlanks por turnos,
+  una cuenta que no hace número entero de los periodos de la pantalla, así que el presentador dejó cada buffer
+  sin ritmo ("cada foto mostrada al estar lista") y el generador, que lee esa cadencia (2 o más vsyncs por
+  frame) para decidir si hace fotos, no hizo ni una: 0 de 2950 en el minuto del log, "no a la mitad de la tasa
+  de refresco o menos" siendo 60 justo la mitad de 120. Las caídas de un juego atado a la GPU se leían entonces
+  como temblor crudo en el panel de 120 Hz. El presentador ahora cae a la cadencia del tope cuando la cuenta
+  de VBlanks no hace número entero: 2 vsyncs por frame a un tope de 60 en 120 Hz, el generador hace sus fotos,
+  y las caídas se suavizan en vez de doblarse. (Sigue soltando por sí mismo cuando la GPU no aguanta el juego
+  más las fotos hechas.)
+- **La cadencia medida, solo fracciones enteras.** La puerta de la 1.2.6 engranaba una cadencia medida a un
+  cuarto bajo el refresco - pero su rama fraccional (2 y 3 vsyncs por turnos a un medido de 45 a 54 de un tope
+  de 60 en 120 Hz) reemplazaba la rejilla firme del tope por una alternación que las fotos hechas luego
+  perseguían. Una tasa medida ahora toma la cadencia solo cuando de verdad es fracción entera del refresco (30
+  de 60, 40 de 120); cualquier otra deja la cadencia del tope - o "mostrada al estar lista" - tal como está.
+- **El bloom: igual, y el informe de la 1.2.6 explicado.** El log del X6882 muestra que la cadena 1x angosta
+  corrió limpia - el dibujo de tiles escalados hizo su pipeline, ni un error, el coste por frame igual al de la
+  cadena a escala interna - mientras la app moría en pleno resplandor por el crash de arriba, dos veces seguidas.
+  "Roto" era obra del crash, y el crash está arreglado. El dibujo escalado ahora también dice claramente en el
+  log que hizo su pipeline ("the scaled tile draw made..."), así el próximo log cuenta qué transporte llevaron
+  los tiles del resplandor; MH4N_NARROW_BLOOM=0 en el env= de launch.txt sigue apagando la cadena 1x para un
+  A/B contra la cadena a escala interna de la 1.2.5.
+- Los números de daño son los de la 1.2.6, sin cambios: la geometría del propio mod (la celda de 11.25 de 240,
+  el avance de 0.7 de celda, la pila, la estrella en la esquina superior izquierda del número). Su sesión "no
+  funcionan como deben" es la del crash; si en la 1.2.7 siguen viéndose mal, manda el log y una captura de un
+  golpe - los contadores del renderer del log y la imagen juntos dicen qué parte del dibujo perseguir.
+
+Se instala sobre la 1.2.6-g100. Tu biblioteca de códigos sigue válida.
 
 ## 1.2.6-g100
 

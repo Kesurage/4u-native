@@ -162,7 +162,10 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
             if (s.id == 0 || now - s.queued < 3 * std::max<int64_t>(s.period, 8000000)) continue;
             const EGLint what[] = {kDisplayPresentTime};
             EGLnsecsANDROID shown = 0;
-            const EGLBoolean got = timestamps(display, surface, s.id, 1, what, &shown);
+            // (1.2.7) the pointer read again at the call: the failure path below nulls it while this loop
+            // still walks the ring - a re-read between the guard and here must not reach the call.
+            const EGLBoolean got = timestamps != nullptr ? timestamps(display, surface, s.id, 1, what, &shown)
+                                                         : EGL_FALSE;
             if (got != EGL_TRUE) {  // (1.1.2: the G99's Mali driver answers EGL_BAD_ACCESS to every call - 268 in the
                 // player's log, one every second or two, none ever worked: after 8 in a row the lateness feedback is
                 // given up for this surface, the margin stays at the display's own deadline + 2 ms)
@@ -171,6 +174,12 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
                     __android_log_print(ANDROID_LOG_INFO, "MH4U",
                                         "present: the timestamps query failed %d times: the margin stays at %.1f ms",
                                         timestamps_broken, static_cast<double>(g_margin) / 1e6);
+                    // (1.2.7) DONE with the ring: the loop's guard held the pointer in a register only at its top -
+                    // the body re-reads the global for every remaining entry, and this Mali's driver failed the query
+                    // every frame (EGL_BAD_ACCESS, the X6882's log), so the ninth entry called the null that the
+                    // eighth had just written: SIGSEGV, pc 0, two minutes into every session (1.2.6's crash). The
+                    // break ends the walk; the guard above is false from the next present on.
+                    break;
                 }
                 s.id = 0;
                 continue;
@@ -264,6 +273,7 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
     g_frac_step = 0;  // (fractional cadence off unless this present's cap asks for it)
     const int game_n = mh4n::pacing::g_frame_vblanks.load(std::memory_order_relaxed);
     const uint64_t vblank = mh4n::pacing::g_vblank_period_ns.load(std::memory_order_relaxed);
+    bool paced = false;
     if (game_n > 0 && vblank > 0 && mh4n::pacing::g_vblank_lock_ns.load(std::memory_order_relaxed) >= 0) {
         // The game's frame in the display's periods: its VBlanks at the VBlank's own period. That is the display's when
         // gsp FollowDisplay holds the VBlank on it; when the system runs this app's display at another rate (a 30 FPS
@@ -278,9 +288,22 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         }();
         const double periods = game_n * static_cast<double>(vblank) / static_cast<double>(period);
         const long k = std::lround(periods);
-        if (as_before) n = game_n;
-        else if (k >= 1 && std::fabs(periods - static_cast<double>(k)) <= 0.03 * static_cast<double>(k)) n = static_cast<int>(k);
-    } else if (fps_cap > 0 && fps_cap < refresh * 0.98) {
+        if (as_before) {
+            n = game_n;
+            paced = true;
+        } else if (k >= 1 && std::fabs(periods - static_cast<double>(k)) <= 0.03 * static_cast<double>(k)) {
+            n = static_cast<int>(k);
+            paced = true;
+        }
+        // (1.2.7) else the fall-through below: a game whose VBlank count makes no whole number of the display's
+        // periods - the X6882's log: the panel voted 120 Hz for frame generation, the game held on its VBlank, and
+        // its frames took 1 and 2 VBlanks in turn, so `periods` sat at ~1.5 and this branch left the buffers
+        // unpaced - while the cap's own cadence (60 of 120: 2 vsyncs a frame) knew better. Worse, the frame
+        // generator reads the cadence (n >= 2) to decide whether to make pictures at all: unpaced, it never made
+        // one on that phone (the log's "not making pictures ... not at half the refresh rate or less", 0 of 2950),
+        // and the drops of a GPU-bound game read as raw judder on the 120 Hz panel. The cap's cadence it is.
+    }
+    if (!paced && fps_cap > 0 && fps_cap < refresh * 0.98) {
         // (MH4U_FRAC_PACE=0: the fractional cadence off) A cap that is no whole fraction of the refresh (50 FPS on a
         // 120 Hz panel: 2.4 vsyncs a frame) kept the buffers unpaced before, their spread read as judder. The slots now
         // keep the average: n vsyncs and then n + 1, the part of a vsync carried over the frames (a 3:2 cadence at 50
@@ -322,6 +345,13 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         // turn) at the display's own margin - the worst of both. A game a quarter under its cap keeps each picture
         // shown when ready: the drops stay as short as the frames that made them, and the input reads the sooner.
         // (a whole n still takes it when the rate really is a whole fraction: 30 of 60, 20 of 60, 40 of 120)
+        // (1.2.7) WHOLE FRACTIONS ONLY now: the fractional cadence it chose before (a measured 45 to 54 of a 60
+        // cap on a 120 Hz panel: 2 and 3 vsyncs in turn) replaced the cap's own steady 2 with an alternation the
+        // frame generator's pictures then chased - and the X6882's log shows why the alternation is wrong for a
+        // game under its cap anyway: the frames arrive unevenly, and a fixed 2:3 that holds each buffer for its
+        // slot's whole time adds hold to hold. A measured rate that makes no whole fraction of the refresh now
+        // leaves the branches above alone: the cap's cadence when it chose one (frame generation keeps its steady
+        // grid), "shown when ready" when none did - the drops stay as short as the frames that made them.
         if (moved && measured >= 20.0 && measured < refresh * 0.75 &&
             (n == 1 || (fps_cap > 0 && measured < fps_cap * 0.9))) {
             const double exact = refresh / measured;
@@ -329,9 +359,6 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
             if (std::fabs(refresh / k - measured) <= 0.02 * measured) {
                 n = k;
                 g_frac_step = 0.0;
-            } else if (exact >= 1.15) {
-                n = static_cast<int>(exact);
-                g_frac_step = exact - static_cast<double>(n);
             } else if (n == 1) {
                 // (a rate with no cadence to give: only when the branches above left the buffers unpaced - a
                 // cadence already in force is never un-paced by a measurement that cannot better it)
