@@ -143,8 +143,10 @@ void SetGameAddresses(std::vector<std::pair<u32, u32>> table);
 u32 GameAddress(u32 usa_address);
 
 // The id file beside a code library (libmh4u_code_native.so: libmh4u_code_native.id), its first word; empty when
-// there is none.
+// there is none. (1.2.10) the file rewritten from the library itself: a .id that disagrees with the .so's own
+// rc_library_id (a builder's two halves from two trees, as 1.2.9's did) is healed from the .so, the truth.
 std::string ReadLibraryIdFile(const std::string& library_path);
+void WriteLibraryIdFile(const std::string& library_path, const std::string& id_text);
 
 // ---- failures and handlers --------------------------------------------------------------------
 

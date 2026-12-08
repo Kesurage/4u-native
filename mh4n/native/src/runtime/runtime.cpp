@@ -357,12 +357,18 @@ bool Runtime::CheckLibraryBuild(const CodeLibrary& library, const std::string& p
     if (!library.LibraryId().empty()) {
         const std::string beside = ReadLibraryIdFile(path);
         if (!beside.empty() && beside != library.LibraryId()) {
+            // (1.2.10) the .so is the truth of what was built; the .id file beside it is a note that
+            // can go stale (1.2.9's builder wrote one half from one tree and the other from another:
+            // the app refused its own product and asked for a rebuild that reproduced the same
+            // mismatch, two hours each, forever). The library is not rejected for the note's sake:
+            // the note is rewritten from the library, and the game goes on. The other checks below
+            // (the text's CRC, the mod's extension) still have their say.
             MH4N_LOG(Error, kLog,
                      "the code library {} and the .id file beside it come from different builds (the library's id is "
-                     "{}, the .id file says {}): copy the .so and the .id of the same build together, made with this "
-                     "version's tools, and don't use a library someone else made",
+                     "{}, the .id file said {}): the .id file is rewritten from the library, which says of itself "
+                     "what was built",
                      path, library.LibraryId(), beside);
-            return false;
+            WriteLibraryIdFile(path, library.LibraryId());
         }
     }
     if (library.ExtSize() != 0) {

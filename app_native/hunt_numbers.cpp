@@ -293,8 +293,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 const ImU32 colour = d.kind == Port::HuntAids::kHitWeak   ? kWildsGold
                                      : d.kind == Port::HuntAids::kHitHard  ? kWildsGrey
                                      : d.kind == Port::HuntAids::kHitFixed ? kWildsWhite
-                                     : d.kind == Port::HuntAids::kHitStatus ? kWildsGrey
-                                                                           : kWildsWhite;
+                                                                          : kWildsWhite;
                 const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
                 // (1.2.8) the crit's marks at the mod's own anchor, its layout math kept exactly: the effects
                 // ride the digits' own frame - the null's scale (the pop included) carries them together - and
@@ -304,7 +303,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 // bottom edge sat at the digits' centre line, a pink blob over them) - that one sign was the
                 // whole difference from the mod's picture. The mod shows the marks for a critical hit only
                 // (dmg_hit's FLAG_CRIT, a hunter's hit); fixed damage has no crit word, so it draws none.
-                if (d.crit > 0 && d.kind != Port::HuntAids::kHitFixed && d.kind != Port::HuntAids::kHitStatus) {
+                if (d.crit > 0 && d.kind != Port::HuntAids::kHitFixed) {
                     const float half = box * .5f;
                     const float ex = d.x - half + .05f * cell;
                     const float ey = d.y - (.5f - .05f) * cell;
@@ -352,7 +351,6 @@ void hunt_numbers_draw(const SDL_FRect& top) {
             colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 208, 42, 0)
                      : d.kind == Port::HuntAids::kHitHard  ? IM_COL32(190, 196, 210, 0)
                      : d.kind == Port::HuntAids::kHitFixed ? IM_COL32(235, 72, 58, 0)
-                     : d.kind == Port::HuntAids::kHitStatus ? IM_COL32(170, 174, 186, 0)
                                                            : IM_COL32(252, 252, 252, 0);
         // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
         const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f

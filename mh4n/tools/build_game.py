@@ -81,6 +81,11 @@ from recomp.analysis import Image  # noqa: E402
 # What a code library's code depends on (code_library_id): the translator, the runtime it is compiled with and the tables of
 # config/ it is translated with (functions, hook points, tunables). A change to any of them makes a library of another kind,
 # whatever the game: every player makes theirs again, and the native app (GameFolderActivity) says so before it starts.
+# (1.2.10) this list is frozen: it hashes the files, so much as touching it - adding, removing, reordering - churns
+# the id and refuses every library ever made, the good ones from before included. The build's own orchestration
+# (build_game.py, phone_build.py: its guards and checks) stays out of it on purpose: those files change what the
+# build CHECKS, not what the translated code depends on. 1.2.9 proved the cost both ways - two bad addresses in
+# hooks.txt churned the id, and the guards written to catch them churned it again.
 ID_FILES = ["tools/recompile.py", "tools/build_function_table.py", "tools/recomp/analysis.py", "tools/recomp/arm.py",
             "tools/recomp/build.py", "tools/recomp/emit.py", "tools/recomp/insn.py", "tools/recomp/thumb.py",
             "tools/recomp/runtime/recomp.h", "tools/recomp/runtime/rc_dll.c", "tools/recomp/runtime/android/fenv.h",
@@ -118,6 +123,48 @@ def pc_library_name(deterministic: bool = False) -> str:
 def id_path(library: str) -> str:
     """The id file beside a library: libmh4u_code_native.so -> libmh4u_code_native.id."""
     return os.path.splitext(library)[0] + ".id"
+
+
+def library_id_of(library: str) -> str | None:
+    """(1.2.10) The id a built library says of itself: the rc_library_id string in its dynsym
+    (what the app reads, GameFolderActivity.idInside / runtime.cpp LibraryId), found with a
+    plain read of the ELF - no dlopen at build time. None when it says nothing (a library from
+    before the symbol existed)."""
+    try:
+        with open(library, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    want = b"rc_library_id"
+    if data[:5] != b"\x7fELF\x02":
+        return None
+    e_shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    e_shentsize, _, e_shnum = struct.unpack_from("<HHH", data, 0x3a)
+    for i in range(e_shnum):
+        at = e_shoff + i * e_shentsize
+        if struct.unpack_from("<I", data, at + 4)[0] != 11:  # SHT_DYNSYM
+            continue
+        link = struct.unpack_from("<I", data, at + 0x28)[0]
+        ls = e_shoff + link * e_shentsize
+        str_off = struct.unpack_from("<Q", data, ls + 0x18)[0]
+        str_size = struct.unpack_from("<Q", data, ls + 0x20)[0]
+        sym_off = struct.unpack_from("<Q", data, at + 0x18)[0]
+        sym_size = struct.unpack_from("<Q", data, at + 0x20)[0]
+        for k in range(sym_off, sym_off + sym_size, 24):
+            name, _info, _other, shndx, val, _size = struct.unpack_from("<IBBHQQ", data, k)
+            if not name or name + len(want) + 1 > str_size:
+                continue
+            if data[str_off + name:str_off + name + len(want)] != want:
+                continue
+            if data[str_off + name + len(want)] != 0:
+                continue
+            ss = e_shoff + shndx * e_shentsize
+            sec_addr = struct.unpack_from("<Q", data, ss + 0x10)[0]
+            sec_off = struct.unpack_from("<Q", data, ss + 0x18)[0]
+            at_val = sec_off + val - sec_addr
+            end = data.find(b"\x00", at_val)
+            return data[at_val:end].decode("ascii", "replace").strip()
+    return None
 
 
 def library_name(program_id: int, native: bool = False, deterministic: bool = False) -> str:
@@ -393,8 +440,20 @@ def compile_library(args, out: str, program_id: int, modes: list[str]) -> tuple[
                        [rbuild.DLL_GLUE], cc=cc, extra_flags=["-fvisibility=hidden"], android=args.android)
     print(f"code library: {lib}")
     if (args.android or args.pc) and args.native:  # (the native app checks it: GameFolderActivity, MH4U.exe)
+        want = code_library_id(True, args.deterministic, pc=args.pc)
+        # (1.2.10) the .so says its own id in its rc_library_id string (tools/game_version.py):
+        # verify the linked library really embeds the id the .id file claims, before any of the
+        # pair is installed. 1.2.9 shipped a pair whose two halves disagreed - the app refused
+        # its own builder's product and asked for a rebuild that reproduced the same mismatch,
+        # two hours at a time. The .so is the truth of what was built; the .id is written from
+        # it, never the other way round.
+        got = library_id_of(lib)
+        if got is not None and got != want:
+            raise SystemExit(f"the library at {lib} embeds the id {got}, but these tools make {want}: "
+                              "the .so beside it is from another build (stale objects in the work folder). "
+                              "Delete the work folder and build again.")
         with open(id_path(lib), "w", encoding="ascii") as f:
-            f.write(code_library_id(True, args.deterministic, pc=args.pc) + "\n")
+            f.write(want + "\n")
         print(f"its id, for the app: {id_path(lib)}")
     return lib, name
 
@@ -616,6 +675,18 @@ def main(argv=None) -> int:
     res = recompile.recompile(img, entries, out, data_segments=segs, title_id=program_id,
                               hooks=hooks, tunables=tunables, log=lambda m: print(m, flush=True))
     print(f"{res['report']['functions']} functions, {res['report']['hook_points']} hook points")
+    # (1.2.10) a hook that is not a function start stops the build here, in the first minutes:
+    # 1.2.9 let it through as a warning, the library was translated and linked, and its id matched
+    # nothing the app would accept - every rebuild reproduced the same mismatch, two hours each.
+    # No library is better than a library the app refuses forever. (The check lives here, in the
+    # orchestrator, not in recompile.py: that file is hashed into the library id, and touching it
+    # churns the id - the very thing these guards are for.)
+    fatal = [p for p in res["problems"] if ": not a function" in p and p.startswith("hook ")]
+    if fatal:
+        for p in fatal:
+            print(f"  error: {p}")
+        raise SystemExit("a hook point in config/hooks.txt is not a function start in this code: "
+                          "fix its address (find it in THIS binary first), or take it out")
     for p in res["problems"]:
         print(f"  warning: {p}")
     # what the runtime is told about the game version (beside the recompiled code, which recompile() keeps clean)

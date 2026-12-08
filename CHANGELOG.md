@@ -2,6 +2,33 @@
 
 [Español más abajo](#español)
 
+## 1.2.10-g100
+
+The crash loop fixed at its root, and the builder can never do it again. **No new code library is needed** - the one
+your last build made (the two hours) is exactly what this version wants; if the game still complains about the pair,
+it heals it by itself now (details below).
+
+- **What broke (and why it kept asking to rebuild):** 1.2.9 added two hook points whose addresses I took from another
+  project's Ghidra naming of the game - in THIS binary the whole region around them is one giant function, so they were
+  never function starts. The builder warned ("not a function"), dropped them, and translated different code - which
+  changed the library id. The app then refused the library the builder itself had just made, asked for a rebuild, and
+  the rebuild produced the same mismatch, two hours at a time, forever. Your log had the whole story in it (the
+  "40572 functions, 32 hook points" line and the two warnings under it). 1.2.9's exact-damage experiment is out; the
+  numbers are back on the 1.2.8 path (values, colours and animations as they were in the game you played today at
+  16:18, before the update).
+- **The library id is what 1.2.8 wanted again** (`51688f774b3719c6`): the two bad hook points are gone from
+  config/hooks.txt, so the tools make the same library they made before 1.2.9. The .so your last build left on the
+  phone embeds exactly that id - the game loads it as it is.
+- **If the .so and its .id file still disagree** (the state the crash loop left: a .so from one tree, a .id from
+  another), the game no longer refuses them: it rewrites the .id file from what the .so says of itself (the .so is
+  the truth of what was built), logs it, and goes on.
+- **The builder cannot ship a broken pair again:** a hook point that is not a function start is now a fatal error in
+  the first minutes of a build (not a warning under two hours of compiling); the builder verifies that the library
+  it links really embeds the id the .id file claims, before any of the pair is installed; and the installer checks
+  the pair one last time. A bad address now costs minutes, not an evening.
+
+It installs over 1.2.9-g100. Nothing to rebuild: the code library from your last build is the one this version runs.
+
 ## 1.2.9-g100
 
 The numbers exact (each hit its own value, straight from the game), frame generation that cannot deadlock off any
@@ -1289,6 +1316,33 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.10-g100
+
+El bucle de crashes arreglado de raíz, y el creador ya no puede volver a hacerlo. **NO HACE FALTA ninguna biblioteca
+de códigos nueva** - la que dejó tu último armado (las dos horas) es justo la que esta versión quiere; y si el juego
+todavía se queja de la pareja, la sana él solo ahora (los detalles abajo).
+
+- **Qué se rompió (y por qué pedía rearmar sin parar):** la 1.2.9 añadió dos puntos de gancho cuyas direcciones tomé
+  del nombrado Ghidra de otro proyecto del juego - en ESTE binario toda la región alrededor de ellos es una función
+  gigante, así que nunca fueron inicios de función. El armador avisó ("not a function"), los soltó, y tradujo otro
+  código - lo que cambió el id de la biblioteca. La app entonces rechazó la biblioteca que su propio armador acababa
+  de hacer, pidió rearmarla, y el rearmado producía el mismo desacuerdo, dos horas cada vez, para siempre. Tu registro
+  tenía la historia entera (la línea "40572 functions, 32 hook points" y los dos avisos debajo). El experimento de
+  daño exacto de la 1.2.9 queda fuera; los números vuelven al camino de la 1.2.8 (valores, colores y animaciones
+  como en el juego que jugaste hoy a las 16:18, antes de la actualización).
+- **El id de biblioteca vuelve a ser el que la 1.2.8 quería** (`51688f774b3719c6`): los dos puntos malos salieron de
+  config/hooks.txt, así que las herramientas hacen la misma biblioteca que hacían antes de la 1.2.9. El .so que tu
+  último armado dejó en el teléfono trae dentro exactamente ese id - el juego lo carga tal cual.
+- **Si el .so y su archivo .id siguen en desacuerdo** (el estado en que dejó el bucle: un .so de un árbol, un .id de
+  otro), el juego ya no los rechaza: reescribe el .id con lo que el .so dice de sí mismo (el .so es la verdad de lo
+  que se construyó), lo anota, y sigue.
+- **El armador no puede volver a entregar una pareja rota:** un punto de gancho que no es inicio de función es ahora
+  un error fatal en los primeros minutos de un armado (no un aviso debajo de dos horas de compilar); el armador
+  verifica que la biblioteca que enlaza trae de verdad el id que el archivo .id declara, antes de instalar nada; y el
+  instalador comprueba la pareja una última vez. Una dirección mala cuesta minutos ahora, no una tarde.
+
+Se instala sobre la 1.2.9-g100. Nada que rearmar: la biblioteca de tu último armado es la que esta versión ejecuta.
 
 ## 1.2.9-g100
 

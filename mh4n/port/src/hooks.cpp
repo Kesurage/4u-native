@@ -4166,10 +4166,6 @@ constexpr Hook HOOKS[] = {
     {0x0065c18c, "aQuest::playing", QuestPlaying},
     {0x00ae65a4, "nLayout::objectConstants", LayoutObjectConstants},
     {0x00b92e24, "QuestHud::updatePanels", QuestPanels},
-    // (1.2.9) the damage numbers' exact hits (hunt_aids.cpp): monster_hit_damage's own r2 is the hit's final
-    // damage as the game dealt it; the damage step's health changes carry poison, blast and the mount.
-    {0x00921f74, "monster_hit_damage", HuntAids::MonsterHitDamage},
-    {0x00920104, "uEnemy::damageStep", HuntAids::EnemyDamageStep},
     {0x00827524, "uEnemy::netReceive", Online::EmReceive},
     {0x002bc238, "uBloomFilter::render", FilterRender},
     {0x003b0804, "uMotionBlurFilter::render", FilterRender},

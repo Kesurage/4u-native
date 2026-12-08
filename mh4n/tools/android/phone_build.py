@@ -367,8 +367,16 @@ def first_code_mod(mods_dir: str) -> str | None:
 
 def install(lib: str, dest_dir: str) -> str:
     """The library and its .id into the player's folder, each written beside its place first and then renamed: a cut
-    leaves the old pair or the new one, never half of one."""
-    pairs = [(lib, os.path.join(dest_dir, LIBRARY)), (build_game.id_path(lib), os.path.join(dest_dir, build_game.id_path(LIBRARY)))]
+    leaves the old pair or the new one, never half of one. (1.2.10) the pair is verified first: the .so's own
+    rc_library_id (build_game.library_id_of) must be the id the .id file carries - 1.2.9 installed a pair whose
+    halves disagreed, and the app refused its own builder's product forever after."""
+    beside = build_game.id_path(lib)
+    want = open(beside, encoding="ascii").read().strip() if os.path.exists(beside) else ""
+    got = build_game.library_id_of(lib)
+    if want and got is not None and got != want:
+        raise SystemExit(f"the built library embeds the id {got}, but its .id file says {want}: "
+                          "not installed. Delete the work folder and build again")
+    pairs = [(lib, os.path.join(dest_dir, LIBRARY)), (beside, os.path.join(dest_dir, build_game.id_path(LIBRARY)))]
     for src, dst in pairs:
         part = dst + ".part"
         shutil.copyfile(src, part)

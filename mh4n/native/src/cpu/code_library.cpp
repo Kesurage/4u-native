@@ -236,6 +236,21 @@ std::string ReadLibraryIdFile(const std::string& library_path) {
     return word;
 }
 
+// (1.2.10) the .id file rewritten from the library itself (runtime.cpp CheckLibraryBuild): a pair whose halves
+// disagreed - the .so built from one tree, the .id written from another, as 1.2.9's builder did - must not keep
+// the game from starting; the .so is the truth of what was built.
+void WriteLibraryIdFile(const std::string& library_path, const std::string& id_text) {
+#if defined(_WIN32)
+    std::filesystem::path id = ResolvePath(std::filesystem::path(ToWide(library_path)));
+#else
+    std::filesystem::path id = ResolvePath(std::filesystem::path(library_path));
+#endif
+    id.replace_extension(".id");
+    std::ofstream out(id, std::ios::trunc);
+    out << id_text << "\n";
+    out.flush();
+}
+
 CodeLibrary::~CodeLibrary() {
     if (handle_) {
         CloseLibrary(handle_);
