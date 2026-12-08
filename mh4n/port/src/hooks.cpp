@@ -917,9 +917,10 @@ void Frame(RCtx* ctx, RFunc original) {
     Presence::Frame(ctx);  // (where the player is, for the PC app's Discord Rich Presence: presence.cpp)
 #endif
     WeaponTree::Frame(ctx);  // (the Smithy's weapon tree: weapon_tree.cpp)
-    if (options.trace_filters) {
-        TraceFilters();
-    }
+    // (1.3.0) the filters' trace runs ALWAYS (TraceFilters keeps its own change gate, and the bloom's
+    // once-a-session Info line goes out even with the trace off): a report of "the bloom is buggy" is
+    // answered from any log, not only one taken with the trace rows on.
+    TraceFilters();
     if (options.trace_every == 0 || frames % options.trace_every != 0) {
         return;
     }
@@ -2254,6 +2255,7 @@ static_assert(std::size(SCREEN_FILTERS) <= 32);
 u32 filters_drawn = 0, filters_skipped = 0;  // bits: SCREEN_FILTERS index, since the last log line
 u32 filters_logged = 0xFFFFFFFF, skipped_logged = 0xFFFFFFFF;
 double filters_since = 0;
+bool bloom_logged = false;  // (1.3.0) the bloom's once-a-session Info line has gone out
 
 /// render(this, cDraw*) of a screen filter class.
 void FilterRender(RCtx* ctx, RFunc original) {
@@ -2489,6 +2491,18 @@ void TraceFilters() {
     const double now = EmulatedSeconds();
     if (now - filters_since < 1.0) {
         return;
+    }
+    // (1.3.0) the bloom's word, ONCE, at Info and unconditionally (not under the trace): a report of
+    // "the bloom is buggy" is answered from any user's log alone. The line says whether the engine's
+    // bloom ran this session (drawn: the chain drew, the game's own glow as a 3DS draws it) or was
+    // skipped (off by the row), so the next report names its own cause without a round trip. Only
+    // the first time per session: one line, not one a second.
+    if (!bloom_logged && (filters_drawn & 1u) != 0) {
+        LogInfo("the engine's bloom drew this session (the game's own chain, at the internal scale)");
+        bloom_logged = true;
+    } else if (!bloom_logged && (filters_skipped & 1u) != 0) {
+        LogInfo("the engine's bloom is off (the row says off): it never drew this session");
+        bloom_logged = true;
     }
     if (filters_drawn != filters_logged || filters_skipped != skipped_logged) {
         LogInfo("screen filters at {:.1f} s: {}{}", now, FilterNames(filters_drawn),

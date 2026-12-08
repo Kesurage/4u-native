@@ -2,6 +2,40 @@
 
 [Español más abajo](#español)
 
+## 1.3.0-g100
+
+The colours are back, and this one is my fault, said plainly. Plus: every log now
+answers the questions a report asks.
+
+- **The colours and the crit's star, fixed at the root.** 1.2.12 gave the numbers
+  their exact values and, doing it, broke what coloured them: the exact path I
+  added forced every counter-explained number to plain white or grey and skipped
+  the whole classification - the part's word (gold a soft part, grey a hard one),
+  the flat-run test (red, a shelling), the crit's star, the size ladder. Since most
+  hits are counter-explained, nearly every number on the screen went white: "the
+  colours/animation does not work", exactly. This build runs the FULL
+  classification on every exact number, the same code the health-delta path runs:
+  the part baselines are fed by the exact values (a head combo builds the head's
+  baseline and shows gold on every hit, as in Wilds), a flat run still says fixed
+  damage red, a hit over the part's own baseline still carries the star, and the
+  size ladder works again. The pop, the rise, the fade and the stack were never
+  gone - they were all there in 1.2.12, waiting for kinds that never came.
+- **The bloom: the code is verified, and the log will now say.** The engine's
+  bloom path is unchanged since 1.2.8 (the game's own chain, drawn at the internal
+  scale; the row in the app's settings is live). What was missing is proof of what
+  actually runs on YOUR phone: from this build, the log says once per session
+  whether the engine's bloom drew or was off ("the engine's bloom drew this
+  session" / "is off: it never drew"). If it still reads wrong after this build,
+  send log.txt and the line is already there - no round trip, no guessing.
+- **The lag: the fix is in 1.2.12, and it needs testing, not another change.** The
+  regression was mine in 1.2.11 (the picture generator forgot its give-up on any
+  menu open and re-armed the retry churn); 1.2.12 made the give-up stand for its
+  quest. If it still lags on 1.2.12+: the [FrameGen] lines in log.txt name the
+  cause - send them. And one thing said plainly: when the generator gives up, the
+  game's own pictures run for the rest of that quest. That is the fix working -
+  the phone cannot draw the game and the made pictures both at once, and the
+  honest answer is to stop trying, not to keep paying for pictures it throws away.
+
 ## 1.2.12-g100
 
 The exact hit values, at last - read from the game's own booking of them, no hooks, no library
@@ -1374,6 +1408,42 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.0-g100
+
+Los colores volvieron, y esta fue mi culpa, dicho sin rodeos. Y ahora cada registro
+responde lo que un reporte pregunta.
+
+- **Los colores y la estrella del crítico, arreglados de raíz.** 1.2.12 les dio a
+  los números sus valores exactos y, al hacerlo, rompió lo que los coloreaba: la
+  ruta exacta que agregué forzó cada número explicado por contadores a blanco o
+  gris planos y se saltó toda la clasificación - la palabra de la parte (dorado una
+  parte blanda, gris una dura), la prueba de racha plana (rojo, un disparo), la
+  estrella del crítico, la escala del tamaño. Como la mayoría de los golpes son
+  explicados por contadores, casi todos los números en pantalla quedaron en blanco:
+  "los colores/animación no funcionan", exacto. Esta versión corre la clasificación
+  COMPLETA sobre cada número exacto, el mismo código que corre la ruta de la salud:
+  las líneas base de las partes se alimentan de los valores exactos (un combo a la
+  cabeza construye la línea base de la cabeza y muestra dorado en cada golpe, como
+  en Wilds), una racha plana sigue diciendo daño fijo en rojo, un golpe sobre la
+  línea base de la parte sigue llevando la estrella, y la escala vuelve a funcionar.
+  El pop, la subida, el desvanecido y la pila nunca se fueron - estaban todos en
+  1.2.12, esperando clases que nunca llegaron.
+- **El bloom: el código está verificado, y el registro lo dirá.** La ruta del bloom
+  del motor no cambia desde 1.2.8 (la cadena propia del juego, dibujada a la
+  escala interna; la fila en los ajustes es en vivo). Lo que faltaba era prueba de
+  lo que corre en TU teléfono: desde esta versión, el registro dice una vez por
+  sesión si el bloom del motor dibujó o estuvo apagado. Si sigue viéndose mal,
+  manda log.txt y la línea ya está ahí - sin idas y vueltas, sin adivinar.
+- **El lag: el arreglo está en 1.2.12, y necesita pruebas, no otro cambio.** La
+  regresión fue mía en 1.2.11 (el generador olvidaba su rendición al abrir
+  cualquier menú y rearmaba el dar vueltas); 1.2.12 hizo que la rendición valga
+  por su misión. Si sigue lagueando en 1.2.12+: las líneas [FrameGen] de log.txt
+  nombran la causa - mándalas. Y algo dicho sin rodeos: cuando el generador se
+  rinde, las imágenes propias del juego corren el resto de esa misión. Eso es el
+  arreglo funcionando - el teléfono no puede dibujar el juego y las imágenes
+  fabricadas a la vez, y la respuesta honesta es dejar de intentarlo, no seguir
+  pagando por imágenes que tira a la basura.
 
 ## 1.2.12-g100
 

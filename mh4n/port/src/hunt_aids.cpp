@@ -615,12 +615,13 @@ void Frame(RCtx* ctx) {
             if (placed) {
                 for (int k = 0; k < 3; ++k) offset[k] = hit[k] - center[k];
             }
-            // ── (1.2.12) the exact path taken: one number per region that booked damage this frame, each with
-            // the game's own value for it. The kinds: a region's damage with UNIT_HIT moved is a hunter's hit
-            // (kHitNormal, the part's word colours it as before); the game's own steps keep their 1.2.11 kinds.
-            // The `exact` split is what fixes the two complaints no health-delta could: two hits in one frame
-            // are two numbers (the regions booked them separately), and a one-shot's overkill shows the hit's
-            // true damage (the counters hold it whatever the health had left).
+            // ── (1.3.0) the exact path taken: one number per region that booked damage this frame, each with the
+            // game's own value for it. THE FULL CLASSIFICATION RUNS ON EVERY ONE OF THEM, exactly as the
+            // health-delta path's does below (1.2.12 shipped the exact split with kind forced to Normal/Status:
+            // every counter-explained number rendered plain white or grey - the gold, the grey of a hard part,
+            // the red of fixed damage and the crit's star all went dead the day the exact values arrived. That
+            // was this build's whole complaint, "the colours/animation does not work", and it was mine: the
+            // values got better and the words went with the old path nobody ran any more).
             if (exact) {
                 // the region values, in order, with the world place the frame's hits landed at (UNIT_HIT is
                 // the frame's last hit; the numbers stack by the app's own stack rule as they rise together)
@@ -629,7 +630,48 @@ void Frame(RCtx* ctx) {
                     if (v <= 0 || v >= 10000) continue;
                     Dealt e = d;  // the place, the monster, the times of the frame's drop
                     e.number.value = v;
-                    e.number.kind = placed ? kHitNormal : kHitStatus;
+                    // ── the same classification the fallback path runs, verbatim in shape: the part's word
+                    // (gold a soft part, grey a hard one), the flat run (red, a shelling), the crit (the star).
+                    // The baselines (s->ema, s->place_ema) are fed by these same values, so a head combo on the
+                    // exact path builds the head's baseline exactly as it did on the health-delta one.
+                    const double ev = v;
+                    if (status) {
+                        e.number.kind = kHitStatus;  // (the game's own step: UNIT_HIT unmoved while health fell)
+                    } else {
+                        s->ema = s->ema > 0 ? s->ema * 0.9 + ev * 0.1 : ev;
+                        ++s->hits;
+                        const double dx = offset[0] - s->place[0], dy = offset[1] - s->place[1],
+                                     dz = offset[2] - s->place[2];
+                        const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 14400.0;
+                        double part = ev;
+                        if (same) {
+                            s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + ev * 0.3 : ev;
+                            ++s->place_hits;
+                            part = s->place_ema;
+                        } else {
+                            std::memcpy(s->place, offset, sizeof offset);
+                            s->place_ema = ev, s->place_hits = 1;
+                        }
+                        const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
+                        e.number.kind = part_ready && run_ready && part > s->ema * 1.15 ? kHitWeak
+                                        : part_ready && run_ready && part < s->ema * 0.85 ? kHitHard
+                                                                                         : kHitNormal;
+                        if (part_ready) {
+                            const double spread =
+                                s->place_max > 0 ? s->place_max / std::max(s->place_min, 1.0) : 1.0;
+                            if (spread < 1.08 && part < s->ema * 1.05) e.number.kind = kHitFixed;
+                            s->place_min = same ? std::min(s->place_min > 0 ? s->place_min : ev, ev) : ev;
+                            s->place_max = same ? std::max(s->place_max, ev) : ev;
+                        }
+                        if (part_ready && s->place_ema > 0) {
+                            if (ev > s->place_ema * 1.2) e.number.crit = 1;
+                            else if (ev < s->place_ema * 0.8) e.number.crit = -1;
+                        }
+                    }
+                    const double ev2 = e.number.value;
+                    const float damage_k =
+                        static_cast<float>(std::clamp((std::log10(std::max(ev2, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
+                    e.number.scale = 0.9f + damage_k * 1.0f;
                     if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(e.world[0] + e.world[1] + e.world[2])) {
                         if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
                         dealt.push_back(e);
@@ -791,8 +833,14 @@ void Frame(RCtx* ctx) {
             d.number.shown = camera.known && Project(camera, d.world, &d.number.x, &d.number.y);
             out.push_back(d.number);
             if (options.trace) {  // (every frame it lasts: tests draw it on the runner's screenshots, tools of out/)
-                Log(fmt::format("hunt aids: f{} number {} {} at {:.4f},{:.4f} age {:.3f}{}", rd32(ctx, FRAME_COUNTER),
+                // (1.3.0) the kind and the crit IN the line: a report of "the colours do not work" is answered
+                // from the log alone - every number says what it was (weak/hard/fixed/status/plain) and whether
+                // it carried the star, so a run of all-plain with the part baselines never settling says its
+                // own fix without another round trip.
+                static const char* KIND_NAMES[] = {"plain", "normal", "weak", "hard", "fixed", "status"};
+                Log(fmt::format("hunt aids: f{} number {} {} at {:.4f},{:.4f} age {:.3f} kind {} crit {}{}", rd32(ctx, FRAME_COUNTER),
                                 d.number.id, d.number.value, d.number.x, d.number.y, (now - d.number.born_ns) / 1e9,
+                                KIND_NAMES[d.number.kind % 6], d.number.crit,
                                 d.number.shown ? "" : " (not on the picture)"));
             }
         }
