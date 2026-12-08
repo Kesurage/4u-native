@@ -631,6 +631,19 @@ void frame_gen_reset() {  // (the textures went with the context: forgotten, not
 }
 
 namespace {
+// (1.2.12) the skip that means the game itself restarted (the title, a save's choice, the creation
+// screens): frame_gen.cpp's own string, compared by pointer - android_main.cpp passes it for the
+// front-end (frame_gen_title_skip), nothing else. A menu or a settings pause is a moment inside a
+// quest, not a restart.
+const char* const kTitleSkip = "the title or a save's choice";
+}  // namespace
+
+// frame_gen.h: the front-end's skip string (android_main.cpp passes this one for the title)
+const char* frame_gen_title_skip() {
+    return kTitleSkip;
+}
+
+namespace {
 // One of the pictures into a BMP (glReadPixels through the passes' framebuffer; rows bottom-up there: the BMP is upright)
 void SaveBmp(const Tex& t, const char* tag) {
     glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
@@ -704,11 +717,13 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     const char* why = skip;
     if (why != nullptr) {
         ++g.n_skip;
-        // (1.2.11) the title (or the settings, the editor) is the "game starts again" of the give-up's own
-        // words: a quest ended, the player walked back out to the title, another begins. The pauses of the
-        // quest before don't follow them in - a new quest gets its own two chances. Without this, one bad
-        // quest (the engine's bloom on a full area) turned the pictures off for the whole session.
-        if (g.pauses != 0 || g.pause_until.time_since_epoch().count() != 0) {
+        // (1.2.12) the reset of 1.2.11 fired on EVERY skip - the settings, a menu, a message - so a quest
+        // that had honestly given up (the phone cannot draw the game and the made pictures both) armed
+        // itself again the moment any menu opened, and the retry churn the give-up had ended came right
+        // back with it: the player's "performance is worse now". A menu pause is no restart; the give-up
+        // is for the quest, and its count stands. What DOES reset it is the title (a quest ended, the
+        // player walked out, another begins), which alone is named below.
+        if (skip == kTitleSkip && (g.pauses != 0 || g.pause_until.time_since_epoch().count() != 0)) {
             g.pauses = 0, g.pause_until = {}, g.pause_why = nullptr;
             g.slow = 0, g.avg_ms = 0;
         }

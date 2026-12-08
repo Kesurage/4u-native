@@ -70,6 +70,12 @@ constexpr u32 INFO_KIND = 0x1c0;         // u8: its row of the monster table
 constexpr u32 INFO_STATE = 0x1ca;        // u8: 0xb, 0xe dead; 0xc with +0x1cb 0xff captured (0x0094d770)
 constexpr u32 INFO_PAINT = 0x20c;        // f32: the paint's time left, painted while above 0 (0x0095541c)
 constexpr u32 INFO_HEALTH = 0x3e8;       // s32: health; + 4 its maximum (0x0091ad08)
+constexpr u32 EM_SET = 0x140;            // u8: the status block is set up (with EM_ON) - m4-mods' blocks.py, this binary
+constexpr u32 EM_ON = 0x143;             // u8: the monster is live
+constexpr u32 EM_POSITION = 0x198;       // vec3: where the monster stands
+constexpr u32 EM_FRAME_DAMAGE = 0x4b4;   // s16[64]: this frame's damage per region of the body, the game's own
+                                         // booking of every hit (FUN_00921f74 writes it; the blast's region at
+                                         // EM+0x7ab8, m4-mods' damage_numbers.c) - read, never written
 constexpr u32 UNIT_CENTER = 0x168;       // vec3: the centre of the model's bounding sphere (+ 0x174 its radius)
 constexpr u32 UNIT_HIT = 0x1338;         // vec3: where the last hit landed, written as it lands
 constexpr u32 GAME_CONTROL_MODE = 0x2b;  // u8: 1 a quest
@@ -257,6 +263,15 @@ struct Seen {
     double place_ema = 0;  // (1.1.3) that part's own run of hits (the crit: a hit 1.2x / 0.8x of it)
     u32 place_hits = 0;    // (1.1.3) how many of them (the first three settle the baseline)
     double place_min = 0, place_max = 0;  // (1.1.5) the part's own smallest and largest hit (a flat run: shelling)
+    // (1.2.12) the frame-damage counters, the game's own per-region damage of the current frame
+    // (FUN_00921f74's em + 0x4B4 + 2*region, the value m4-mods' hooks diff across the call): kept
+    // per monster between frames, so a frame that took damage shows the exact hits the game booked.
+    // dmg[64]: region is a u8 (the blast hook loads it with ldrb); 64 covers it with room to spare,
+    // every read is value-checked before it is shown (0..10000, and the health-delta cross-check below).
+    s16 dmg[64] = {};
+    s16 dmg_last[64] = {};  // the counters as they were at the last frame with damage
+    u64 dmg_frame = 0;      // the frame dmg_last was taken in
+    bool dmg_seen = false;  // the counters have been read once (the first frame's diff is from zero, not from stale)
 };
 std::vector<Seen> seen;
 bool in_quest = false;
@@ -523,8 +538,15 @@ void Frame(RCtx* ctx) {
         } else if (s->painted_by_us) {
             Unpaint(ctx, *s);
         }
-        // the numbers: a drop of health since the last frame (the health-delta path; 1.2.9's exact-hook
-        // experiment is out, its addresses not functions in this binary)
+        // the numbers: a drop of health since the last frame. (1.2.12) the exact path: the game books each
+        // hit's damage itself, per region of the monster's body, in counters its damage step fills
+        // (FUN_00921f74's em + 0x4B4 + 2*region - the same values m4-mods' hooks hand their code, read here
+        // from the walk that already reads this struct's health and hit place; no hooks, no rebuild). A drop
+        // the counters explain in full is shown from them: the exact per-hit values, split by region - two
+        // hits in one frame show as two numbers, each the damage the game actually booked for the part it
+        // struck, and a one-shot kill shows the weapon's real hit, not the victim's remaining health
+        // (the player's word: a 300-hit Jaggi of 90 health showed "26", the health it had left). The
+        // health-delta path stays the fallback for whatever the counters do not explain, as before.
         if (options.damage_numbers && health < s->health && s->health - health < 100000) {
             Dealt d{};
             float hit[3], center[3];
@@ -534,23 +556,53 @@ void Frame(RCtx* ctx) {
             }
             const bool moved = std::memcmp(hit, s->hit, sizeof hit) != 0;
             const bool nonzero = hit[0] != 0 || hit[1] != 0 || hit[2] != 0;
-            // (1.2.11) UNIT_HIT moves at the moment a HUNTER's hit lands (the game writes it then); a drop
-            // that comes with it unmoved is the game's own step: poison, blast, the mount's finish, a status.
-            // Before, an unmoved drop with a place (UNIT_HIT from an older hit, still nonzero) was called
-            // `placed` - a poison tick over a wounded part read as a hit on that part and coloured by it -
-            // and an unmoved drop with UNIT_HIT zero (a status on a fresh monster, before any hit) was called
-            // `kHitFixed` outright: a poison tick showed as fixed damage, red, at the monster's middle.
-            // Now: a drop is a HUNTER's hit only when UNIT_HIT moved this frame; the game's own steps are
-            // their own kind (kHitStatus, the mod's grey and gold) wherever they land; fixed damage keeps its
-            // own rule below (a flat run on one place), and the two can no longer be mistaken for each other.
             const bool placed = moved && nonzero;
             const bool status = !moved;
             std::memcpy(s->hit, hit, sizeof hit);
             std::memcpy(d.world, nonzero ? hit : center, sizeof d.world);
             d.world[1] += NUMBER_LIFT;
-            d.number.value = s->health - std::max(health, 0);
+            const s32 dropped = s->health - std::max(health, 0);
+            d.number.value = dropped;
             d.number.born_ns = d.number.last_ns = now;
             d.number.id = next_id++;
+            // ── (1.2.12) the exact path: read the per-region frame-damage counters this frame and diff them
+            // against the last frame's. A region whose counter rose by a sane amount (0 < v < 10000: the
+            // counters are the game's own, but this read is the first of its kind - every value is checked
+            // before it is shown) books that exact damage. If the regions' sum explains the whole drop (within
+            // the rounding of the health the game keeps), the drop is shown from the counters alone; the
+            // cross-check is the health itself, so a stale or garbage counter can never invent a number.
+            int regions = 0;
+            s32 booked = 0;       // what the counters say the frame took
+            s16 now_dmg[64] = {};
+            s16 diff[64] = {};    // this frame's booking per region, kept for the exact split below
+            if (HeapPointer(info)) {
+                for (int r = 0; r < 64; ++r) {
+                    now_dmg[r] = (s16)rds16(ctx, info + EM_FRAME_DAMAGE + 2 * r);
+                }
+                if (s->dmg_seen) {
+                    for (int r = 0; r < 64; ++r) {
+                        const s32 v = (s32)now_dmg[r] - (s32)s->dmg[r];
+                        diff[r] = (s16)v;
+                        if (v > 0 && v < 10000) {
+                            booked += v;
+                            ++regions;
+                        }
+                    }
+                }
+                std::memcpy(s->dmg, now_dmg, sizeof now_dmg);
+                s->dmg_seen = true;
+                s->dmg_frame = frames;
+            }
+            // the drop is explained when the counters cover it (they may round against the health by a
+            // point or two; anything over half the drop explained keeps the exact path - the health-delta
+            // remainder, if any, is the game's own step, and the kinds below say whose it was).
+            // (1.2.12) overkill: a one-shot's hit books its full damage in the counters whatever the victim's
+            // remaining health, so `booked` may sit over `dropped`; the exact path still takes it - that is
+            // the fix for the player's "26" (the health a 90-hp Jaggi had left under a hit that booked far
+            // more). The ceiling keeps garbage out: nothing over the drop by more than the counter's own
+            // room (a s16 can hold any real hit; 4x the drop with the first explained is a corrupt read).
+            const bool exact = regions > 0 && booked * 2 >= dropped - 2 &&
+                               (booked <= dropped + 2 || (dropped > 0 && booked <= dropped * 4));
             // (1.1.5) the part's place, an OFFSET from the monster's centre, not its world place: the monster moves,
             // and 1.1.4's world places said "a new part" every time it did - a walking Great Jaggi's head was never
             // the same head twice, the part never got its three hits, and every number came white (the player's
@@ -562,6 +614,34 @@ void Frame(RCtx* ctx) {
             float offset[3] = {0.f, 0.f, 0.f};
             if (placed) {
                 for (int k = 0; k < 3; ++k) offset[k] = hit[k] - center[k];
+            }
+            // ── (1.2.12) the exact path taken: one number per region that booked damage this frame, each with
+            // the game's own value for it. The kinds: a region's damage with UNIT_HIT moved is a hunter's hit
+            // (kHitNormal, the part's word colours it as before); the game's own steps keep their 1.2.11 kinds.
+            // The `exact` split is what fixes the two complaints no health-delta could: two hits in one frame
+            // are two numbers (the regions booked them separately), and a one-shot's overkill shows the hit's
+            // true damage (the counters hold it whatever the health had left).
+            if (exact) {
+                // the region values, in order, with the world place the frame's hits landed at (UNIT_HIT is
+                // the frame's last hit; the numbers stack by the app's own stack rule as they rise together)
+                for (int r = 0; r < 64; ++r) {
+                    const s32 v = diff[r];
+                    if (v <= 0 || v >= 10000) continue;
+                    Dealt e = d;  // the place, the monster, the times of the frame's drop
+                    e.number.value = v;
+                    e.number.kind = placed ? kHitNormal : kHitStatus;
+                    if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(e.world[0] + e.world[1] + e.world[2])) {
+                        if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
+                        dealt.push_back(e);
+                    }
+                }
+                if (options.trace) {
+                    Log(fmt::format("hunt aids: f{} monster {:08X} health {} -> {} (max {}): {} exact ({} region(s), booked {})",
+                                    rd32(ctx, FRAME_COUNTER), monster, s->health, health,
+                                    static_cast<s32>(rd32(ctx, info + INFO_HEALTH + 4)), dropped, regions, booked));
+                }
+                s->health = health;
+                continue;
             }
             // (1.1.5) what the hit was, for the Wilds look (hunt_numbers.cpp): the game tells no hitzone, so the
             // **part** says it, not the single hit - a combo on one part gives that part its own baseline

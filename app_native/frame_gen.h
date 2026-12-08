@@ -23,6 +23,11 @@ struct FrameGenBox {
 // vsyncs the game's picture comes after it; nullptr when none is made (warming up, skipped, not possible here).
 SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int n, const FrameGenBox* hud, int nhud,
                             const char* skip, int* follow);
+// (1.2.12) the skip string that means the game itself restarted (the title, a save's choice, the creation
+// screens). Passed by android_main.cpp as `skip` for the front-end; frame_gen.cpp compares it by pointer
+// to decide whether the give-up's pauses of the quest before are forgotten (a new quest gets its own two
+// chances) - a menu's or the settings' skip, any other string, leaves them standing.
+const char* frame_gen_title_skip();
 // The made picture was presented (the per-minute line)
 void frame_gen_presented();
 // The GL context was lost: everything is made again when needed

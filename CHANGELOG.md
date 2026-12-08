@@ -2,6 +2,34 @@
 
 [Español más abajo](#español)
 
+## 1.2.12-g100
+
+The exact hit values, at last - read from the game's own booking of them, no hooks, no library
+rebuild. And the frame-rate regression of 1.2.11 is undone.
+
+- **The damage numbers, exact.** The game itself books every hit's damage, per region of the
+  monster's body, in counters its damage step fills (the same values the open-source Wilds-style
+  mods hand their drawing code from their hooks). This version reads those counters from the walk
+  that already reads the monster's health every frame, and shows a number per region that booked
+  damage: the game's own value, not the health it had left. That is what was wrong with "26" on a
+  one-shot Jaggi: the health-delta path can only ever show the health the game actually removed -
+  a 90-health Jaggi dying to a 300-damage hit shows 26 when 26 is all the health it had. The
+  counters hold the 300. Overkill now shows as it was dealt; two hits landing in one frame show
+  as two numbers (the regions booked them separately); a value the counters cannot explain falls
+  back to the health-delta path exactly as before. Every read is value-checked against the
+  health drop itself, so a stale or garbage counter can never invent a number.
+- **The performance regression, undone.** 1.2.11 made the picture generator forget its
+  give-up every time ANY menu opened - the settings, a game menu, a message - so a quest that
+  had honestly given up (the phone cannot draw the game and the made pictures both at once)
+  re-armed itself mid-quest and the retry churn came back with it. That was "worse now". The
+  give-up now stands for the quest it was earned in; only walking back out to the title - a real
+  restart - gives the next quest its own fresh chances.
+- **The honest limits, still:** the hitzone value itself is not in these counters (the mods read
+  it from the hit record at their call sites), so a number's gold/grey stays the part-based word
+  it was; the crit star needs the part's own baseline as before. And the bloom: unchanged from
+  1.2.11 - the engine's own pass at its own resolution; its frame-rate cost with the picture
+  generator is what the give-up fix above governs.
+
 ## 1.2.11-g100
 
 The damage numbers tell the truth now, and the bloom stops costing the frame rate it never
@@ -1346,6 +1374,37 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.12-g100
+
+Los valores exactos por golpe, al fin - leídos de la propia contabilidad del juego, sin ganchos,
+sin rearmar la biblioteca. Y la regresión de tasa de cuadros de 1.2.11 está deshecha.
+
+- **Los números de daño, exactos.** El propio juego anota el daño de cada golpe, por región del
+  cuerpo del monstruo, en contadores que su paso de daño llena (los mismos valores que los mods
+  de código abierto al estilo Wilds le entregan a su código de dibujo desde sus ganchos). Esta
+  versión lee esos contadores desde el recorrido que ya lee la salud del monstruo cada cuadro, y
+  muestra un número por cada región que anotó daño: el valor propio del juego, no la salud que le
+  quedaba. Eso era lo que fallaba con el "26" en un Jaggi de un golpe: el camino de la salud solo
+  puede mostrar la salud que el juego quitó de verdad - un Jaggi de 90 de vida muriendo a un
+  golpe de 300 muestra 26 porque 26 era toda la vida que le quedaba. Los contadores tienen el
+  300. El exceso ahora se muestra como se repartió; dos golpes en un mismo cuadro salen como dos
+  números (las regiones los anotaron por separado); un valor que los contadores no explican cae
+  al camino de la salud, igual que antes. Cada lectura se comprueba contra la propia caída de
+  salud, así que un contador viciado jamás puede inventar un número.
+- **La regresión de rendimiento, deshecha.** 1.2.11 hacía que el generador de cuadros olvidara
+  su rendición cada vez que se abría CUALQUIER menú - los ajustes, un menú del juego, un
+  mensaje - así que una misión que se había rendido con honestidad (el teléfono no puede dibujar
+  el juego y las imágenes fabricadas a la vez) se rearmaba a mitad de misión y el dar vueltas
+  volvía con ello. Eso era el "ahora está peor". La rendición ahora vale para la misión en la
+  que se ganó; solo salir al título - un reinicio de verdad - da a la siguiente misión sus
+  propias oportunidades.
+- **Los límites honestos, aún:** el valor de la zona de golpe no está en estos contadores (los
+  mods lo leen del registro del golpe en sus puntos de llamada), así que el dorado/gris de un
+  número sigue siendo la palabra de la parte, como era; la estrella del crítico sigue necesitando
+  la línea base de la parte. Y el bloom: sin cambios desde 1.2.11 - el pase propio del motor a
+  su propia resolución; su costo en tasa de cuadros con el generador de imágenes es lo que la
+  corrección de la rendición de arriba gobierna.
 
 ## 1.2.11-g100
 

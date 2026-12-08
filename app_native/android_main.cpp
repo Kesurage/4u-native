@@ -1569,7 +1569,7 @@ int main(int argc, char* argv[]) {
         if (new_frame && frame_gen_enabled()) {
             const Port::Hooks::GameState game = Port::Hooks::CurrentGameState();
             const char* skip = ui_settings_open() || touch_editor_holds() ? "the settings or the layout editor are open"
-                               : game.front_end == 1                       ? "the title or a save's choice"
+                               : game.front_end == 1                       ? frame_gen_title_skip()
                                : game.menu == 1                            ? "a menu or a window of the game's"
                                : !problem.empty()                          ? "a message on the screen"
                                                                            : nullptr;
