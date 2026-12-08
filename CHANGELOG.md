@@ -2,6 +2,44 @@
 
 [Español más abajo](#español)
 
+## 1.3.1-g100
+
+Your spec, drawn exactly as you wrote it - and the PNGs are gone.
+
+- **The look, rebuilt to your spec.** The sprite atlas (the PNG digits and
+  their marks) is retired whole: the numbers draw in the app's own scalable
+  font, sharp at every size, and nothing is drawn over them but what you asked
+  for. The colours are your words, one for each kind of damage: **Physical -
+  the default game white. Fixed - purple. Proc - blue** (poison, blast, the
+  mount's finish). No element red, and here is the honest reason: the game
+  books every hit into its per-region counters as ONE combined number - raw +
+  element together, the same single number every MH4U damage-number mod reads
+  from the same place. An element split exists only inside the hit calculation
+  itself, at a hook address this project does not know and will not guess
+  (1.2.9/1.2.10: a guessed address was the crash loop). When a split is
+  provable, red arrives; until then no fake red is shown.
+- **The crit marks, your design**: "use [ ] when red pops up two [0] close up
+  highlights etc" - on a positive crit, two GOLD brackets close in around the
+  number over 0.15 s (cubic ease-out, fast in and gliding home, no overshoot);
+  on a negative crit an amber-red minus line slides in under the number. The
+  mark is the roll and nothing else - no star, no null sign, no spike. The
+  pop, rise, fade and stack stay as they were.
+- **The full uncapped damage - confirmed from your log's session.** The exact
+  path reads the game's own per-region booking: your endgame slam on a 71-hp
+  Jaggi shows the slam's real number, not the health the Jaggi had left. The
+  ceiling (booked <= 4x the drop, with the first half explained) was verified
+  line by line this round; nothing clamps the value anywhere on the way to the
+  screen.
+- **The lag - your log, this session, read in full.** The game made 42.7, then
+  46.1, then 50.7 FPS of its own at 3x resolution. The game and render threads
+  each used under 0.6 of a core - the CPU is not the wall; the GPU is, painting
+  3x-wide pictures with shadows and bloom. FrameGen gave up exactly as
+  designed and STAYED off - it can only double what the game can really make.
+  No app change conjures GPU time: the lever that exists is the 3D resolution
+  row (100% -> 66% or 50%). At 66% the game should hold 60 of its own, and
+  FrameGen re-engages on its own (it needs the game at half the display's
+  rate). The numbers are yours, not mine.
+
 ## 1.3.0-g100
 
 The colours are back, and this one is my fault, said plainly. Plus: every log now
@@ -1408,6 +1446,48 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.1-g100
+
+Tu especificación, dibujada exactamente como la escribiste - y los PNG se acabaron.
+
+- **El look, rehecho a tu especificación.** El atlas de sprites (los dígitos PNG
+  y sus marcas) queda retirado entero: los números se dibujan con la fuente
+  escalable propia de la app, nítidos a cualquier tamaño, y sobre ellos no se
+  dibuja nada más que lo que pediste. Los colores son tus palabras, uno por
+  tipo de daño: **Físico - el blanco propio del juego. Fijo - morado. Procs -
+  azul** (veneno, explosión, el remate del montado). Sin rojo de elemento, y
+  esta es la razón honesta: el juego anota cada golpe en sus contadores por
+  región como UN número combinado - filo + elemento juntos, el mismo número
+  único que todos los mods de números de daño de MH4U leen del mismo sitio.
+  Un reparto del elemento existe solo dentro del cálculo del golpe, en una
+  dirección de hook que este proyecto no conoce y no va a adivinar (1.2.9/
+  1.2.10: una dirección adivinada fue el bucle de cuelgues). Cuando un reparto
+  sea demostrable, el rojo llega; hasta entonces no se muestra ningún rojo
+  falso.
+- **Las marcas de crítico, tu diseño**: "usa [ ] cuando sale rojo, dos [0]
+  cerrándose" - en un crítico positivo, dos corchetes DORADOS se cierran sobre
+  el número en 0,15 s (ease-out cúbico, rápido al inicio y planeando al final,
+  sin rebote); en un crítico negativo, una línea de menos rojo-ámbar entra
+  deslizándose bajo el número. La marca es el crítico y nada más - sin estrella,
+  sin signo nulo, sin destello. El pop, la subida, el desvanecido y la pila
+  quedan como estaban.
+- **El daño completo sin tope - confirmado con la sesión de tu log.** La ruta
+  exacta lee la anotación por región del propio juego: tu slam de endgame sobre
+  un Jaggi de 71 PS muestra el número real del slam, no la salud que al Jaggi
+  le quedaba. El techo (anotado <= 4x la caída, con la mitad primera explicada)
+  se verificó línea por línea esta ronda; nada recorta el valor en ningún punto
+  del camino a la pantalla.
+- **El lag - tu log, esta sesión, leído entero.** El juego hizo 42.7, luego
+  46.1, luego 50.7 FPS propios a resolución 3x. Los hilos de juego y de
+  render usaron cada uno menos de 0.6 núcleos - el CPU no es el muro; el GPU
+  lo es, pintando imágenes 3x anchas con sombras y bloom. El generador de
+  imágenes se rindió exactamente como fue diseñado y SE QUEDÓ apagado - solo
+  puede duplicar lo que el juego de verdad puede producir. Ningún cambio de la
+  app inventa tiempo de GPU: la palanca que existe es la fila de resolución 3D
+  (100% -> 66% o 50%). A 66% el juego debería sostener 60 propios, y el
+  generador se re-engancha solo (necesita el juego a la mitad de la tasa de la
+  pantalla). Los números son tuyos, no míos.
 
 ## 1.3.0-g100
 
