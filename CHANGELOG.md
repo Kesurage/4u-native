@@ -2,6 +2,41 @@
 
 [Español más abajo](#español)
 
+## 1.2.6-g100
+
+The bloom smooth and leak-free, the numbers exactly the mod's own geometry, and the frame drops no longer read as lag.
+
+- **The bloom: the 1x buffers back, drawn by a shader instead of a blit.** The engine's own bloom chain draws
+  its narrow buffers (64, 32 and 16 wide inside the wide scene target) at the 3DS's own 1x again - a ninth of
+  the pixels at 3x, which is what made turning bloom on laggy: the chain paid the internal scale's pixels for
+  every pass. The tiles now reach the scene's image by a fragment that samples linearly (the same code path
+  every other scaled draw of the renderer takes), not the scaled linear vkCmdBlitImage of 1.2.4 that the
+  phone's driver mishandled - that blit was the leak and the glitch, and it is gone. If the draw cannot be
+  made the blit is still the fallback; `MH4N_NARROW_BLOOM=0` in launch.txt's env= turns the whole thing off
+  as 1.2.5 shipped it.
+- **The damage numbers: the mod's own size, spacing, stack and star.** The Wilds style is now the m4-mods
+  layout's geometry, not an approximation: a digit's cell is the curated 11.25 layout units of the 240-unit
+  screen (4.7 % of it at medium - 1.2.5's was 6.4 %, "still too big"), the digits advance 0.7 of the cell
+  with their flares overlapping as the atlas draws them (1.2.5 multiplied the cell's aspect in again and
+  squeezed them text-tight - "looks like plain text"), and the sprites' grey luminance is folded into the
+  alpha so the tint stays pure gold, white or grey at every size with no black fringe at the edges. The
+  invented sizing is gone: no ladder by the damage, no crit's own size, no horizontal jitter - the mod has
+  none of them; one number, one size. The stack the tuning ships is drawn at last (a number within 14 layout
+  units of one younger than 0.35 s goes 1.05 digit cells higher, at most four - a combo on one part reads as
+  a rising column), and the crit's star flares at the number's top-left corner as the mod anchors it (3.0
+  cells wide, its bright core 0.6 square), not under its centre.
+- **The frame drops no longer doubled into judder.** A game holding 45 to 58 of a 60 cap is a game with
+  frame drops, not one that cannot hold its cap - but the presenter's measured cadence treated it as one,
+  holding every buffer for its slot's whole time: the drops' uneven arrival spread over more vsyncs read as
+  judder on top of them, twice the lag of the khorne build's "shown when ready". The cadence now engages
+  only when the game runs a quarter under the refresh rate or worse (30 of 60, 40 of 120); above that each
+  picture is shown as soon as it is ready, and the presentation margin never exceeds one vsync. The drops
+  stay as short as the frames that made them, and the input reads the sooner.
+- The other styles (Classic, Outlined, Compact, Burst) are untouched, and the colour grades of 1.2.5 are as
+  they shipped.
+
+It installs over 1.2.5-g100. Your code library stays valid.
+
 ## 1.2.5-g100
 
 The bloom's glitch gone, the numbers exactly Wilds', and the colour grades working at last.
@@ -1150,6 +1185,44 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.6-g100
+
+El bloom fluido y sin fugas, los números con la geometría exacta del mod, y las caídas de fps ya no se leen
+como lag.
+
+- **El bloom: los buffers 1x de vuelta, dibujados por un shader y no por un blit.** La cadena de bloom del
+  propio motor dibuja sus buffers angostos (64, 32 y 16 de ancho dentro del destino ancho de la escena) al
+  1x de la 3DS otra vez - la novena parte de los píxeles a 3x, que era lo que hacía laggy activar el bloom:
+  la cadena pagaba los píxeles de la escala interna en cada pase. Los tiles llegan ahora a la imagen de la
+  escena por un fragmento que muestrea linealmente (el mismo camino de código que toma cualquier otro dibujo
+  escalado del renderer), no el vkCmdBlitImage lineal escalado de 1.2.4 que el driver del teléfono manejaba
+  mal - ese blit era la fuga y el glitch, y se acabó. Si el dibujo no se puede crear, el blit queda de
+  respaldo; `MH4N_NARROW_BLOOM=0` en el env= de launch.txt apaga todo esto como lo traía la 1.2.5.
+- **Los números de daño: el tamaño, espaciado, pila y estrella del propio mod.** El estilo Wilds es ahora la
+  geometría del layout de m4-mods, no una aproximación: la celda de un dígito son las 11.25 unidades de
+  layout curadas de las 240 de la pantalla (el 4.7 % en mediano - el de 1.2.5 era 6.4 %, "todavía muy
+  grande"), los dígitos avanzan 0.7 de la celda con sus destellos superpuestos como los dibuja el atlas (el
+  1.2.5 multiplicaba el aspecto de la celda otra vez y los apretaba como texto - "se ve como texto plano"),
+  y la luminancia gris de los sprites se pliega al alfa para que el tinte siga siendo oro, blanco o gris
+  puro a cualquier tamaño, sin fleco negro en los bordes. Lo inventado se acabó: ni escalera por el daño, ni
+  tamaño propio del crítico, ni sacudida horizontal - el mod no tiene nada de eso; un número, un tamaño. La
+  pila que trae el tuning se dibuja al fin (un número a menos de 14 unidades de layout de otro más joven que
+  0.35 s sube 1.05 celdas por cada uno, hasta cuatro - un combo en una parte se lee como columna que
+  sube), y la estrella del crítico destella en la esquina superior izquierda del número donde el mod la
+  ancla (3.0 celdas de ancho, su núcleo brillante de 0.6 cuadrado), no bajo su centro.
+- **Las caídas de fps ya no se duplican en temblor.** Un juego sosteniendo 45 a 58 de un tope de 60 es un
+  juego con caídas de fps, no uno que no puede con su tope - pero la cadencia medida del presentador lo
+  trataba como tal, reteniendo cada buffer el tiempo entero de su casilla: la llegada despareja de las
+  caídas repartida en más vsyncs se leía como temblor encima de ellas, el doble de lag que el "se muestra al
+  estar listo" de la build khorne. La cadencia ahora solo entra cuando el juego corre a un cuarto bajo la
+  tasa de refresco o peor (30 de 60, 40 de 120); por encima, cada imagen se muestra apenas está lista, y el
+  margen de presentación nunca pasa de un vsync. Las caídas duran lo que duraron los frames que las hicieron,
+  y el input responde antes.
+- Los demás estilos (Clásico, Contorneado, Compacto, Ráfaga) quedan intactos, y los gradados de color de la
+  1.2.5 quedan como se lanzaron.
+
+Se instala sobre la 1.2.5-g100. Tu biblioteca de códigos sigue válida.
 
 ## 1.2.0-g100
 

@@ -785,6 +785,46 @@ void main() {
 }
 )";
 
+// (1.2.6) The narrow companions' tiles drawn SCALED into a bigger target of another scale (the engine's bloom
+// buffers at 1x into the scene's image at the internal scale): the same vertex as the tile pass, but each pixel
+// SAMPLES the source linearly at its own place in the region - the region's rectangle stretched over the source's
+// own - instead of fetching the source's pixel at its corner. The 1.2.4 way was vkCmdBlitImage between images of
+// different scales, and the player's phone's driver mishandled it (the glow glitched); a fragment that samples is
+// the same code path every other scaled draw of the renderer takes. A combined sampler (binding 2: a linear one
+// made once) rather than the samplerless fetch, which has no filtering.
+constexpr const char* kTileScaledVertexGlsl = R"(#version 450
+layout(std140, set = 0, binding = 1) uniform Regions {
+    vec4 size;       // x, y: the destination image's width and height; z, w: the source's own
+    ivec4 r[512];    // a region: x, y, width, height in the destination; then the source's x, y, w, h (its own scale)
+} p;
+layout(location = 0) flat out vec4 st0_st1;  // uv at the rectangle's (0,0) corner, then its (1,1) corner
+layout(location = 1) out vec2 in_rect;       // 0..1 across the destination's rectangle
+void main() {
+    ivec4 d = p.r[2 * gl_InstanceIndex];
+    int c = gl_VertexIndex;  // two triangles: (0,0) (1,0) (1,1), (0,0) (1,1), (0,1)
+    int cx = (c == 1 || c == 2 || c == 4) ? 1 : 0;
+    int cy = (c == 2 || c == 4 || c == 5) ? 1 : 0;
+    vec2 xy = vec2(float(d.x + cx * d.z), float(d.y + cy * d.w));
+    gl_Position = vec4(xy / p.size.xy * 2.0 - 1.0, 0.0, 1.0);
+    ivec4 s = p.r[2 * gl_InstanceIndex + 1];
+    vec2 st0 = (vec2(s.xy) + vec2(0.5)) / p.size.zw;   // the source rectangle's corner, in uv
+    vec2 st1 = (vec2(s.xy + s.zw) - vec2(0.5)) / p.size.zw;  // its far corner
+    st0_st1 = vec4(st0, st1);
+    in_rect = vec2(float(cx), float(cy));
+}
+)";
+constexpr const char* kTileScaledFragmentGlsl = R"(#version 450
+layout(set = 0, binding = 0) uniform texture2D src;
+layout(set = 0, binding = 2) uniform sampler linear_sampler;
+layout(location = 0) flat in vec4 st0_st1;  // uv at the source rectangle's (0,0) corner, then its (1,1) corner
+layout(location = 1) in vec2 in_rect;       // 0..1 across the destination's rectangle
+layout(location = 0) out vec4 color;
+void main() {
+    vec2 uv = mix(st0_st1.xy, st0_st1.zw, in_rect);
+    color = texture(sampler2D(src, linear_sampler), uv);
+}
+)";
+
 struct TileRegionBlock {
     float size[4];
     s32 r[2 * kTileRegionsPerDraw][4];
@@ -2427,10 +2467,14 @@ private:
     // tiles' bookkeeping here was checked and holds; the blit itself is what a driver mishandles). With it
     // off the engine's chain draws at the internal scale exactly as 1.2.3 did - the glow as it always was,
     // the cost as it always was - and BlitTiles below never runs (CanBlitTiles sees no 1x companions).
+    // (1.2.6) ON AGAIN: BlitTiles draws the tiles with the scaled tile pipeline's own fragment now, not a
+    // vkCmdBlitImage - the same code path every other scaled draw of the renderer takes, which the driver
+    // handles as it handles the game's own draws. The 1.2.4 glitch was the blit's, not the 1x buffers' own;
+    // the ninefold cost the 1.2.5 default paid is back off. MH4N_NARROW_BLOOM=0: off, as 1.2.5 shipped it.
     u32 NarrowCompanionScale(u32 paddr, u32 format, u32 width, u32 height) const {
         static const bool on = [] {
             const char* v = std::getenv("MH4N_NARROW_BLOOM");
-            return v != nullptr && *v == '1';
+            return v == nullptr || *v != '0';
         }();
         if (!on || scale_ == 1 || width == 0 || width > 64 || height == 0) {
             return scale_;
@@ -3098,9 +3142,12 @@ private:
         return regions;
     }
 
-    // The 1x companions' tiles drawn into `dst` by blits, linearly - the glow's rows brought up to the bigger image as
-    // smooth as the chain's passes made them when the buffer was the bigger scale - with CopyTiles' own bookkeeping (the
-    // rows changed, the copies remembered, the screens' rows watched). Nothing blitted: nothing recorded.
+    // The 1x companions' tiles drawn into `dst` SCALED, by the fragment that samples linearly (1.2.6) - the glow's
+    // rows brought up to the bigger image as smooth as the chain's passes made them when the buffer was the bigger
+    // scale - with CopyTiles' own bookkeeping (the rows changed, the copies remembered, the screens' rows watched).
+    // Nothing drawn: nothing recorded. (1.2.4 did this with vkCmdBlitImage; the player's phone's driver mishandled
+    // the linear blit between images of different scales - the glow glitched - so 1.2.5 turned the whole thing off
+    // and the chain paid the internal scale's pixels again. The shader draw is the fix: no blit anywhere.)
     void BlitTiles(std::span<Target* const> srcs, Target& dst) {
         std::vector<std::pair<const Target*, std::vector<rhi::ImageBlitRegion>>> from;
         for (const Target* src : srcs) {
@@ -3138,8 +3185,13 @@ private:
         }
         EnsureRecording();
         composer_->EndPass(*rec_);
-        for (const auto& [src, regions] : from) {
-            rec_->Blit(*src->image, *dst.image, regions, /*linear=*/true);
+        // (1.2.6) the draw that scales: each source's regions one instanced draw of the scaled tile pipeline,
+        // the same shape DrawTiles records (a pass over dst, the sets from the arena). Fails (the pipeline
+        // cannot be made): the blit of before, the driver's own risk, better than no glow at all.
+        if (!DrawScaledTiles(from, dst)) {
+            for (const auto& [src, regions] : from) {
+                rec_->Blit(*src->image, *dst.image, regions, /*linear=*/true);
+            }
         }
         frame_.tile_blits += from.size();
         for (const auto& [src, regions] : from) {
@@ -3258,6 +3310,140 @@ private:
         pass.area = rhi::Rect{0, y0, width, static_cast<u32>(y1 - y0)};
         rec_->BeginTargetPass(pass);
         rec_->SetPipeline(*tile_pipeline_);
+        rhi::Viewport viewport;
+        viewport.width = static_cast<float>(width);
+        viewport.height = static_cast<float>(height);
+        viewport.max_depth = 1.0f;
+        rec_->SetViewport(viewport);
+        rec_->SetScissor(pass.area);
+        for (const Job& job : jobs) {
+            rec_->Bind(*job.set, 0);
+            rec_->Draw(6, job.count);
+        }
+        rec_->EndPass();
+        ++frame_.tile_draws;
+        return true;
+    }
+
+    // (1.2.6) The scaled tile pipeline (BlitTiles' draw): the tile pass's shape with the linear-sampling shaders,
+    // and a sampler binding (slot 2) the sets get once at their making. Made once; false when it cannot be.
+    rhi::BindingSetDesc ScaledTileSetDesc() const {
+        rhi::BindingSetDesc desc;
+        desc.slots = {{0, rhi::BindingType::SampledImage}, {1, rhi::BindingType::UniformBuffer},
+                      {2, rhi::BindingType::Sampler}};
+        return desc;
+    }
+    bool EnsureScaledTilePipeline() {
+        if (scaled_tile_pipeline_ != nullptr) {
+            return true;
+        }
+        if (scaled_tile_pipeline_failed_ || !EnsureScreenPipeline()) {  // (the arena comes with the screens')
+            return false;
+        }
+        scaled_tile_pipeline_failed_ = true;
+        std::string error;
+        if (!shader::CompileGlslToSpirv(kTileScaledVertexGlsl, scaled_tile_vs_, error) ||
+            !fragment::CompileFragmentGlslToSpirv(kTileScaledFragmentGlsl, scaled_tile_fs_, error)) {
+            MH4N_LOG(Error, kLog, "the scaled tile pass's shaders do not compile: {}", error);
+            return false;
+        }
+        rhi::GraphicsPipelineDesc desc;
+        desc.vertex.spirv = scaled_tile_vs_;
+        desc.fragment.spirv = scaled_tile_fs_;
+        desc.topology = rhi::Topology::TriangleList;
+        desc.color_format = backend_->ChooseFormat(rhi::Format::Rgba8Unorm, rhi::FormatUse::ColorTarget).format;
+        desc.sets = {ScaledTileSetDesc()};
+        desc.name = "scaled tiles";
+        rhi::Result<std::shared_ptr<rhi::Pipeline>> pipeline = backend_->CreateGraphicsPipeline(desc);
+        if (!pipeline.ok()) {
+            MH4N_LOG(Error, kLog, "the scaled tile pass's pipeline: {}", pipeline.error());
+            return false;
+        }
+        rhi::SamplerDesc sampler;
+        sampler.min_filter = sampler.mag_filter = rhi::Filter::Linear;
+        rhi::Result<std::shared_ptr<rhi::Sampler>> linear = backend_->CreateSampler(sampler);
+        if (!linear.ok()) {
+            MH4N_LOG(Error, kLog, "the scaled tile pass's linear sampler: {}", linear.error());
+            return false;
+        }
+        scaled_tile_pipeline_ = *pipeline;
+        scaled_tile_sampler_ = *linear;
+        scaled_tile_pipeline_failed_ = false;
+        return true;
+    }
+
+    // (1.2.6) The 1x companions' dirty tiles drawn into `dst` scaled, each region a rectangle of dst's image that
+    // samples the source's own rectangle linearly (BlitRegions made them, each side at its own scale). True: drawn,
+    // the pass recorded (the caller has ended the last one). False: nothing recorded - the caller blits as before.
+    bool DrawScaledTiles(const std::vector<std::pair<const Target*, std::vector<rhi::ImageBlitRegion>>>& from,
+                          Target& dst) {
+        if (!EnsureScaledTilePipeline()) {
+            return false;
+        }
+        const u32 width = dst.width * dst.scale, height = dst.height * dst.scale;
+        const u64 alignment = std::max<u64>(backend_->Caps().uniform_buffer_offset_alignment, 256);
+        struct Job {
+            rhi::BindingSet* set;
+            u32 count;
+        };
+        std::vector<Job> jobs;
+        s32 y0 = static_cast<s32>(height), y1 = 0;
+        for (const auto& [src, regions] : from) {
+            for (size_t first = 0; first < regions.size(); first += kTileRegionsPerDraw) {
+                const u32 count = static_cast<u32>(std::min<size_t>(kTileRegionsPerDraw, regions.size() - first));
+                rhi::Result<rhi::RingAllocation> alloc = vs_ring_->Map(sizeof(TileRegionBlock), alignment);
+                if (!alloc.ok()) {
+                    return false;
+                }
+                TileRegionBlock* out = reinterpret_cast<TileRegionBlock*>(alloc->data.data());
+                out->size[0] = static_cast<float>(width);
+                out->size[1] = static_cast<float>(height);
+                // (the source's own image, for the uv: the vertex makes it of the source's rectangle)
+                out->size[2] = static_cast<float>(src->width * src->scale);
+                out->size[3] = static_cast<float>(src->height * src->scale);
+                for (u32 k = 0; k < count; ++k) {
+                    const rhi::ImageBlitRegion& r = regions[first + k];
+                    out->r[2 * k][0] = r.dst.x;                   // the destination's rectangle
+                    out->r[2 * k][1] = r.dst.y;
+                    out->r[2 * k][2] = static_cast<s32>(r.dst.width);
+                    out->r[2 * k][3] = static_cast<s32>(r.dst.height);
+                    out->r[2 * k + 1][0] = r.src.x;               // the source's own (its scale)
+                    out->r[2 * k + 1][1] = r.src.y;
+                    out->r[2 * k + 1][2] = static_cast<s32>(r.src.width);
+                    out->r[2 * k + 1][3] = static_cast<s32>(r.src.height);
+                    y0 = std::min(y0, r.dst.y);
+                    y1 = std::max(y1, r.dst.y + static_cast<s32>(r.dst.height));
+                }
+                vs_ring_->GetBuffer()->Flush(alloc->offset, sizeof(TileRegionBlock));
+                if (!vs_ring_->Commit(sizeof(TileRegionBlock)).ok()) {
+                    return false;
+                }
+                rhi::Result<rhi::BindingSet*> set = screen_arena_->Acquire(ScaledTileSetDesc());
+                if (!set.ok()) {
+                    return false;
+                }
+                rhi::Result<void> bound = (*set)->SetSampledImage(0, *src->image, rhi::ImageView::Sampled);
+                if (bound.ok()) {
+                    bound = (*set)->SetUniformBuffer(1, *vs_ring_->GetBuffer(), alloc->offset, sizeof(TileRegionBlock));
+                }
+                if (bound.ok()) {
+                    bound = (*set)->SetSampler(2, *scaled_tile_sampler_);
+                }
+                if (!bound.ok()) {
+                    return false;
+                }
+                jobs.push_back(Job{*set, count});
+            }
+        }
+        if (jobs.empty() || y1 <= y0) {
+            return false;
+        }
+        rhi::TargetPassDesc pass;
+        pass.color = dst.image.get();
+        pass.color_load = rhi::LoadOp::Load;
+        pass.area = rhi::Rect{0, y0, width, static_cast<u32>(y1 - y0)};
+        rec_->BeginTargetPass(pass);
+        rec_->SetPipeline(*scaled_tile_pipeline_);
         rhi::Viewport viewport;
         viewport.width = static_cast<float>(width);
         viewport.height = static_cast<float>(height);
@@ -9188,6 +9374,10 @@ private:
     std::shared_ptr<rhi::Pipeline> tile_pipeline_;  // DrawTiles (gpu4)
     std::vector<u32> tile_vs_, tile_fs_;
     bool tile_pipeline_failed_ = false;
+    std::shared_ptr<rhi::Pipeline> scaled_tile_pipeline_;  // (1.2.6) BlitTiles' scaled draw
+    std::shared_ptr<rhi::Sampler> scaled_tile_sampler_;    // (its linear sampler, made with it)
+    std::vector<u32> scaled_tile_vs_, scaled_tile_fs_;
+    bool scaled_tile_pipeline_failed_ = false;
     u32 screen_fallback_logs_ = 0;
     mutable u32 narrow_scale_logs_ = 0;  // (1.2.4) NarrowCompanionScale's "drawn at the 3DS's own resolution", logged a few times
     u32 stale_screen_logs_ = 0;  // (NoteUnscaledScreen: a stale target's, apart)

@@ -38,8 +38,13 @@ def cell_bytes(cell):
     for yy in range(y, y + h):
         for xx in range(x, x + w):
             r, g, b, a = px[xx, yy]
-            # grey + alpha: the sprite's own grey (the LA4 texture's grey), alpha kept.
-            out.append((r, g, b, a))
+            # The atlas is the LA4 art's source: grey + alpha, tinted by the game's vertex colours. Drawn as RGBA
+            # (ImGui multiplies the texture's RGB by the tint), the art's own dark anti-aliased edges (rgb 0..115
+            # where the glyph fades) multiply the tint into a black-ish fringe - "plain text". The luminance is
+            # folded into the coverage instead and the colour kept white: the tint stays pure at every size, the
+            # shape's falloff lives in the alpha alone, as a clean sprite's should.
+            lum = (r + g + b) // 3
+            out.append((255, 255, 255, a * lum // 255))
     return out
 
 def emit_cell(f, name, cell):

@@ -191,9 +191,13 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
                     // for its own cadence (the G99's log: the margin 25.1 ms of a 3-period cap against a 2-vsync
                     // 16.7 ms cadence - every frame late, the slots slipped a period each, the game at 30 to 40 where
                     // 60 was asked). The cap is the smaller of the 3-period one and (the cadence's periods - 2 ms).
+                    // (1.2.6) at n = 1 the cap is ONE period less the 2 ms: a 3-period margin against buffers shown
+                    // when they come (no cadence to be late for) only ever queued them into slots a period or two
+                    // later than they were ready - pure latency, the "laggy frame drops" of a game just under its
+                    // cap. One period is all SurfaceFlinger is owed at the display's own rate.
                     const int64_t n_known = g_told_n.load(std::memory_order_relaxed);  // the last present's cadence
                     const int64_t cap = n_known >= 2 ? std::max<int64_t>(s.period, n_known * s.period - 2000000)
-                                                     : 3 * s.period;
+                                                     : std::max<int64_t>(s.period / 2, s.period - 2000000);
                     g_margin = std::min(g_margin + 2000000, std::min(cap, 3 * s.period));
                     mh4n::pacing::Mark(mh4n::pacing::kAppMargin, static_cast<std::uint32_t>(g_margin / 1000));
                     __android_log_print(ANDROID_LOG_INFO, "MH4U", "present: a buffer %.1f ms late, the margin is now %.1f ms",
@@ -309,7 +313,16 @@ void present_pacing_before_present(bool new_frame, float fps_cap) {
         const double measured = 1e9 / static_cast<double>(g_pacer.ema_ns);
         const bool moved = held_measured_ms == 0 ||
                            std::fabs(1e9 / static_cast<double>(held_measured_ms) - measured) > 0.05 * measured;
-        if (moved && measured >= 20.0 && measured < refresh * 0.92 &&
+        // (1.2.6) the gate lowered to a QUARTER under the refresh: a rate just short of it (45 to 58 of a 60 cap -
+        // "our build lags below 50 fps" while "the khrone build is smooth even while frame drops") is a game with
+        // frame drops, not a game that cannot hold its cap, and the cadence's fixed slots only spread those drops
+        // over more vsyncs: every buffer held for its slot's whole time, the uneven arrival of the frames read as
+        // judder ON TOP of the drops, twice the lag of the khorne build's "shown when ready". The old gate
+        // (measured < refresh * 0.92) took such a rate as a cadence of 1 with a fractional step (1 and 2 vsyncs in
+        // turn) at the display's own margin - the worst of both. A game a quarter under its cap keeps each picture
+        // shown when ready: the drops stay as short as the frames that made them, and the input reads the sooner.
+        // (a whole n still takes it when the rate really is a whole fraction: 30 of 60, 20 of 60, 40 of 120)
+        if (moved && measured >= 20.0 && measured < refresh * 0.75 &&
             (n == 1 || (fps_cap > 0 && measured < fps_cap * 0.9))) {
             const double exact = refresh / measured;
             const int k = std::max(1, static_cast<int>(std::lround(exact)));

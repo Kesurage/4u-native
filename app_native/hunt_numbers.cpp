@@ -29,6 +29,11 @@ namespace {
 // menu shows at once without a file read each frame.
 constexpr float kTextHeight = .075f;
 constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "still a bit big", the owner on a Galaxy)
+// (1.2.6, Wilds) the mod's own sizes, the curated digit_height of 11.25 layout units of the 240-unit top screen
+// (11.25/240 = 4.6875 % of it) at the mod's size 1x: small 0.8x, medium 1x, large 1.3x - the mod's own size
+// option's steps. 1.1.6's .85 of the app's 7.5 % base was still 6.4 %: "still too big". The other styles keep
+// the sizes above.
+constexpr float kWildsSizes[] = {11.25f / 240.f * .8f, 11.25f / 240.f, 11.25f / 240.f * 1.3f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -51,12 +56,15 @@ const Style& style(std::int64_t now_ns) {
     static std::int64_t next_ns = 0;
     if (now_ns >= next_ns) {
         next_ns = now_ns + 500000000;
-        s.height = kSizes[key_index(app_setting("Graphics", "DamageNumberSize", "medium"),
-                                    {"small", "medium", "large"}, 1)];
+        const int size_i = key_index(app_setting("Graphics", "DamageNumberSize", "medium"),
+                                     {"small", "medium", "large"}, 1);
+        const int style_i = key_index(app_setting("Graphics", "DamageNumberStyle", "wilds"),
+                                      {"classic", "outline", "compact", "burst", "wilds"}, kStyleWilds);
+        // (1.2.6) Wilds uses the mod's own sizes (the curated 4.7 % at medium); the other styles keep theirs
+        s.height = style_i == kStyleWilds ? kWildsSizes[size_i] : kSizes[size_i];
         s.colour = kColours[key_index(app_setting("Graphics", "DamageNumberColour", "white"),
                                       {"white", "yellow", "red", "blue", "green"}, 0)];
-        s.style = key_index(app_setting("Graphics", "DamageNumberStyle", "wilds"),
-                            {"classic", "outline", "compact", "burst", "wilds"}, kStyleWilds);
+        s.style = style_i;
     }
     return s;
 }
@@ -70,15 +78,19 @@ constexpr double kWildsSeconds = .9;  // (1.2.5, Wilds: the mod's own lifetime, 
 constexpr std::int64_t kWildsPopNs = 120000000;  // (1.2.5, Wilds: the pop of the faithful tuning, 0.12 s - the spring
                                                  // of 1.1.6 kept, its window the mod's own)
 
-// (1.2.5) the faithful tuning's numbers, as m4-mods' curated damage_numbers.json ships them (the values the mod's
-// builders iterated on in game): the pop starts at 1.45 of the size and settles, a number rises 16 layout units of
-// the 400x240 top screen (a 15th of its height), fades over its last 30 %, and lands near a younger one a step
-// (1.05 digit cells) higher, at most four steps. Here, of the screen's own height, so the look is the mod's at
-// every size.
-constexpr float kWildsRise = 16.0f / 240.0f;   // the rise, of the screen's height
-constexpr float kWildsFadeFrom = .7f;          // the fade starts at 70 % of its life
-constexpr float kWildsPopScale = 1.45f;        // a new number starts this big and settles to 1
-constexpr float kWildsStackStep = 1.05f * 25.f / 32.f * 16.0f / 240.0f;  // a stack step: 1.05 digit cells
+// (1.2.6) the faithful tuning's numbers, as m4-mods' curated damage_numbers.json ships them (the values the mod's
+// builders iterated on in game): a digit's cell is 11.25 layout units of the 400x240 top screen (4.7 % of its
+// height) at the mod's size 1x; the pop starts at 1.45 of the size and settles over 0.12 s; a number rises 16
+// layout units over its life (eased out, the mod's smooth()); it fades over its last 30 %; a number that lands
+// within 14 layout units of one younger than 0.35 s goes 1.05 digit cells higher for each such neighbour, at
+// most four. Here the fractions are of the screen's own height, so the look is the mod's at every size.
+constexpr float kWildsRise = 16.0f / 240.0f;            // the rise, of the screen's height
+constexpr float kWildsFadeFrom = .7f;                   // the fade starts at 70 % of its life
+constexpr float kWildsPopScale = 1.45f;                 // a new number starts this big and settles to 1
+constexpr float kWildsStackStep = 1.05f * 11.25f / 240.0f;  // a stack step: 1.05 digit cells (11.25 units each)
+constexpr float kWildsStackRadiusUnits = 14.0f;         // the stack radius, in the 400x240 layout's own units
+constexpr double kWildsStackSeconds = .35;              // a number this young still counts as nearby
+constexpr int kWildsStackMax = 4;                       // at most this many steps up
 
 // (1.2.5) the Wilds colours, the mod's curated ones: white for a normal hit, gold (255, 196, 64) for a weak spot
 // (the hitzone 45 and up), grey (150, 150, 150) for a bounce and a poison tick, and fixed damage white too - Wilds'
@@ -136,10 +148,10 @@ ImTextureData* wilds_texture() {
     return tex;
 }
 
-// (1.2.5) One sprite of the atlas, drawn at (x, y) (its centre) `h` pixels tall and its own shape wide, tinted
-// `colour` with alpha `a` (0..255): the quad's uv the sprite's cell of the texture. AddImageQuad with a flat tint.
-void wilds_sprite(ImDrawList* dl, const WildsSprite& s, float x, float y, float h, ImU32 colour, int a) {
-    const float w = h * (float)s.w / (float)s.h;
+// (1.2.6) One sprite of the atlas, drawn centred at (x, y) `h` pixels tall and `w` pixels wide (the marks' own
+// aspect: the star 3.0 cells wide, its core square - the digits' cells keep their own shape), tinted `colour`
+// with alpha `a` (0..255): the quad's uv the sprite's cell of the texture. AddImageQuad with a flat tint.
+void wilds_sprite(ImDrawList* dl, const WildsSprite& s, float x, float y, float h, float w, ImU32 colour, int a) {
     const float u0 = (float)s.x / kWildsTexW, v0 = (float)s.y / kWildsTexH;
     const float u1 = (float)(s.x + s.w) / kWildsTexW, v1 = (float)(s.y + s.h) / kWildsTexH;
     dl->AddImageQuad(wilds_texture()->GetTexRef(),
@@ -164,27 +176,38 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     // the pixel snap at the draw, which is what reads sharp: a whole number of pixels, no half-blurred edges)
     const float base = std::max(8.f, std::floor(text_height * top.h + .5f));
     auto step = [&](float k) { return std::max(8.f, std::floor(base * k + .5f)); };
+    // (1.2.6, Wilds) the mod's own size at the player's step - the curated 11.25-of-240 (4.7 %) digit cell at
+    // medium - and NOTHING ELSE sizes a number: no ladder by the damage (the mod has none; 1.1.5-1.2.5's made
+    // every number a different size, "odd, inaccurate, unreliable"), no crit's own size (the star marks it),
+    // no jitter. One number, one size, exactly as the mod draws it.
     const float size = style == kStyleCompact ? step(.72f)
                        : style == kStyleBurst  ? step(1.1f)
-                       : style == kStyleWilds  ? step(.85f)  // (1.1.6: a touch smaller, the sharpness carries it)
+                       : style == kStyleWilds  ? base
                                                 : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
-    // (1.2.4) a crit's own size: 1.15, was 1.45 - with the ladder's 1.9 and the jump's 1.12 a big crit reached
-    // past three times the base ("the bigger numbers are too big"); a crit is a touch bigger now, not a poster
-    const float crit_size = step(1.15f);  // (Wilds: a critical hit's number comes in bigger than a plain hit's)
     const double life = style == kStyleCompact ? kCompactSeconds
                         : style == kStyleWilds ? kWildsSeconds
                                                : Port::HuntAids::kNumberSeconds;
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleWilds ? kWildsRise / kRise  // (1.2.5: the mod's own rise, 16 of 240)
                                                : 1.f;
+    // (1.2.6) the Wilds numbers of this frame, for the stack: a number's lift by how many younger ones sit
+    // within the mod's stack radius of its place (spawn's own rule, at most kWildsStackMax of them).
+    const std::vector<Port::HuntAids::Number> all = Port::HuntAids::Numbers();
+    struct Placed { float x, y; std::int64_t born_ns; };
+    std::vector<Placed> placed;
+    if (style == kStyleWilds) {
+        for (const Port::HuntAids::Number& n : all) {
+            if (n.shown) placed.push_back(Placed{n.x, n.y, n.born_ns});
+        }
+    }
     // (1.1.2, the player's testing: "Damage numbers are either not working or not working as intended") the hook's kind
     // had never said anything but plain - kHitPlain was the only value ever written, so the Wilds colour and size branches
     // below were dead code from the first day and the numbers never changed colour or size. The hook classifies each hit
     // now (hunt_aids.cpp): against its own monster's run of recent hits, a soft part's hit kHitWeak, a hard part's
     // kHitHard, fixed damage kHitFixed, the rest kHitNormal; the number's `scale` (the hit against the same run,
     // continuous) sizes it - much over the run bigger, much under smaller, no steps.
-    for (const Port::HuntAids::Number& n : Port::HuntAids::Numbers()) {
+    for (const Port::HuntAids::Number& n : all) {
         if (!n.shown) continue;
         const std::int64_t since = style == kStyleBurst ? n.last_ns : n.born_ns;  // (a run lasts from its last hit)
         float t = (float)((double)(now_ns - since) / 1e9 / life);
@@ -202,23 +225,30 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         const float pk = pop ? (float)((double)(now_ns - since) / (double)kWildsPopNs) : 1.f;  // 0..1 of the pop
         const float settle = 1.f - (1.f - pk) * (1.f - pk);  // (the mod's smooth(): ease-out)
         HuntNumberDrawn d;
-        d.x = top.x + n.x * top.w + jitter;
+        d.x = top.x + n.x * top.w + (style == kStyleWilds ? 0.f : jitter);  // (1.2.6: Wilds sits where it landed)
         d.y = top.y + n.y * top.h - rise;
         d.size = pop ? size * (kWildsPopScale + (1.f - kWildsPopScale) * settle) : size;
-        if (style == kStyleWilds && n.crit > 0) d.size = crit_size;  // (a critical hit's own, bigger)
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
-        // (Wilds, 1.1.5) the size by the damage itself, ABSOLUTE (hunt_aids.cpp: n.scale over 5..400 damage, the
-        // same ladder for every monster and every weapon - 1.1.2-1.1.4 scaled each hit against its own
-        // monster's run, and every number of one run came the same size). (1.2.4) capped 0.85..1.3, was
-        // 0.9..1.9: with a crit at 1.15 the biggest reached 2.75 of the base - now 1.5, the ladder still
-        // reads at a glance. The crit's star still rides on top of it.
-        if (style == kStyleWilds) d.size = std::max(8.f, d.size * std::clamp(n.scale, 0.85f, 1.3f));
+        // (1.2.6, Wilds) the STACK, the mod's spawn rule: a number that lands within 14 layout units (of the
+        // 400-wide screen) of one younger than 0.35 s goes 1.05 digit cells higher for each, at most four. The
+        // numbers the hook shows sit where they were dealt; a combo on one part reads as a rising column, as in
+        // the mod. (1.2.5 declared the step and never drew it - this is the first build that stacks.)
+        if (style == kStyleWilds) {
+            // the mod's own distance: both places in the 400x240 layout's units (x a 400th of the width,
+            // y a 240th of the height), the radius 14 of them - whatever size the screen is drawn at
+            int near = 0;
+            for (const Placed& p : placed) {
+                if (p.born_ns < n.born_ns && n.born_ns - p.born_ns <= (std::int64_t)(kWildsStackSeconds * 1e9)) {
+                    const float dx = (p.x - n.x) * 400.f, dy = (p.y - n.y) * 240.f;
+                    if (dx * dx + dy * dy <= kWildsStackRadiusUnits * kWildsStackRadiusUnits) ++near;
+                }
+            }
+            d.y -= std::min(near, kWildsStackMax) * kWildsStackStep * top.h;
+        }
         // (1.2.5, Wilds) the fade of the faithful tuning: full to 70 % of its life, then out to nothing.
-        // (1.2.5) the stack: numbers that land on one spot one after another each a step higher (spawn's
-        // stack, of the screen's height here): the mod's own answer to a combo on one part.
         d.alpha = style == kStyleWilds
                       ? (t <= kWildsFadeFrom ? 1.f : 1.f - (t - kWildsFadeFrom) / (1.f - kWildsFadeFrom))
-                      : (t < kFade ? 1 : 1 - (t - kFade) / (1 - kFade));
+                      : (t < kFade ? 1 : 1 - (t - kFade) / (1.f - kFade));
         d.value = n.value;
         d.hits = n.hits;
         d.kind = n.kind;    // (the hook's own word on the hit, not overwritten: 1.1.1's bug, see above)
@@ -251,9 +281,12 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 char text[16];
                 std::snprintf(text, sizeof text, "%d", d.value);
                 const int count = (int)std::strlen(text);
-                // (the mod's advance: 0.7 of a digit's cell from one digit to the next, the outlines overlapping)
-                const float cell = d.size, advance = cell * .7f * 25.f / 32.f;
-                const float box = (count - 1) * advance + cell;
+                // (1.2.6) the mod's own advance: 0.7 of a digit's CELL from one digit to the next (the wilds
+                // digits overlap, their flares one over another - 1.2.5 multiplied the cell's aspect in again
+                // and squeezed them to 0.55, text-tight: "looks like plain text"). The number's box is
+                // count x 0.7 cells wide, the mod's own box = count * advance.
+                const float cell = d.size, advance = cell * .7f;
+                const float box = count * advance;
                 // the colour by what the hit was, the curated three: white a normal hit and fixed damage (a
                 // shell, a bomb, a poison tick that was not the game's own), gold a weak part, grey a hard one
                 // (the bounce's own look in Wilds)
@@ -262,19 +295,23 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                                      : d.kind == Port::HuntAids::kHitFixed ? kWildsWhite
                                                                           : kWildsWhite;
                 const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
-                // the critical hit's marks, drawn first (behind the digits, as the mod draws them): the star
-                // over the digits' width (grow 1: its width the digits' own), its bright core the centre of it
+                // (1.2.6) the crit's marks at the mod's own anchor, exactly as its styles.wilds.effects ship
+                // them: anchor (-1, 1) - the number's LEFT, its TOP - plus (0.05, -0.05) cells, the star 3.0
+                // cells wide and 0.9 high, its core 0.6 x 0.6. 1.2.5 drew it under the centre: a blob behind
+                // the digits. The mod's star flares over the number's top-left corner, plain to see.
                 if (d.crit > 0) {
-                    wilds_sprite(dl, {0, 32, kWildsStarW, kWildsStarH}, d.x, d.y + d.size * .18f, d.size * .9f,
-                                 kWildsStar, a);
-                    wilds_sprite(dl, {kWildsStarW, 32, kWildsStarCoreW, kWildsStarCoreH}, d.x, d.y + d.size * .18f,
-                                 d.size * .9f, kWildsStarCore, a);
+                    const float half = box * .5f;
+                    const float ex = d.x - half + .05f * cell, ey = d.y - .5f * cell - .05f * cell;
+                    wilds_sprite(dl, {0, 32, kWildsStarW, kWildsStarH}, ex, ey, .9f * cell, 3.f * cell, kWildsStar, a);
+                    wilds_sprite(dl, {kWildsStarW, 32, kWildsStarCoreW, kWildsStarCoreH}, ex, ey, .6f * cell,
+                                 .6f * cell, kWildsStarCore, a);
                 }
-                // the digits, the i-th from the left at its own cell
+                // the digits, the i-th from the left at its own cell (the mod: sx = -half + (i + .5) * advance;
+                // the cell's own shape 25 wide of 32 high, digit_w in the style's own units)
                 for (int i = 0; i < count; ++i) {
                     const int digit = text[i] - '0';
-                    const float x = d.x - box * .5f + cell * .5f + i * advance;
-                    wilds_sprite(dl, kWildsDigitSprites[digit], x, d.y, d.size, colour, a);
+                    const float x = d.x - box * .5f + (i + .5f) * advance;
+                    wilds_sprite(dl, kWildsDigitSprites[digit], x, d.y, d.size, d.size * 25.f / 32.f, colour, a);
                 }
             }
             dl->PopClipRect();
