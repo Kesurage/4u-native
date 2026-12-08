@@ -9,6 +9,7 @@
 #include <vector>
 
 struct RCtx;
+typedef void (*RFunc)(RCtx* ctx);
 
 namespace Port::HuntAids {
 
@@ -31,7 +32,7 @@ struct Number {
     std::int64_t last_ns = 0;
     int hits = 1;
 };
-enum : std::uint8_t { kHitPlain, kHitNormal, kHitWeak, kHitHard, kHitFixed };
+enum : std::uint8_t { kHitPlain, kHitNormal, kHitWeak, kHitHard, kHitFixed, kHitStatus };
 constexpr double kBurstSeconds = 1.2;  // (Burst) a hit within this of the last one adds to its number
 constexpr double kNumberSeconds = 1.0;
 
@@ -80,5 +81,17 @@ void Frame(RCtx* ctx);
 /// hooks.cpp's getProjMatrix of a top-screen camera, after the port's own changes: the projection `matrix` (16 floats,
 /// the game's row-vector layout) that `camera` draws with this frame.
 void Projection(RCtx* ctx, std::uint32_t camera, std::uint32_t matrix);
+
+/// (1.2.9) hooks.cpp's monster_hit_damage (config/hooks.txt): a hit's own final damage as the game hands it
+/// to its own regions (r2), the exact value of one hit - collected for the next Frame. The original runs.
+void MonsterHitDamage(RCtx* ctx, RFunc original);
+
+/// (1.2.9) hooks.cpp's uEnemy::damageStep: poison, blast and the mount's finish (the step's own health
+/// changes that no exact hit explains). The original runs first.
+void EnemyDamageStep(RCtx* ctx, RFunc original);
+
+/// (1.2.9) Whether the exact-hit hooks ran in this code library (a library made with 1.2.9's hooks.txt):
+/// Frame's exact path draws by it, the health-delta path of before otherwise.
+bool ExactHitsLive();
 
 }  // namespace Port::HuntAids

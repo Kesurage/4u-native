@@ -2,6 +2,39 @@
 
 [Español más abajo](#español)
 
+## 1.2.9-g100
+
+The numbers exact (each hit its own value, straight from the game), frame generation that cannot deadlock off any
+more, and one display mode change at the start instead of three.
+
+- **MAKE YOUR CODE LIBRARY AGAIN for this one** (System > Your game > Build code library). Two hook points were
+  added to the game's own hit path (config/hooks.txt), and the app starts only with a library made by this
+  version's tool. The app tells you so at the game's start; without a new library everything else below still
+  works, the damage numbers on their old (health-delta) path.
+- **The damage numbers are exact now.** The old way watched the monster's health and did arithmetic: two hits of
+  one game frame read as one number of their sum, a poison tick and a hit read the same, and every value was the
+  health's difference, not the hit's own. The game's own damage function (monster_hit_damage, 0x00921f74 - the
+  same function the m4-mods damage numbers mod hooks on the console) is wrapped now: its own argument carries the
+  hit's final damage, the exact number the game dealt, each hit its own number the moment it lands. Status damage
+  (poison, blast, the mount's finish - the damage step, 0x00920104) shows in the mod's own grey, at the monster's
+  body. The Wilds colours, the pop, the rise, the fade and the stack are all in the app layer and unchanged; what
+  changed is the value and the count: what you see is what the game dealt.
+- **Frame generation cannot deadlock off any more.** Your log told the whole story: at the title screen the
+  verdict said "no pictures" and dropped the panel from 120 to 60 Hz; back in the game the 60 FPS limit no longer
+  divided the 60 Hz panel, the "half the refresh rate or less" gate refused every frame (2950 of 2950 in the
+  log's last minute), and the vote back up needed pictures being made - which the gate refused. Frame generation
+  was off for the whole session. Now the panel is kept at twice the FPS limit whenever the setting is on (a title
+  screen, a menu, a load - none of them demotes it), and only the give-up (the third time the game falls behind
+  with the pictures made, a phone that truly cannot) takes it back down. The 120/60/120 flapping at every start
+  is fixed too: the saved FrameGen state reaches the display picker together with the FPS cap, before the window
+  exists, so the panel lands on 120 Hz once, not via 60.
+- **The stutter on frame drops**: the pacing of 1.2.7 (whole fractions only, the drops kept as short as the
+  frames that made them) is unchanged - with the panel now steady at 120 Hz and the made pictures actually
+  flowing (not deadlocked off), a dropped game frame is one 25 ms picture between two made 8 ms ones instead of
+  raw judder at 60. Steady frame rate (the switch) still evens a phone that cannot hold its cap at all.
+
+It installs over 1.2.8-g100. The code library change above is the one thing to do by hand.
+
 ## 1.2.8-g100
 
 The bloom drawn the way the khorne build draws it, and the Wilds numbers' star where the mod puts it.
@@ -1256,6 +1289,42 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.9-g100
+
+Los números exactos (cada golpe su propio valor, directo del juego), generación de cuadros que ya no puede
+quedarse apagada para siempre, y un solo cambio de modo de pantalla al arrancar en vez de tres.
+
+- **HAZ TU BIBLIOTECA DE CÓDIGOS OTRA VEZ para esta versión** (Sistema > Tu juego > Crear biblioteca de códigos).
+  Se añadieron dos puntos de gancho al propio camino de golpes del juego (config/hooks.txt), y la app solo arranca
+  con una biblioteca hecha con la herramienta de esta versión. La app te lo dice al empezar el juego; sin una
+  biblioteca nueva todo lo demás sigue funcionando, los números de daño por su camino antiguo (por diferencias de
+  vida).
+- **Los números de daño son exactos ahora.** El modo antiguo miraba la vida del monstruo y hacía aritmética: dos
+  golpes de un mismo cuadro del juego se leían como un número de su suma, un tic de veneno y un golpe se leían
+  igual, y cada valor era la diferencia de la vida, no el valor del golpe. La propia función de daño del juego
+  (monster_hit_damage, 0x00921f74 - la misma que el mod de números de daño de m4-mods engancha en la consola) está
+  envuelta ahora: su propio argumento trae el daño final del golpe, el número exacto que el juego aplicó, cada
+  golpe su propio número en el momento en que cae. El daño de estados (veneno, explosión, el remate de la
+  montura - el paso de daño, 0x00920104) se muestra en el gris propio del mod, sobre el cuerpo del monstruo. Los
+  colores Wilds, el pop, el alza, el desvanecer y la pila están en la capa de la app y sin cambios; lo que cambió
+  es el valor y la cuenta: lo que ves es lo que el juego aplicó.
+- **La generación de cuadros ya no puede quedarse apagada para siempre.** Tu registro contó la historia entera:
+  en la pantalla del título el veredicto dijo "sin cuadros" y bajó el panel de 120 a 60 Hz; de vuelta en el juego
+  el límite de 60 FPS ya no dividía los 60 Hz del panel, la compuerta de "la mitad de la tasa de refresco o
+  menos" rechazó cada cuadro (2950 de 2950 en el último minuto del registro), y el voto para subir necesitaba
+  cuadros haciéndose - justo lo que la compuerta rechazaba. La generación quedó apagada toda la sesión. Ahora el
+  panel se mantiene al doble del límite de FPS siempre que el ajuste esté prendido (una pantalla de título, un
+  menú, una carga - ninguno lo baja), y solo el abandono (la tercera vez que el juego se queda atrás con los
+  cuadros hechos, un teléfono que de verdad no puede) lo baja otra vez. El aleteo 120/60/120 de cada arranque
+  también está arreglado: el estado guardado de la generación llega al selector de pantalla junto con el límite
+  de FPS, antes de que exista la ventana, así que el panel cae en 120 Hz una vez, no pasando por 60.
+- **El tironeo con caídas de cuadros**: el pacing de la 1.2.7 (solo fracciones enteras, las caídas tan cortas
+  como los cuadros que las hicieron) no cambia - con el panel ahora firme a 120 Hz y los cuadros hechos fluyendo
+  de verdad (no bloqueados), un cuadro del juego que cae es una imagen de 25 ms entre dos hechas de 8 ms, no
+  judder puro a 60. La tasa estable (el interruptor) sigue nivelando un teléfono que no puede con su límite.
+
+Se instala sobre la 1.2.8-g100. El cambio de biblioteca de arriba es lo único que hay que hacer a mano.
 
 ## 1.2.8-g100
 

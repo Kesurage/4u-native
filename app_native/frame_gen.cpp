@@ -594,12 +594,22 @@ void frame_gen_presented() {
 }
 
 namespace {
-// (1.1.2) the surface's frame-rate vote by the verdict: making, the display asked for twice the FPS limit (the made
-// pictures are shown at it); given up (the third pause) or long stopped, the limit itself. g.voted keeps the last ask.
+// (1.2.9) the surface's frame-rate vote by the verdict: making, the display asked for twice the FPS limit (the made
+// pictures are shown at it); given up (the third pause), the limit itself. g.voted keeps the last ask.
 // (1.1.3) a vote stands 10 s: a phone at the edge of making the pictures votes itself up, falls behind a minute
 // later, votes down, up again - the surface's mode flip-flopping (a mode change is itself a hitch, the panel may
 // flicker). The up-vote only comes after the pictures have held 10 s; the down-vote after nothing has been made for
 // 10 s (the pauses' own 20 s covers it; a menu's stop does not stand on a 1 s blip any more either).
+// (1.2.9) THE UP-VOTE NO LONGER WAITS FOR `making` - the player's log (1.2.8, a Hot 50 4G) shows why it had to:
+// at the title the verdict said "no pictures" and, 1 s later, voted the surface down to the limit; the panel went
+// 120 -> 60 Hz with it; back in the game the FPS limit (60) no longer divided the 60 Hz panel's rate, the gate
+// "the FPS limit is not half the screen's refresh rate or less" refused every frame - 2950 of 2950 in the last
+// minute of the log - and the vote back up needed pictures being made, which the gate refused: a deadlock, frame
+// generation off for the whole session. Now, with the setting on and the game not given up, the surface asks for
+// twice the limit whether or not a picture was just made (the title, a menu, a load): the panel stays where the
+// pictures need it, and the cadence finds its 2 vsyncs again as soon as the game draws. The down-vote still comes
+// for a long stop (30 s now: a menu's own drawing does not need twice the limit) and for the third pause's give-up,
+// and the 10 s hysteresis between votes stays.
 void Vote(bool making) {
     const auto now = std::chrono::steady_clock::now();
     const float cap = perfstats_fps_cap();
@@ -736,12 +746,25 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     if (why != nullptr) {
         g.have = 0, g.making = false;
         Tell(0, why);
-        // (1.1.2) the vote follows the verdict: off for good (the third pause, a phone that cannot make the pictures)
-        // or for a long while (a menu, a pause) - the display goes back to the limit, and the 2x vote returns if the
-        // pictures come back. A moment's reason (the title, one skipped frame) does not move it.
-        // (1.1.3) 1 s (1.1.2 had 1e9 against the seconds the count gives: never true, the vote never came back down;
-        // and the pictures only ever stop on a menu, so 1 s of no pictures is the menu already)
-        if (g.pauses >= 3 || std::chrono::duration<double>(now - g.making_at).count() > 1.0) Vote(false);
+        // (1.2.9) the vote follows the verdict, and only the give-up demotes: off for good (the third pause, a
+        // phone that cannot make the pictures) the display goes back to the limit. Anything else - the title, a
+        // menu, a load, a hitch - keeps the surface at twice the limit, for the pictures must be able to come
+        // back the moment the game draws again: the player's 1.2.8 log (a Hot 50 4G) shows what a demotion on a
+        // transient stop cost - the panel left 120 Hz at the title, the gate then refused every frame (the limit
+        // 60 no longer divided the panel's 60: 2950 of 2950 in the log's last minute), and the vote back up
+        // needed the pictures the gate refused: frame generation deadlocked off for the whole session. A menu
+        // held open draws at the panel's own rate; the battery it costs is the price of the setting being on,
+        // and the give-up still saves it where it can.
+        if (g.pauses >= 3) Vote(false);
+        else if (perfstats_fps_cap() > 0 && g.voted < perfstats_fps_cap() * 2.0f - 0.5f) {
+            // (stopped, but the pictures must be able to come back: the surface stays at twice the limit. Said
+            // plainly, not as a "making" verdict - none is being made)
+            const float want = perfstats_fps_cap() * 2.0f;
+            g.voted = want, g.voted_at = std::chrono::steady_clock::now();
+            display_set_frame_rate(nullptr, want);
+            std::fprintf(stderr, "[Info] App: frame generation: the surface asks for %.0f frames a second "
+                                 "(the setting is on: the panel kept at twice the limit while none are made)\n", want);
+        }
         return nullptr;
     }
     SDL_FlushRenderer(renderer);

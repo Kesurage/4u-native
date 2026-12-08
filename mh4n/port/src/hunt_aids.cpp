@@ -411,6 +411,74 @@ void Projection(RCtx* ctx, u32 camera, u32 matrix) {
     for (int k = 0; k < 16; ++k) slot->proj[k] = ReadF32(ctx, matrix + 4 * k);
 }
 
+// ── (1.2.9) The exact hits: monster_hit_damage hooked (config/hooks.txt), as the m4-mods damage numbers
+// mod reads the game (its dmg_hit stub wraps this very function inside FUN_00be9c64). The function's own
+// arguments carry what 1.2.8 and before could only infer from health deltas: r0 the uEnemy, r1 the region,
+// r2 the hit's FINAL damage (the value after the game's own attack, affinity, defense and hitzone math - the
+// exact number Wilds shows), r3 a flag. The old way merged two hits of one game frame into one number and
+// could not tell a hit from a status tick; this one has each hit as itself, the moment the game deals it.
+// The hit's PLACE (the game writes it at monster + UNIT_HIT as the hit lands, this very moment) and the
+// owner's word (whose the hit was) stay as they were: the records the mod reads from its caller's stack are
+// not in this function's frame, and UNIT_HIT carries the same place.
+namespace {
+
+struct ExactHit {
+    u32 monster = 0;
+    s32 value = 0;
+    std::int64_t at_ns = 0;
+    bool status = false;  // (the damage step's own: poison, blast, the mount - not a hunter's hit)
+};
+std::mutex exact_mutex;
+std::vector<ExactHit> exact;          // the hits since the last Frame (few: a frame's hits)
+bool exact_hook_ran = false;          // (the hook point exists in this code library: the exact path is live)
+
+}  // namespace
+
+/// monster_hit_damage(uEnemy, region, total, flag) (hooks.cpp's table): the exact value of one hit, handed
+/// over for the next Frame. The number itself is not made here - Frame places it with the camera of the
+/// frame it shows in (the mod's dmg_frame does the same: its hooks only collect, the frame places). The
+/// original runs first, exactly as the game wrote it: this hook only watches.
+void MonsterHitDamage(RCtx* ctx, RFunc original) {
+    const u32 monster = ctx->r[0];
+    const s32 total = static_cast<s32>(ctx->r[2]);
+    if (options.damage_numbers && HeapPointer(monster) && total > 0) {
+        exact_hook_ran = true;  // (the library has the point: the exact path is the one to draw)
+        const std::lock_guard lock(exact_mutex);
+        if (exact.size() < 32) {  // (a frame's hits; the plain game sends one or two)
+            exact.push_back(ExactHit{monster, total, SteadyNs()});
+        }
+    }
+    original(ctx);
+}
+
+/// uEnemy::damageStep (hooks.cpp's table): poison, blast and the mount's finish come here, as the mod's
+/// dmg_status stub sees them. The step's own calls carry the values inside its frame; the health the step
+/// leaves (read after it) says what they took - and the hunter's own hits are the exact path's above, so
+/// what this step took that no exact hit explains is a status's. Frame below turns it into the grey (poison)
+/// and gold (blast, mount) numbers the mod shows, at the monster's body.
+void EnemyDamageStep(RCtx* ctx, RFunc original) {
+    const u32 monster = ctx->r[0];
+    const u32 info = HeapPointer(monster) ? rd32(ctx, monster + EM_INFO) : 0;
+    const s32 before = HeapPointer(info) ? static_cast<s32>(rd32(ctx, info + INFO_HEALTH)) : -1;
+    original(ctx);
+    if (!options.damage_numbers || before < 0) {
+        return;
+    }
+    const s32 after = static_cast<s32>(rd32(ctx, info + INFO_HEALTH));
+    if (after < before) {
+        const std::lock_guard lock(exact_mutex);
+        if (exact.size() < 32) {
+            exact.push_back(ExactHit{monster, before - after, SteadyNs(), /*status=*/true});
+        }
+    }
+}
+
+/// Whether the exact path is live in this code library (the hook points of 1.2.9's hooks.txt): the
+/// health-delta path of 1.2.8 and before stays for a library made before them, and Frame picks by this.
+bool ExactHitsLive() {
+    return exact_hook_ran;
+}
+
 /// hunt_trace (or MH4N_HUNT_COST=1): what Frame costs, a line every 3600 frames (the average and the longest, in
 /// microseconds).
 struct CostMeter {
@@ -516,8 +584,18 @@ void Frame(RCtx* ctx) {
         } else if (s->painted_by_us) {
             Unpaint(ctx, *s);
         }
-        // the numbers: a drop of health since the last frame
-        if (options.damage_numbers && health < s->health && s->health - health < 100000) {
+        // the numbers: (1.2.9) the exact path when the code library has the hit hooks (monster_hit_damage's
+        // own r2 is the hit's final damage, each hit its own number - two hits of one game frame are two
+        // numbers now, not the one their merged health delta said), the health-delta path of 1.2.8 and
+        // before for a library made without them (a player who has not made theirs again). The exact hits
+        // of this frame were collected by the hooks; this is where they become numbers, placed as they
+        // landed (UNIT_HIT, the game writes it as the hit lands) and coloured by the part's own run (the
+        // weak/hard word: the game's hitzone value itself is in the caller's record, which this hook
+        // position cannot see - the part's baseline says it honestly, and now on the exact values).
+        if (options.damage_numbers && ExactHitsLive()) {
+            // (the exact hits were taken by the hooks below Frame's walk; the loop over `seen` only notes
+            // the health for the bars and the fallback path - nothing to do here in this frame's body)
+        } else if (options.damage_numbers && health < s->health && s->health - health < 100000) {
             Dealt d{};
             float hit[3], center[3];
             for (int k = 0; k < 3; ++k) {
@@ -663,6 +741,105 @@ void Frame(RCtx* ctx) {
         }
     }
     PublishHealths(std::move(bars));
+    // (1.2.9) the exact hits of this frame, collected by the hooks (MonsterHitDamage: a hunter's, each hit
+    // its own; EnemyDamageStep: a status's, the health the step took that no exact hit explains) become
+    // numbers here, placed where they landed and sized by the damage itself. The kinds: a hunter's hit takes
+    // the part's own word exactly as the health-delta path gives it (the weak/hard baselines, fed the exact
+    // values now - one number a hit, the values the game itself dealt), a status's shows the mod's own
+    // colours: poison grey, blast and the mount's finish gold, at the monster's body.
+    if (options.damage_numbers && ExactHitsLive()) {
+        std::vector<ExactHit> hits;
+        {
+            const std::lock_guard lock(exact_mutex);
+            hits.swap(exact);
+        }
+        for (const ExactHit& h : hits) {
+            Seen* s = Find(h.monster);
+            const u32 info = HeapPointer(h.monster) && s != nullptr ? s->info : 0;
+            if (s == nullptr || !HeapPointer(info) || Dead(ctx, info)) {
+                continue;  // (a monster Frame has not seen: the walk above will know it next frame)
+            }
+            Dealt d{};
+            float hit[3], center[3];
+            for (int k = 0; k < 3; ++k) {
+                hit[k] = ReadF32(ctx, h.monster + UNIT_HIT + 4 * k);
+                center[k] = ReadF32(ctx, h.monster + UNIT_CENTER + 4 * k);
+            }
+            const bool placed = (hit[0] != 0 || hit[1] != 0 || hit[2] != 0);
+            std::memcpy(d.world, placed ? hit : center, sizeof d.world);
+            d.world[1] += NUMBER_LIFT;
+            d.number.value = h.value;
+            d.number.born_ns = d.number.last_ns = h.at_ns;
+            d.number.id = next_id++;
+            if (h.status) {  // (the damage step's own: poison, blast, the mount - the mod's grey and gold)
+                d.number.kind = kHitStatus;
+                d.number.scale = 0.9f + static_cast<float>(std::clamp((std::log10(std::max(h.value, 1)) - 0.6) / 2.0, 0.0, 1.0));
+            } else {
+                // the hunter's hit: the part's own word on the exact value (the block above, the same math
+                // the health-delta path runs - kept here as one place, the offsets it keeps in `s`)
+                const double v = h.value;
+                float offset[3] = {0.f, 0.f, 0.f};
+                if (placed) {
+                    for (int k = 0; k < 3; ++k) offset[k] = hit[k] - center[k];
+                }
+                if (!placed) {
+                    d.number.kind = kHitFixed;
+                } else {
+                    s->ema = s->ema > 0 ? s->ema * 0.9 + v * 0.1 : v;
+                    ++s->hits;
+                    const double dx = offset[0] - s->place[0], dy = offset[1] - s->place[1],
+                                 dz = offset[2] - s->place[2];
+                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 14400.0;
+                    double part = v;
+                    if (same) {
+                        s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + v * 0.3 : v;
+                        ++s->place_hits;
+                        part = s->place_ema;
+                    } else {
+                        std::memcpy(s->place, offset, sizeof offset);
+                        s->place_ema = v, s->place_hits = 1;
+                    }
+                    const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
+                    d.number.kind = part_ready && run_ready && part > s->ema * 1.15 ? kHitWeak
+                                    : part_ready && run_ready && part < s->ema * 0.85 ? kHitHard
+                                                                                     : kHitNormal;
+                    if (part_ready) {
+                        const double spread = s->place_max > 0 ? s->place_max / std::max(s->place_min, 1.0) : 1.0;
+                        if (spread < 1.08 && part < s->ema * 1.05) d.number.kind = kHitFixed;
+                        s->place_min = same ? std::min(s->place_min > 0 ? s->place_min : v, v) : v;
+                        s->place_max = same ? std::max(s->place_max, v) : v;
+                    }
+                    if (part_ready && s->place_ema > 0) {
+                        if (v > s->place_ema * 1.2) d.number.crit = 1;
+                        else if (v < s->place_ema * 0.8) d.number.crit = -1;
+                    }
+                }
+                d.number.scale = 0.9f + static_cast<float>(std::clamp((std::log10(std::max(v, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
+            }
+            d.monster = h.monster;
+            // (Burst's run of hits on one monster: the same merging the health-delta path gives, the exact
+            // values in it now - each hit's own value added, the last hit's word and crit riding the number)
+            Dealt* run = nullptr;
+            for (Dealt& o : dealt) {
+                if (options.burst && o.monster == h.monster &&
+                    now - o.number.last_ns < static_cast<std::int64_t>(kBurstSeconds * 1e9))
+                    run = &o;
+            }
+            if (run != nullptr) {
+                run->number.value += d.number.value, run->number.hits++;
+                run->number.last_ns = std::max(run->number.last_ns, now);
+                run->number.kind = d.number.kind, run->number.scale = d.number.scale;
+                run->number.crit = d.number.crit;
+            } else if (std::isfinite(d.world[0] + d.world[1] + d.world[2])) {
+                if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
+                dealt.push_back(d);
+            }
+            if (options.trace) {
+                Log(fmt::format("hunt aids: f{} exact hit {} on {:08X}{}", rd32(ctx, FRAME_COUNTER), h.value,
+                                h.monster, h.status ? " (a status's)" : ""));
+            }
+        }
+    }
     // the numbers on the screen, placed with this frame's camera
     if (options.damage_numbers || !dealt.empty()) {
         // (1.1.4) the Wilds style's own life is 1.2 s (hunt_numbers.cpp kWildsSeconds) - a number kept 1.2 s, the

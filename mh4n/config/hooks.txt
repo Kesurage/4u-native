@@ -37,3 +37,11 @@
 0x0040a218 uImagePlaneFilterRange::render  # image plane range (trace only)
 0x003808ac uOutlineFilter::render      # outline (trace only)
 0x00385c34 uTVNoiseFilter::render      # TV noise (trace only)
+# (1.2.9) The damage numbers' own hooks (hunt_aids.cpp): the game's hit path, for the exact
+# value of every hit - monster_hit_damage's own args carry the hit's final damage (r2: total)
+# straight from the game, as the m4-mods damage numbers mod reads them (its dmg_hit stub:
+# FUN_00be9c64's call of this very function). The damage step's hook catches poison, blast and
+# the mount's finish. The library id changes with this file: every player makes their code
+# library again (the changelog says so).
+0x00921f74 monster_hit_damage        # damage numbers: a hit's final damage, into the frame's regions
+0x00920104 uEnemy::damageStep        # damage numbers: poison, blast and the mount's finish

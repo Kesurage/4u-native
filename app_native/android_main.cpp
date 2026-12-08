@@ -767,6 +767,14 @@ int main(int argc, char* argv[]) {
         }
         CallActivity("setFrameCap", "(F)V", static_cast<double>(fps > 0 ? fps : 30));  // (a float goes as a double)
         perf_hint_set_fps(fps > 0 ? fps : 30);
+        // (1.2.9) FrameGen's saved state, read here with the cap: pickRefreshRate asks the panel for twice the
+        // limit when it is on, and the order mattered - the cap alone (60 on a 120 Hz panel) had the panel demoted
+        // to 60 Hz first and 120 back a moment later (setFrameGen arrived only after the window was made): two
+        // display mode changes, each its own hitch, at every start. Both together, one mode change, the panel
+        // never leaves where the pictures need it. The later call (setFrameGen after ui_init) sees the same value
+        // and does nothing.
+        CallActivity("setFrameGen", "(Z)V",
+                     static_cast<int>(app_setting_bool("Graphics", "FrameGen", false)));  // (a boolean goes as an int)
     }
 
     SDL_Window* window = SDL_CreateWindow("MH4U", 0, 0, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
