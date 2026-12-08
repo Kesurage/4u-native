@@ -702,15 +702,32 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     const int w = view.target ? view.target_layout.UprightWidth() : view.width;
     const int h = view.target ? view.target_layout.UprightHeight() : view.height;
     const char* why = skip;
-    if (why != nullptr) ++g.n_skip;
+    if (why != nullptr) {
+        ++g.n_skip;
+        // (1.2.11) the title (or the settings, the editor) is the "game starts again" of the give-up's own
+        // words: a quest ended, the player walked back out to the title, another begins. The pauses of the
+        // quest before don't follow them in - a new quest gets its own two chances. Without this, one bad
+        // quest (the engine's bloom on a full area) turned the pictures off for the whole session.
+        if (g.pauses != 0 || g.pause_until.time_since_epoch().count() != 0) {
+            g.pauses = 0, g.pause_until = {}, g.pause_why = nullptr;
+            g.slow = 0, g.avg_ms = 0;
+        }
+    }
     else if (!eval && n < 2) why = "the FPS limit is not half the screen's refresh rate or less", ++g.n_cadence;
     else if (w < 64 || h < 64 || (!view.target && view.texture == nullptr)) why = "no picture of the top screen yet", ++g.n_skip;
-    else if (!eval && g.pauses >= 3) why = "the game can't keep its frame rate with it: off until the game starts again", ++g.n_slow;
+    else if (!eval && g.pauses >= 2) why = "the game can't keep its frame rate with it: off until the game starts again", ++g.n_slow;
     else if (!eval && now < g.pause_until)
         why = g.pause_why != nullptr ? g.pause_why : "the game fell behind its frame rate with it: paused for 20 s", ++g.n_slow;
     {  // The game's own rate while pictures are made: when the time between its pictures stays 12 % over the limit's for
        // 3 s (a phone whose GPU can't draw the game and the made pictures both), none is made for 20 s, and after the
-       // third time not again until the game starts again. A load's hitch alone is far from 3 s of it.
+       // second time not again until the game starts again. A load's hitch alone is far from 3 s of it.
+       // (1.2.11) THE SECOND PAUSE GIVES UP (the third did): the retries themselves cost - with the engine's bloom
+       // on (1.2.9's way: the game's own pass, paid at its own resolution), a phone that holds the game at 45-50 of
+       // its 60 with the pictures made enters a loop: a pause for 20 s, a try that slips again within seconds, another
+       // pause - and every try re-runs the pyramid passes (the make) only to throw the picture away. The player's
+       // word for what that felt like: "the performance with the bloom dropped like a ton". One pause is a warning;
+       // the second says the phone cannot do both, and the rest of the quest runs the game's own pictures - which,
+       // at 45-50, the game could always hold.
         const double dt = g.last_real.time_since_epoch().count() != 0
                               ? std::chrono::duration<double, std::milli>(now - g.last_real).count() : 0;
         g.last_real = now;
@@ -731,11 +748,11 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
                                   since, g.rate_from, g.rate_hz);
                 std::fprintf(stderr, "[Info] App: frame generation: the game falls behind its %.0f FPS with the made "
                                      "pictures (%.1f ms a frame%s): %s\n", cap, dt, after,
-                             g.pauses >= 3 ? "none made until the game starts again" : "none made for 20 s");
+                             g.pauses >= 2 ? "none made until the game starts again" : "none made for 20 s");
                 g.pause_why = since < 10 ? "the game fell behind its frame rate with it, right after the screen's refresh "
                                            "rate changed: paused for 20 s"
                                          : "the game fell behind its frame rate with it: paused for 20 s";
-                why = g.pauses >= 3 ? "the game can't keep its frame rate with it: off until the game starts again"
+                why = g.pauses >= 2 ? "the game can't keep its frame rate with it: off until the game starts again"
                                     : g.pause_why;
                 ++g.n_slow;
             }
@@ -755,7 +772,7 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
         // needed the pictures the gate refused: frame generation deadlocked off for the whole session. A menu
         // held open draws at the panel's own rate; the battery it costs is the price of the setting being on,
         // and the give-up still saves it where it can.
-        if (g.pauses >= 3) Vote(false);
+        if (g.pauses >= 2) Vote(false);
         else if (perfstats_fps_cap() > 0 && g.voted < perfstats_fps_cap() * 2.0f - 0.5f) {
             // (stopped, but the pictures must be able to come back: the surface stays at twice the limit. Said
             // plainly, not as a "making" verdict - none is being made)

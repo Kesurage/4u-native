@@ -289,10 +289,13 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 const float box = count * advance;
                 // the colour by what the hit was, the curated three: white a normal hit and fixed damage (a
                 // shell, a bomb, a poison tick that was not the game's own), gold a weak part, grey a hard one
-                // (the bounce's own look in Wilds)
+                // (the bounce's own look in Wilds). (1.2.11) kHitStatus: the game's own step (poison, blast, the
+                // mount's finish) - the mod's grey, wherever it lands: not fixed damage, red, and not a part's
+                // word either. These were 1.1.5-1.2.10's most misread numbers.
                 const ImU32 colour = d.kind == Port::HuntAids::kHitWeak   ? kWildsGold
                                      : d.kind == Port::HuntAids::kHitHard  ? kWildsGrey
                                      : d.kind == Port::HuntAids::kHitFixed ? kWildsWhite
+                                     : d.kind == Port::HuntAids::kHitStatus ? kWildsGrey
                                                                           : kWildsWhite;
                 const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
                 // (1.2.8) the crit's marks at the mod's own anchor, its layout math kept exactly: the effects
@@ -303,7 +306,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 // bottom edge sat at the digits' centre line, a pink blob over them) - that one sign was the
                 // whole difference from the mod's picture. The mod shows the marks for a critical hit only
                 // (dmg_hit's FLAG_CRIT, a hunter's hit); fixed damage has no crit word, so it draws none.
-                if (d.crit > 0 && d.kind != Port::HuntAids::kHitFixed) {
+                if (d.crit > 0 && d.kind != Port::HuntAids::kHitFixed && d.kind != Port::HuntAids::kHitStatus) {
                     const float half = box * .5f;
                     const float ex = d.x - half + .05f * cell;
                     const float ey = d.y - (.5f - .05f) * cell;
@@ -346,11 +349,13 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // colour does not apply here
         ImU32 colour = look.colour;
         // (1.1.1) the Wilds colours by the damage against the run: yellow much over it (a soft part), grey-white
-        // much under (a hard one), white in between - red stays for fixed damage when the game tells it
+        // much under (a hard one), white in between - red stays for fixed damage when the game tells it; grey the
+        // game's own step, a status's (1.2.11: poison, blast, the mount - not fixed damage, red, as before)
         if (look.style == kStyleWilds)
             colour = d.kind == Port::HuntAids::kHitWeak   ? IM_COL32(255, 208, 42, 0)
                      : d.kind == Port::HuntAids::kHitHard  ? IM_COL32(190, 196, 210, 0)
                      : d.kind == Port::HuntAids::kHitFixed ? IM_COL32(235, 72, 58, 0)
+                     : d.kind == Port::HuntAids::kHitStatus ? IM_COL32(170, 174, 186, 0)
                                                            : IM_COL32(252, 252, 252, 0);
         // the outline, as the game's own white numbers on dark (Outlined and Wilds: thicker, Outlined with a second ring of shadow)
         const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
@@ -435,7 +440,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                 }
             }
         }
-        if (look.style == kStyleWilds && d.crit > 0) {
+        if (look.style == kStyleWilds && d.crit > 0 && d.kind != Port::HuntAids::kHitStatus) {
             // (Wilds) the crit's marker: a four-point STAR over the number on a positive crit (pink, its
             // own sweep-in over the first tenth of a second); a negative one keeps the minus line (drawn
             // above, blue) - the star and the line, one glance says which roll the hit took

@@ -532,9 +532,21 @@ void Frame(RCtx* ctx) {
                 hit[k] = ReadF32(ctx, monster + UNIT_HIT + 4 * k);
                 center[k] = ReadF32(ctx, monster + UNIT_CENTER + 4 * k);
             }
-            const bool placed = std::memcmp(hit, s->hit, sizeof hit) != 0 && (hit[0] != 0 || hit[1] != 0 || hit[2] != 0);
+            const bool moved = std::memcmp(hit, s->hit, sizeof hit) != 0;
+            const bool nonzero = hit[0] != 0 || hit[1] != 0 || hit[2] != 0;
+            // (1.2.11) UNIT_HIT moves at the moment a HUNTER's hit lands (the game writes it then); a drop
+            // that comes with it unmoved is the game's own step: poison, blast, the mount's finish, a status.
+            // Before, an unmoved drop with a place (UNIT_HIT from an older hit, still nonzero) was called
+            // `placed` - a poison tick over a wounded part read as a hit on that part and coloured by it -
+            // and an unmoved drop with UNIT_HIT zero (a status on a fresh monster, before any hit) was called
+            // `kHitFixed` outright: a poison tick showed as fixed damage, red, at the monster's middle.
+            // Now: a drop is a HUNTER's hit only when UNIT_HIT moved this frame; the game's own steps are
+            // their own kind (kHitStatus, the mod's grey and gold) wherever they land; fixed damage keeps its
+            // own rule below (a flat run on one place), and the two can no longer be mistaken for each other.
+            const bool placed = moved && nonzero;
+            const bool status = !moved;
             std::memcpy(s->hit, hit, sizeof hit);
-            std::memcpy(d.world, placed ? hit : center, sizeof d.world);
+            std::memcpy(d.world, nonzero ? hit : center, sizeof d.world);
             d.world[1] += NUMBER_LIFT;
             d.number.value = s->health - std::max(health, 0);
             d.number.born_ns = d.number.last_ns = now;
@@ -566,8 +578,17 @@ void Frame(RCtx* ctx) {
             // shelling's too. Unplaced drops say fixed outright, honestly.
             {
                 const double v = d.number.value;
-                if (!placed) {
-                    d.number.kind = kHitFixed;
+                if (status) {
+                    // (1.2.11) the game's own step (UNIT_HIT unmoved): poison, blast, the mount's finish.
+                    // Not fixed damage, not a part's word: its own kind, the mod's grey; the size by the
+                    // damage as every number's is. These were the drops 1.1.5-1.2.10 called `placed` when an
+                    // older hit's place still stood (a poison tick over a wounded leg read as a hit on that
+                    // leg, feeding the leg's own baseline a number that was never the leg's) or `kHitFixed`
+                    // when UNIT_HIT was still zero (a poison tick on a fresh monster: red, "fixed", at the
+                    // body's middle). Both wrong in their own way, and both fixed the same way: the game
+                    // moves UNIT_HIT at the moment a hunter's hit lands, so a drop without that movement is
+                    // the game's, not the hunter's.
+                    d.number.kind = kHitStatus;
                 } else {
                     s->ema = s->ema > 0 ? s->ema * 0.9 + v * 0.1 : v;  // (1.1.5: 0.9/0.1 - a slow run, the
                                                                         // body's run still under the head's combo)
@@ -640,7 +661,8 @@ void Frame(RCtx* ctx) {
                 Log(fmt::format("hunt aids: f{} monster {:08X} health {} -> {} (max {}): a number of {} at the {}{}",
                                 rd32(ctx, FRAME_COUNTER), monster, s->health, health,
                                 static_cast<s32>(rd32(ctx, info + INFO_HEALTH + 4)),
-                                d.number.value, placed ? "hit" : "body's middle",
+                                d.number.value, placed ? "hit" : status ? "the game's step (UNIT_HIT unmoved)"
+                                                                        : "body's middle",
                                 rd8(ctx, info + INFO_AREA) == area ? "" : " (in another area: not shown)"));
             }
         }

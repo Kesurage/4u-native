@@ -2,6 +2,36 @@
 
 [Español más abajo](#español)
 
+## 1.2.11-g100
+
+The damage numbers tell the truth now, and the bloom stops costing the frame rate it never
+needed. **No code library rebuild: install and play.**
+
+- **What the numbers got wrong, and the fix:** the numbers come from the game's health between
+  frames (the library carries no per-hit value - that needs hook points whose addresses I will
+  not guess at again, after what the last guess cost you). Two things made them feel wrong:
+  a drop the game itself takes - a poison tick, blast, the mount's finish - was read as a
+  hunter's hit, or worse as fixed damage: a poison tick on a fresh monster showed as a red
+  "fixed" number at the monster's middle, and a tick over a wounded leg fed the leg's own
+  baseline a number that was never the leg's. That is what made every number look the same
+  ("plain, no state, the Wilds style stripped"): the kinds almost never varied, so the Wilds
+  colours (gold a soft part, grey a hard one) and the crit's star had almost nothing to show.
+  Now the game's own steps are their own kind - grey, wherever they land - and the hunter's
+  hits keep their part's word. The colours and the star vary again; the pop-in, the rise, the
+  stack and the spike were never gone, they just had nothing to differ on.
+- **The bloom and the frame rate:** your log told the whole story. With the engine's bloom on,
+  the game holds 41-54 of its 60 - and the made-picture generator kept trying anyway: a 20 s
+  pause, a try that slipped again within seconds, another pause, every try re-running its passes
+  only to throw the picture away. That churn is what "dropped like a ton" felt like. The second
+  slip now gives up for the quest (the first is still a warning with a 20 s pause), and going
+  back to the title gives the next quest its own fresh chances. The look of the bloom is
+  untouched: it is the game's own pass, as a 3DS drew it.
+- **What I could not fix, said plainly:** two hits that land inside one game frame still show as
+  one number (the game's health is only read once a frame), and the value is the health the game
+  took over that frame, rounded by nothing - it is the game's own math, shown honestly. Per-hit
+  exact values need real hook addresses found in this binary first; I will not ship another
+  address I have not verified against it.
+
 ## 1.2.10-g100
 
 The crash loop fixed at its root, and the builder can never do it again. **No new code library is needed** - the one
@@ -1316,6 +1346,39 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.11-g100
+
+Los números de daño dicen la verdad ahora, y el bloom deja de costar la tasa de cuadros que
+nunca necesitó. **SIN rearmar la biblioteca de códigos: instala y juega.**
+
+- **Qué tenían mal los números, y el arreglo:** los números salen de la salud del monstruo entre
+  cuadros (la biblioteca no trae el valor por golpe - eso necesita puntos de gancho cuyas
+  direcciones no volveré a adivinar, después de lo que costó la última adivinanza). Dos cosas
+  los hacían sentirse mal: una baja que el propio juego toma - un tick de veneno, la explosión,
+  el final de la montura - se leía como un golpe del cazador, o peor, como daño fijo: un tick de
+  veneno sobre un monstruo nuevo mostraba un número "fijo" rojo en el medio del monstruo, y un
+  tick sobre una pierna herida alimentaba la propia línea base de la pierna con un número que
+  nunca fue de la pierna. Eso es lo que hacía que todo número se viera igual ("planos, sin
+  estado, el estilo Wilds despojado"): los casi nunca variaban, así que los colores de Wilds
+  (dorado una parte blanda, gris una dura) y la estrella del crítico casi no tenían nada que
+  mostrar. Ahora los pasos propios del juego son su propia clase - gris, donde caigan - y los
+  golpes del cazador conservan la palabra de su parte. Los colores y la estrella vuelven a
+  variar; el pop, la subida, la pila y el destello nunca se fueron - no tenían en qué diferir.
+- **El bloom y la tasa de cuadros:** tu registro contaba la historia entera. Con el bloom del
+  motor encendido, el juego sostiene 41-54 de sus 60 - y el generador de cuadros intermedios
+  seguía intentando de todos modos: una pausa de 20 s, un intento que se resbalaba de nuevo a
+  los segundos, otra pausa, cada intento repitiendo sus pasadas solo para tirar la imagen. Ese
+  dar vueltas es lo que se sintió como "cayó como una tonelada". El segundo resbalón ahora se
+  rinde por la misión (el primero sigue siendo un aviso con 20 s de pausa), y volver al título
+  da a la siguiente misión sus propias oportunidades. El aspecto del bloom no cambia: es el
+  pase propio del juego, como lo dibujaba una 3DS.
+- **Lo que no pude arreglar, dicho claro:** dos golpes que caen dentro de un mismo cuadro del
+  juego siguen mostrándose como un número (la salud del juego se lee una vez por cuadro), y el
+  valor es la salud que el juego quitó en ese cuadro, redondeado por nada - es la propia matemática
+  del juego, mostrada con honestidad. Valores exactos por golpe necesitan direcciones de gancho
+  reales encontradas primero en ESTE binario; no voy a entregar otra dirección que no haya
+  verificado contra él.
 
 ## 1.2.10-g100
 

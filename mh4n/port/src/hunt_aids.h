@@ -31,7 +31,10 @@ struct Number {
     std::int64_t last_ns = 0;
     int hits = 1;
 };
-enum : std::uint8_t { kHitPlain, kHitNormal, kHitWeak, kHitHard, kHitFixed };
+enum : std::uint8_t { kHitPlain, kHitNormal, kHitWeak, kHitHard, kHitFixed, kHitStatus };
+// (1.2.11) kHitStatus: the game's own step - poison, blast, the mount's finish - a drop with UNIT_HIT
+// unmoved (the game moves UNIT_HIT at the moment a hunter's hit lands). The mod shows these their own
+// colours (grey, and gold for the mount's finish); they are not fixed damage and not a part's word.
 constexpr double kBurstSeconds = 1.2;  // (Burst) a hit within this of the last one adds to its number
 constexpr double kNumberSeconds = 1.0;
 
