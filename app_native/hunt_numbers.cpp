@@ -295,13 +295,18 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                                      : d.kind == Port::HuntAids::kHitFixed ? kWildsWhite
                                                                           : kWildsWhite;
                 const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
-                // (1.2.6) the crit's marks at the mod's own anchor, exactly as its styles.wilds.effects ship
-                // them: anchor (-1, 1) - the number's LEFT, its TOP - plus (0.05, -0.05) cells, the star 3.0
-                // cells wide and 0.9 high, its core 0.6 x 0.6. 1.2.5 drew it under the centre: a blob behind
-                // the digits. The mod's star flares over the number's top-left corner, plain to see.
-                if (d.crit > 0) {
+                // (1.2.8) the crit's marks at the mod's own anchor, its layout math kept exactly: the effects
+                // ride the digits' own frame - the null's scale (the pop included) carries them together - and
+                // the anchor (-1, 1) plus (0.05, -0.05) cells measures from the digits' centre in Y-UP space:
+                // ey = 0.5 - 0.05 = 0.45 cells ABOVE it, the star tangent to the first digit's top-left corner,
+                // clear of the digit's body. 1.2.6 flipped the offset's sign (0.5 + 0.05 DOWN: the star's
+                // bottom edge sat at the digits' centre line, a pink blob over them) - that one sign was the
+                // whole difference from the mod's picture. The mod shows the marks for a critical hit only
+                // (dmg_hit's FLAG_CRIT, a hunter's hit); fixed damage has no crit word, so it draws none.
+                if (d.crit > 0 && d.kind != Port::HuntAids::kHitFixed) {
                     const float half = box * .5f;
-                    const float ex = d.x - half + .05f * cell, ey = d.y - .5f * cell - .05f * cell;
+                    const float ex = d.x - half + .05f * cell;
+                    const float ey = d.y - (.5f - .05f) * cell;
                     wilds_sprite(dl, {0, 32, kWildsStarW, kWildsStarH}, ex, ey, .9f * cell, 3.f * cell, kWildsStar, a);
                     wilds_sprite(dl, {kWildsStarW, 32, kWildsStarCoreW, kWildsStarCoreH}, ex, ey, .6f * cell,
                                  .6f * cell, kWildsStarCore, a);

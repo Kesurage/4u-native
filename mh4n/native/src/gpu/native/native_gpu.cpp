@@ -2471,10 +2471,16 @@ private:
     // vkCmdBlitImage - the same code path every other scaled draw of the renderer takes, which the driver
     // handles as it handles the game's own draws. The 1.2.4 glitch was the blit's, not the 1x buffers' own;
     // the ninefold cost the 1.2.5 default paid is back off. MH4N_NARROW_BLOOM=0: off, as 1.2.5 shipped it.
+    // (1.2.8) OFF AGAIN, for good: two builds of the 1x chain on this player's phone (the blit of 1.2.4, the
+    // sampling fragment of 1.2.6) and the glow still reads wrong on their Mali - while the khorne build they
+    // play beside (this project's upstream) draws the engine's chain at the internal scale and its glow reads
+    // right. That is the look to ship: exactly as the upstream draws it, the narrow experiment opt-in only
+    // (MH4N_NARROW_BLOOM=1). The 1x chain itself stays: the code is correct and costs a ninth of the pixels
+    // where a driver takes it; it is just not the default on a phone that has not asked for it.
     u32 NarrowCompanionScale(u32 paddr, u32 format, u32 width, u32 height) const {
         static const bool on = [] {
             const char* v = std::getenv("MH4N_NARROW_BLOOM");
-            return v == nullptr || *v != '0';
+            return v != nullptr && *v == '1';
         }();
         if (!on || scale_ == 1 || width == 0 || width > 64 || height == 0) {
             return scale_;

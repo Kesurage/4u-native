@@ -2,6 +2,34 @@
 
 [Español más abajo](#español)
 
+## 1.2.8-g100
+
+The bloom drawn the way the khorne build draws it, and the Wilds numbers' star where the mod puts it.
+
+- **The bloom: the khorne build's own look, at last.** The player's word was plain - the khorne build's glow
+  reads right, ours has not since 1.2.4 - and this fork's history explains it: the 1x narrow-bloom chain
+  (the engine's bloom buffers forced to the 3DS's own resolution, their tiles pulled into the scene's image
+  by a scaled draw) is this fork's own experiment, two transports of it tried (the blit of 1.2.4, the
+  sampling fragment of 1.2.6), and on their phone's Mali neither reads right. The upstream (khorne-hub)
+  build draws the engine's chain at the internal scale and its glow reads right. So that is what ships now:
+  the narrow chain is OFF by default, the engine's bloom draws exactly as the upstream does it, and the
+  experiment stays opt-in (MH4N_NARROW_BLOOM=1 in launch.txt's env=) for a driver that takes it. Nothing
+  else in the renderer changed: the same chain, the same cost as 1.2.3 and the khorne build's.
+- **The Wilds numbers' star, the mod's own anchor.** Read out of the mod's own source (its damage_numbers.c
+  and its curated tuning): the star's centre goes 0.45 digit cells ABOVE the digits' centre - tangent to the
+  first digit's top-left corner, clear of the digit's body - with the anchor offset measured on the same
+  frame the digits draw in (the pop rides the whole group together, as the mod's layout group scales its
+  children). 1.2.6 had the offset's sign flipped: the star's bottom edge sat at the digits' centre line, a
+  pink blob over the number instead of a sparkle at its corner. One sign, the whole picture. And the star
+  now shows only where the mod shows it: a critical hit of a hunter's (a fixed number - a shell, a bomb -
+  has no crit word and draws none).
+- The rest of the Wilds numbers was checked against the mod's source and already matched: the 0.7-cell
+  advance, the 1.45 pop over 0.12 s, the 16-unit rise, the fade from 70 %, the stack (radius 14 units,
+  0.35 s, 1.05 cells a step, four at most), the colours (white a normal hit, gold a weak part, grey a
+  bounce), the digit sprites themselves.
+
+It installs over 1.2.7-g100. Your code library stays valid.
+
 ## 1.2.7-g100
 
 The crash found and fixed, frame generation actually making pictures on the 120 Hz panels, and the truth about
@@ -1228,6 +1256,36 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.2.8-g100
+
+El bloom dibujado como lo dibuja el build de khorne, y la estrella de los números Wilds donde el mod la pone.
+
+- **El bloom: el look propio del build de khorne, al fin.** La palabra del jugador fue clara - el resplandor
+  del build de khorne se ve bien, el nuestro no desde la 1.2.4 - y la historia de este fork lo explica: la
+  cadena de bloom angosta a 1x (los buffers del bloom del motor forzados a la resolución propia de la 3DS,
+  sus tiles llevados a la imagen de la escena por un dibujo escalado) es un experimento de este fork, dos
+  transportes probados (el blit de la 1.2.4, el fragmento que muestrea de la 1.2.6), y en el Mali de su
+  teléfono ninguno se ve bien. El build upstream (khorne-hub) dibuja la cadena del motor a la escala interna
+  y su resplandor se ve bien. Así que eso es lo que sale ahora: la cadena angosta APAGADA por defecto, el
+  bloom del motor dibujado exactamente como lo hace el upstream, y el experimento queda opt-in
+  (MH4N_NARROW_BLOOM=1 en el env= de launch.txt) para el driver que lo tome. Nada más cambió en el
+  renderer: la misma cadena, el mismo coste que la 1.2.3 y la del build de khorne.
+- **La estrella de los números Wilds, el ancla propia del mod.** Leída del código fuente del propio mod (su
+  damage_numbers.c y su curación): el centro de la estrella va 0.45 celdas de dígito POR ENCIMA del centro
+  de los dígitos - tangente a la esquina superior izquierda del primer dígito, clara del cuerpo del dígito -
+  con el offset del ancla medido en el mismo cuadro en que los dígitos se dibujan (el pop lleva el grupo
+  entero junto, como el grupo del layout del mod escala a sus hijos). La 1.2.6 tenía el signo del offset
+  volteado: el borde inferior de la estrella se sentaba en la línea central de los dígitos, una mancha rosa
+  sobre el número en vez de un destello en su esquina. Un signo, todo el cuadro. Y la estrella ahora se
+  muestra solo donde el mod la muestra: un golpe crítico de un cazador (un número fijo - un obús, una bomba -
+  no tiene palabra de crítico y no dibuja ninguna).
+- El resto de los números Wilds se revisó contra el código del mod y ya coincidía: el avance de 0.7 celdas,
+  el pop de 1.45 en 0.12 s, el alza de 16 unidades, el desvanecer desde el 70 %, la pila (radio 14
+  unidades, 0.35 s, 1.05 celdas por escalón, cuatro a lo más), los colores (blanco un golpe normal, oro una
+  parte blanda, gris un rebote), los propios sprites de los dígitos.
+
+Se instala sobre la 1.2.7-g100. Tu biblioteca de códigos sigue válida.
 
 ## 1.2.7-g100
 
