@@ -32,6 +32,10 @@
 // room's quest (where the room keeps every console's health the same) as alone.
 #include "hunt_aids.h"
 
+#ifndef REGIONS
+#define REGIONS 64  // the frame-damage counters the game fills: one per region of the body
+#endif
+
 #include "game_addr.h"
 #include "hooks.h"
 
@@ -258,11 +262,20 @@ struct Seen {
     float hit[3] = {};  // the monster's last hit place (UNIT_HIT) as it was at the last number
     double ema = 0;    // (1.1.2) this monster's own run of hits: a slow average of them, the hits weighed against it
     u32 hits = 0;      // (1.1.2) how many of them (the first few settle the average)
-    float place[3] = {};  // (1.1.5) the place last struck, an OFFSET from the monster's centre (a combo on one part:
-                           // a baseline of its own, for the crit and the part's own word)
-    double place_ema = 0;  // (1.1.3) that part's own run of hits (the crit: a hit 1.2x / 0.8x of it)
-    u32 place_hits = 0;    // (1.1.3) how many of them (the first three settle the baseline)
-    double place_min = 0, place_max = 0;  // (1.1.5) the part's own smallest and largest hit (a flat run: shelling)
+    // (1.3.8) the part's state, PER REGION: the game books every hit's damage in counters per region of the
+    // body (EM_FRAME_DAMAGE), and the counter's index is the part's identity - it does not move when the
+    // monster does. 1.1.5-1.3.7 tracked the part by an OFFSET from the monster's centre in WORLD axes: a
+    // turn reshaped the offset, the "same part" test reset almost every hit in real combat, the part never
+    // kept its three hits, and every number read plain white with no crit and no marks ("the numbers just
+    // show the same numbers despite the situation... I don't see the format or visual at all" - the
+    // player's words, and correct: the whole visual language only drew for kinds the old code never
+    // reached). Per-region state replaces it.
+    double region_ema[REGIONS] = {};    // that part's own run of hits
+    u32 region_hits[REGIONS] = {};      // how many of them
+    double region_min[REGIONS] = {}, region_max[REGIONS] = {};  // the part's smallest and largest hit
+    u32 region_window[REGIONS] = {};  // (1.3.8) hits since the min/max last reset: the flat-run test
+                                       // reads the LAST FOUR hits, not all time - a farmed part's
+                                       // whole run drifts flat, and a real combo does not
     // (1.2.12) the frame-damage counters, the game's own per-region damage of the current frame
     // (FUN_00921f74's em + 0x4B4 + 2*region, the value m4-mods' hooks diff across the call): kept
     // per monster between frames, so a frame that took damage shows the exact hits the game booked.
@@ -278,6 +291,77 @@ struct Seen {
 };
 std::vector<Seen> seen;
 bool in_quest = false;
+
+// (1.3.8) the classification, on the game's own words. THE PART IS THE REGION INDEX: the counter the game
+// booked the hit in (EM_FRAME_DAMAGE + 2*region) names the body part as exactly as anything short of a
+// hitzone read can, and it never moves under the monster. A part's OWN run (region_ema) against the
+// monster's WHOLE run (ema) is the part's softness - a part that sits over the run is soft, one under it
+// hard - so the same test works from the second hit of the part (the first settles its baseline, the
+// second is judged against a one-hit baseline; the monster's run needs two of its own). The runs are
+// EMAs: a soft part does not drag the run up while you farm it (0.9/0.1), and a part's baseline follows
+// it at 0.7/0.3, the weights 1.1.5 found.
+//
+// The crit is the game's own affinity roll as well as memory can see it: +25% over the part's baseline
+// is a positive roll, -25% under it a negative one (Capcom's manual: affinity raises/lowers damage;
+// the community's measured values are x1.25/x0.75 - Kiranico, YADC, fextralife, all agreed). The part's
+// baseline is the pre-roll damage the roll multiplies, so 1.2/0.8 with a one-hit margin is the honest
+// read; the roll is not in memory at any address this project knows, so a true crit can still read
+// normal when the part's own baseline is still settling - the trace says which.
+u8 Classify(double v, u8 region, Seen* s, bool* weak, bool* hard) {
+    const double part = s->region_ema[region] > 0 ? s->region_ema[region] : v;
+    const bool part_ready = s->region_hits[region] >= 2, run_ready = s->hits >= 2;
+    u8 kind = kHitNormal;
+    if (part_ready && run_ready && part > s->ema * 1.15) kind = kHitWeak, *weak = true;
+    else if (part_ready && run_ready && part < s->ema * 0.85) kind = kHitHard, *hard = true;
+    // the shelling test: a run flat to within 8% and under the run is fixed damage (a shell's damage
+    // takes no hitzone, so no part's word means anything on it) - the first two show white, the third red
+    if (part_ready) {
+        const double spread = s->region_max[region] > 0
+                                  ? s->region_max[region] / std::max(s->region_min[region], 1.0) : 1.0;
+        if (spread < 1.02 && part < s->ema * 1.05) kind = kHitFixed;  // (1.3.8: 1.08 ate real combos -
+                                                                     // shells book IDENTICAL integers, so
+                                                                     // 1.02 is the line; the test caught it)
+    }
+    return kind;
+}
+
+// the run and the part's own baseline learn from every hunter hit (not the game's own steps)
+void Learn(double v, u8 region, Seen* s) {
+    // (1.3.8) the weights settle FAST for the first hits: the region index is an exact part identity
+    // (not the noisy place guess 1.1.5 had to average over), so a part's second hit can already be
+    // judged - 0.5/0.5 until five of them, the slow 0.9/0.1 and 0.7/0.3 after (the old weights needed
+    // five hits of a farmed head before the gold ever came, and the player saw white "all this time")
+    s->ema = s->ema > 0 ? (s->hits < 5 ? s->ema * 0.8 + v * 0.2 : s->ema * 0.9 + v * 0.1) : v;
+    ++s->hits;
+    s->region_ema[region] = s->region_ema[region] > 0
+                               ? (s->region_hits[region] < 5 ? s->region_ema[region] * 0.5 + v * 0.5
+                                                             : s->region_ema[region] * 0.7 + v * 0.3)
+                               : v;
+    ++s->region_hits[region];
+    if (s->region_window[region] >= 4) {  // a fresh window every four hits: shells stay flat, combos do not
+        s->region_window[region] = 0;
+        s->region_min[region] = s->region_max[region] = v;
+    } else {
+        s->region_min[region] = s->region_hits[region] > 0
+                                    ? std::min(s->region_min[region] > 0 ? s->region_min[region] : v, v) : v;
+        s->region_max[region] = s->region_hits[region] > 0 ? std::max(s->region_max[region], v) : v;
+    }
+    ++s->region_window[region];
+}
+
+// (1.3.8) the quest's own self-report: kinds and crits booked per monster, said at the quest's end -
+// "the colours do not work" is answered from the NEXT log alone, without a trace run
+u32 kind_counts[8] = {}, crit_counts[3] = {};  // (kHit* by index; crit -1/0/+1 by +1)
+void Report() {
+    if (kind_counts[kHitNormal] + kind_counts[kHitWeak] + kind_counts[kHitHard] +
+        kind_counts[kHitFixed] + kind_counts[kHitStatus] == 0)
+        return;
+    Log(fmt::format("hunt aids: the quest's numbers: {} normal, {} weak-part, {} hard-part, {} fixed, {} "
+                    "the game's own; crits {} up / {} down",
+                    kind_counts[kHitNormal], kind_counts[kHitWeak], kind_counts[kHitHard],
+                    kind_counts[kHitFixed], kind_counts[kHitStatus], crit_counts[2], crit_counts[0]));
+    std::memset(kind_counts, 0, sizeof kind_counts), std::memset(crit_counts, 0, sizeof crit_counts);
+}
 
 Seen* Find(u32 monster) {
     for (Seen& s : seen) {
@@ -473,6 +557,8 @@ void Frame(RCtx* ctx) {
     if (!quest || !HeapPointer(enemies)) {
         if (in_quest) {  // (the quest is over: what was ours goes, nothing carries over to the next)
             in_quest = false;
+            Report();  // (1.3.8: the quest's own numbers, one line - the next "colours do not work" report
+                       // is answered from the log alone)
             seen.clear();
             dealt.clear();
             Publish({});
@@ -635,49 +721,30 @@ void Frame(RCtx* ctx) {
                     if (v <= 0 || v >= 10000) continue;
                     Dealt e = d;  // the place, the monster, the times of the frame's drop
                     e.number.value = v;
-                    // ── the same classification the fallback path runs, verbatim in shape: the part's word
-                    // (gold a soft part, grey a hard one), the flat run (red, a shelling), the crit (the star).
-                    // The baselines (s->ema, s->place_ema) are fed by these same values, so a head combo on the
-                    // exact path builds the head's baseline exactly as it did on the health-delta one.
+                    // ── the same classification the fallback path runs (1.3.8: the shared helpers): the
+                    // part's word (gold a soft part, grey a hard one), the flat run (red, a shelling),
+                    // the crit (the star). The region index IS the part here - the counter the game
+                    // booked this hit in - and the baselines learn from these same values.
                     const double ev = v;
                     if (status) {
                         e.number.kind = kHitStatus;  // (the game's own step: UNIT_HIT unmoved while health fell)
                     } else {
-                        s->ema = s->ema > 0 ? s->ema * 0.9 + ev * 0.1 : ev;
-                        ++s->hits;
-                        const double dx = offset[0] - s->place[0], dy = offset[1] - s->place[1],
-                                     dz = offset[2] - s->place[2];
-                        const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 14400.0;
-                        double part = ev;
-                        if (same) {
-                            s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + ev * 0.3 : ev;
-                            ++s->place_hits;
-                            part = s->place_ema;
-                        } else {
-                            std::memcpy(s->place, offset, sizeof offset);
-                            s->place_ema = ev, s->place_hits = 1;
+                        const u8 region = static_cast<u8>(r);  // (the game's own counter index: the part)
+                        bool weak = false, hard = false;
+                        e.number.kind = Classify(ev, region, s, &weak, &hard);
+                        if (s->region_ema[region] > 0) {
+                            if (ev > s->region_ema[region] * 1.2) e.number.crit = 1;
+                            else if (ev < s->region_ema[region] * 0.8) e.number.crit = -1;
                         }
-                        const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
-                        e.number.kind = part_ready && run_ready && part > s->ema * 1.15 ? kHitWeak
-                                        : part_ready && run_ready && part < s->ema * 0.85 ? kHitHard
-                                                                                         : kHitNormal;
-                        if (part_ready) {
-                            const double spread =
-                                s->place_max > 0 ? s->place_max / std::max(s->place_min, 1.0) : 1.0;
-                            if (spread < 1.08 && part < s->ema * 1.05) e.number.kind = kHitFixed;
-                            s->place_min = same ? std::min(s->place_min > 0 ? s->place_min : ev, ev) : ev;
-                            s->place_max = same ? std::max(s->place_max, ev) : ev;
-                        }
-                        if (part_ready && s->place_ema > 0) {
-                            if (ev > s->place_ema * 1.2) e.number.crit = 1;
-                            else if (ev < s->place_ema * 0.8) e.number.crit = -1;
-                        }
+                        Learn(ev, region, s);
                     }
                     const double ev2 = e.number.value;
                     const float damage_k =
                         static_cast<float>(std::clamp((std::log10(std::max(ev2, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
                     e.number.scale = 0.9f + damage_k * 1.0f;
                     if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(e.world[0] + e.world[1] + e.world[2])) {
+                        if (e.number.kind < 8) ++kind_counts[e.number.kind];  // (1.3.8: the quest's count)
+                        if (e.number.crit >= -1 && e.number.crit <= 1) ++crit_counts[e.number.crit + 1];
                         if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
                         dealt.push_back(e);
                     }
@@ -717,48 +784,20 @@ void Frame(RCtx* ctx) {
                     // the game's, not the hunter's.
                     d.number.kind = kHitStatus;
                 } else {
-                    s->ema = s->ema > 0 ? s->ema * 0.9 + v * 0.1 : v;  // (1.1.5: 0.9/0.1 - a slow run, the
-                                                                        // body's run still under the head's combo)
-                    ++s->hits;
-                    // the part: the same offset struck again (within 120 units of the monster's centre), else a
-                    // new part's first hit
-                    const double dx = offset[0] - s->place[0], dy = offset[1] - s->place[1], dz = offset[2] - s->place[2];
-                    const bool same = s->place_hits > 0 && dx * dx + dy * dy + dz * dz < 14400.0;  // (within 120)
-                    double part = v;  // (the part's baseline after this hit)
-                    if (same) {
-                        s->place_ema = s->place_ema > 0 ? s->place_ema * 0.7 + v * 0.3 : v;
-                        ++s->place_hits;
-                        part = s->place_ema;
-                    } else {
-                        std::memcpy(s->place, offset, sizeof offset);
-                        s->place_ema = v, s->place_hits = 1;
+                    // (1.3.8) the fallback books one number for the frame's whole drop: the region is the
+                    // frame's strongest counter (the game booked most of the drop there), so the part is as
+                    // right as a merged drop can say. The old place tracker is gone; the counters name the part.
+                    int best = -1;
+                    for (int r = 0; r < REGIONS; ++r)
+                        if (diff[r] > 0 && (best < 0 || diff[r] > diff[best])) best = r;
+                    const u8 region = best >= 0 ? static_cast<u8>(best) : 0;
+                    bool weak = false, hard = false;
+                    d.number.kind = Classify(v, region, s, &weak, &hard);
+                    if (s->region_ema[region] > 0) {
+                        if (v > s->region_ema[region] * 1.2) d.number.crit = 1;
+                        else if (v < s->region_ema[region] * 0.8) d.number.crit = -1;
                     }
-                    // the part's own word, once it has one (three hits of it); the monster's run needs three too.
-                    // (1.1.5) the cuts at 1.15 / 0.85: the dataset's own head/body cut ratio is 1.57 at the median
-                    // across its 104 monsters, so 1.15 catches the head of a body-run monster with room to spare
-                    const bool part_ready = s->place_hits >= 3, run_ready = s->hits >= 3;
-                    d.number.kind = part_ready && run_ready && part > s->ema * 1.15 ? kHitWeak
-                                    : part_ready && run_ready && part < s->ema * 0.85 ? kHitHard
-                                                                                     : kHitNormal;
-                    // (1.1.5) fixed damage that lands at a place: the gunlance's shells and its Wyvern's Fire (and
-                    // a thrown stone): a run of hits whose numbers sit flat against the part's own spread - every
-                    // hit the same to within 8 %, three of them, and none of them over the monster's run - is a
-                    // shelling, red as the fixed damage it is (a shell's damage takes no hitzone, so no part's
-                    // word means anything on it). The first three shells show white; the fourth on says red. A
-                    // poke combo's own rolls swing wider than 8 %, and a strong part's hits sit over the run.
-                    if (part_ready) {
-                        const double spread = s->place_max > 0 ? s->place_max / std::max(s->place_min, 1.0) : 1.0;
-                        if (spread < 1.08 && part < s->ema * 1.05) d.number.kind = kHitFixed;
-                        s->place_min = same ? std::min(s->place_min > 0 ? s->place_min : v, v) : v;
-                        s->place_max = same ? std::max(s->place_max, v) : v;
-                    }
-                    // (1.1.3, unchanged) the crit: a hit over (or under) the part's own baseline, when the part
-                    // has one - the game's 1.25x/0.75x affinity roll, the baseline's noise taking the rest. A
-                    // part's first three hits say nothing (settling); a place hit once says nothing either.
-                    if (part_ready && s->place_ema > 0) {
-                        if (v > s->place_ema * 1.2) d.number.crit = 1;
-                        else if (v < s->place_ema * 0.8) d.number.crit = -1;
-                    }
+                    Learn(v, region, s);
                 }
                 // (1.1.5) the size by the damage itself, ABSOLUTE, as Wilds sizes them: 0.9..1.9 of the base
                 // height over 5..400 damage, the same ladder for every monster and every weapon (1.1.2-1.1.4
@@ -776,6 +815,9 @@ void Frame(RCtx* ctx) {
                     now - o.number.last_ns < static_cast<std::int64_t>(kBurstSeconds * 1e9))
                     run = &o;
             }
+            // (1.3.8) the quest's own count, for the report at its end
+            if (d.number.kind < 8) ++kind_counts[d.number.kind];
+            if (d.number.crit >= -1 && d.number.crit <= 1) ++crit_counts[d.number.crit + 1];
             if (run != nullptr) {
                 run->number.value += d.number.value, run->number.hits++, run->number.last_ns = now;
                 run->number.kind = d.number.kind, run->number.scale = d.number.scale;  // (1.1.2: the run's last hit says)

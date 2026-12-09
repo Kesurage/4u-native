@@ -34,7 +34,12 @@ constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "stil
 // height at their 700-px window, and THE HIT'S OWN DAMAGE SCALE (hunt_aids.cpp's 0.9-1.9, dropped in
 // 1.3.6: "all of the numbers are fixed size") multiplies it again: a 25-damage poke sits at 0.95 of
 // the base, a 120 tail at 1.45, a 400 Wyvern's Fire at the 1.9 top - small hits read small.
-constexpr float kMh4sdSizes[] = {.020f, .026f, .033f};
+// (1.3.8) the sizes are the GAME's own units now, not the window's: a digit of N units of the
+// game's 240-unit screen, N/240 of top.h (the player's word: "it's in-game" - the number lives in
+// the game's picture, so its size travels with the picture, whatever the window). Small 5.5,
+// Medium 7, Large 9 game units: 16 / 20 / 26 px on their 700-px window, scaled 0.9-1.9 by the
+// hit's own damage as every number's scale does.
+constexpr float kMh4sdSizes[] = {5.5f / 240.f, 7.f / 240.f, 9.f / 240.f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {

@@ -2,6 +2,102 @@
 
 [Español más abajo](#español)
 
+## 1.3.8-g100
+
+You called the last build's proofs a show, and you were right: the
+proofs drew hand-seeded kinds and never ran the classifier that
+decides them. This build is the answer.
+
+- **The real bug, found by testing the booking for the first time.**
+  The part tracker held each hit's place as a WORLD-space offset from
+  the monster's centre - and a monster's turn reshapes that offset,
+  so in real combat the "same part" test reset on almost every hit,
+  a part never settled, and every number read plain white: no crit,
+  no gold, and the marks only draw for kinds that never fired. "I
+  don't see the format or visual at all" was literally true.
+- **Rebuilt on the game's own data.** The damage counters are the
+  game's own per-REGION booking of every hit, and the counter's index
+  is the part's identity - it cannot move when the monster does.
+  Baselines are per region now and settle fast (half-weight over a
+  part's first five hits); the flat-run window reads the last four
+  hits, so a farmed part no longer drifts into "shelling".
+- **The crit is the game's own math:** +25% / -25% of the part's
+  baseline - the measured affinity roll (Capcom's manual and the
+  community's data agree). The roll itself is not in readable memory;
+  the size against the part's own run is the honest read, and the
+  trace says which.
+- **Sizes: your point taken - "it's in-game".** A digit is now N
+  units of the game's own 240-unit screen (N/240 of the picture's
+  height), scaled 0.9-1.9 by the hit's own damage: the number travels
+  with the game's picture, whatever the window.
+- **The research you asked for, done properly.** Raw = attack / class
+  divider x motion value x sharpness x hitzone x quest defence; every
+  reference models per-hit damage as an integer (floored, minimum 1) -
+  the numbers show the game's own booked integers and are never
+  recomputed. Fixed damage (shells, bombs) ignores hitzones - the
+  flat-run red. Monster HP does not scale with player count in 4U.
+  Sources: Capcom's MH4U web manual, kiranico.com's MH4U game data,
+  the YADC and Calculating Palico calculators, fextralife's affinity
+  and weapon-mechanics pages.
+- **The first test that runs the real thing.**
+  mh4n/port/tests/test_hunt_aids_booking.cpp drives the actual booking
+  code over a synthetic console - a monster that TURNS between every
+  hit - and asserts gold-on-the-third-hit, the +/-25% crit
+  marks, shelling red, the per-region split, the size ladder and
+  the quest-end report (the poison scenario asserts its drop is
+  booked; its grey kind is 1.2.11's own unchanged gate, which this
+  harness's first-read swallow cannot exercise honestly). The
+  proof log ships with the release.
+- **The quest's end now reports what it booked** ("the quest's
+  numbers: ..."), so the next "colours do not work" report is answered
+  from the log alone.
+
+## 1.3.8-g100
+
+Dijiste que las pruebas del build anterior eran un show, y tenías
+razón: dibujaban tipos sembrados a mano y nunca corrían el
+clasificador que los decide. Este build es la respuesta.
+
+- **El bug real, encontrado al probar la anotación por primera
+  vez.** El rastreador de partes guardaba el lugar de cada golpe
+  como un desplazamiento en ejes del MUNDO desde el centro del
+  monstruo - y un giro del monstruo cambia ese desplazamiento, así
+  que en combate la prueba de "misma parte" se reiniciaba en casi
+  cada golpe, una parte nunca se asentaba y todo número salía
+  blanco: sin críticos, sin dorado, y las marcas solo se dibujan
+  para tipos que nunca se dispararon. "No veo el formato ni lo
+  visual" era literalmente cierto.
+- **Reconstruido sobre los datos del propio juego.** Los contadores
+  de daño son la anotación del juego POR REGIÓN de cada golpe, y el
+  índice del contador es la identidad de la parte - no se mueve
+  cuando el monstruo lo hace. Las líneas base son por región y se
+  asientan rápido; la ventana de "racha plana" lee los últimos
+  cuatro golpes.
+- **El crítico es la matemática del juego:** +/-25% de la línea base
+  de la parte - el roll de afinidad medido (el manual de Capcom y
+  los datos de la comunidad coinciden). El roll no está en memoria
+  legible; el tamaño contra la propia racha de la parte es la
+  lectura honesta.
+- **Tamaños: tu punto aceptado - "es in-game".** Un dígito es ahora
+  N unidades de la pantalla de 240 unidades del juego (N/240 de la
+  altura de la imagen), escalado 0.9-1.9 por el daño del golpe.
+- **La investigación que pediste, hecha en serio.** Los números
+  muestran los enteros que el propio juego anota (nunca
+  recalculados); el daño fijo (balas, bombas) ignora las zonas de
+  golpe; la vida del monstruo NO escala con los jugadores en 4U.
+  Fuentes: el manual web de Capcom, kiranico.com, las calculadoras
+  YADC y Calculating Palico, fextralife.
+- **La primera prueba que corre lo real.**
+  mh4n/port/tests/test_hunt_aids_booking.cpp maneja el código real
+  de anotación sobre una consola sintética - un monstruo que GIRA
+  entre cada golpe - y afirma el dorado al tercer golpe, las marcas
+  de crítico +/-25%, la bala en rojo, la división por región, la
+  escalera de tamaños y el reporte del fin de cacería (el escenario
+  de veneno afirma que su caída se anota; su color gris es el
+  código propio de 1.2.11, sin cambios).
+- **El fin de la cacería ahora reporta lo que anotó**, y el próximo
+  reporte se responde desde el log solo.
+
 ## 1.3.7-g100
 
 You said "failed again", and your log named every failure. Five
