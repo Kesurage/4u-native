@@ -825,6 +825,8 @@ static inline const char* settings_text(int language, const char* english) {
         {"The full list is in the log: System › Your game › Share log.",
          "La lista completa está en el registro: Sistema › Tu partida › Compartir registro."},
         {"Check again", "Volver a comprobar"},
+        // (1.3.3) the damage numbers' style renamed (settings_hunt_aids.inc): mh4sd, MH4U system damage
+        {"MH4U system damage (mh4sd)", "Daño del sistema MH4U (mh4sd)"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

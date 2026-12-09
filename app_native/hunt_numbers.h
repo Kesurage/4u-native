@@ -8,25 +8,27 @@
 #include <vector>
 
 // One number as it is drawn: the text's centre (window pixels), its height, its opacity (0..1) and its value; (Burst)
-// how many hits it holds; (Wilds) what the hit was and whether it critted, for the colour and the marker, and when it
-// was born (the crit's star sweeps in from then)
+// how many hits it holds; (mh4sd) what the hit was and whether it critted, for the colour and the marker, and when it
+// was born (the crit's mark expands from then)
 struct HuntNumberDrawn {
     float x = 0, y = 0, size = 0, alpha = 0;
+    float pop = 1.0f;        // (mh4sd) the pop's scale on the settled size this frame (1.0: settled)
     int value = 0;
     int hits = 1;
     std::uint8_t kind = 0;      // the hit as the game showed it (hunt_aids.h's kHit*)
     std::int8_t crit = 0;       // 1 a positive crit, -1 a negative one, 0 neither
-    float scale = 1.0f;        // (Wilds) the hit against its monster's own run of hits: the size by it, continuous
-    std::int64_t born_ns = 0;   // (Wilds) the hit that made it, for the star's sweep
+    float scale = 1.0f;        // (mh4sd) the hit against its monster's own run of hits (kept for the trace)
+    std::int64_t born_ns = 0;   // (mh4sd) the hit that made it, for the mark's beat
 };
 
 // The numbers' styles ([Graphics] DamageNumberStyle): Classic as they came; Outlined, a thick outline and a jump in;
 // Compact, smaller and shorter; Burst, a run of hits on one monster summed in one number (mh4n's damage_number_burst)
-// that jumps at each hit, stays put and shows how many hits it holds; Wilds, the Monster Hunter Wilds system: the
-// colour by what the hit was (a soft part yellow, a hard one white, fixed damage red), a small four-point star over
-// the number on a critical hit (pink) or under it on a negative one (blue), a jump in on the crit, the thick outline.
-// The player's DamageNumberColour does not apply to it: the kinds colour it as the game means it.
-enum HuntNumberStyle { kStyleClassic, kStyleOutlined, kStyleCompact, kStyleBurst, kStyleWilds };
+// that jumps at each hit, stays put and shows how many hits it holds; mh4sd, the MH4U system damage look (once
+// "Wilds", renamed 1.3.3 - it is this port's own MH4U damage reading, not another game's): the colour by what the hit
+// was (a soft part orange, fixed damage purple, the game's own step blue, a warm white between), a pink star above a
+// critical hit and a blue accent under a negative affinity, a 2 px true outline, the pop a scale on one settled size
+// (0.70 -> 1.12 -> 1.0, time-eased). The player's DamageNumberColour does not apply to it: the kinds colour it.
+enum HuntNumberStyle { kStyleClassic, kStyleOutlined, kStyleCompact, kStyleBurst, kStyleMh4sd };
 
 // Where the numbers dealt in the last second go on a top screen drawn at `top` (window pixels), at `now_ns` (the steady
 // clock's): each rises 8% of the screen's height while it lasts and fades in its last 40%; its text `text_height` of the

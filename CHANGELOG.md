@@ -2,6 +2,51 @@
 
 [Español más abajo](#español)
 
+## 1.3.3-g100
+
+The numbers rebuilt to your spec, the option renamed, the bloom turned down.
+
+- **The broken look - found and fixed at the root.** Two bugs were stacking
+  on every number. First, the outline was drawn as EIGHT copies of the whole
+  number at offsets of ~11% of its size - at 40 px that is a 4-px smear of
+  eight half-blended copies, which is exactly what reads as "a broken png
+  number". Second, and worse: the pop animation changed the FONT SIZE every
+  frame (1.6x down to 1.0x walks through ~30 sizes per number), and every new
+  size bakes a fresh glyph atlas page and updates the atlas texture - mid
+  combat, dozens of numbers, hundreds of atlas rebuilds a second. That churn
+  is what "physically breaks" the numbers under a long combo. Now: every
+  number is laid out at ONE whole-pixel size, the pop is a scale on the
+  glyph quads themselves (drawn by hand, ImGui's own render loop's math),
+  and the outline is ONE scaled copy - a true uniform 2-px ring that follows
+  the glyph's real shape. Nothing re-bakes; nothing smears.
+- **The spec's colours and marks.** Normal: warm white #F5F2EC. A weak
+  point: orange #FF9A38 with a brighter edge. Fixed damage (shells, Wyvern's
+  Fire, bombs): purple. The game's own step (poison, blast): blue. Zero
+  damage: grey #9299A4, its own quiet 400 ms life with no bounce. A positive
+  crit keeps the number's own colour and puts a small pink #FF72C5 star
+  above it; a negative affinity keeps the colour and puts a blue accent
+  under it. The mark is the roll; the body's colour is what the hit was.
+  No element colour exists: the game books each hit as one combined number,
+  and nothing here invents a split.
+- **The spec's motion, all time-based (never frame-counted).** Normal pops
+  0.70 → 1.12 → 1.0 over ~0.13 s and floats up 24-30 px over ~0.7 s. A crit
+  0.65 → 1.25 → 1.05 → 1.0. A weak point 0.75 → 1.12 → 1.0. A zero just
+  0.85 → 0.95 and fades within 400 ms. All cubic ease-out, all restrained:
+  no jitter, no rotation, no oversized text.
+- **The accuracy, plain.** The value shown is the game's own booking of the
+  hit, taken from its per-region frame counters - never recomputed, never
+  invented, never clamped on its way to the screen. A miss shows nothing (a
+  null sign is never drawn for a plain miss); a genuine zero is its own grey
+  state; the classification (weak part, fixed, the game's step) rides as
+  flags on the game's own value.
+- **Renamed: MH4U system damage (mh4sd).** Your words: "forget my wilds,
+  rename the option to mh4u system damage, mh4sd for short". It never was
+  another game's system - it reads MH4U's own damage - so it carries its own
+  name now. A saved "wilds" setting is read as mh4sd; nothing breaks.
+- **Bloom down to 40%.** Your "the bloom is too high, just tune it down to
+  40%": the glow's strength is now 40% of what 1.3.2 shipped (0.072 from
+  0.18), the knee stays where you asked it (40% below the engine's).
+
 ## 1.3.2-g100
 
 Four things, each from your words.
@@ -1484,6 +1529,58 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.3-g100
+
+Los números rehechos según tu especificación, la opción renombrada, el
+resplandor bajado.
+
+- **El aspecto roto - encontrado y arreglado en la raíz.** Dos bugs se
+  acumulaban en cada número. Primero, el contorno se dibujaba como OCHO
+  copias del número entero a desplazamientos de ~11 % de su tamaño - a
+  40 px eso es un borrón de 4 px de ocho copias a medio fundir, justo lo que
+  se lee como "un número png roto". Segundo, y peor: la animación de
+  aparición cambiaba el TAMAÑO DE FUENTE en cada cuadro (de 1.6x a 1.0x
+  pasa por ~30 tamaños por número), y cada tamaño nuevo hornea una página
+  del atlas de glifos y actualiza su textura - en pleno combate, docenas de
+  números, cientos de rehornados por segundo. Ese trajín es lo que "rompe
+  físicamente" los números en un combo largo. Ahora: cada número se dibuja
+  a UN tamaño entero de píxeles, la aparición es una escala sobre los
+  propios quads del glifo (dibujados a mano, la misma matemática del bucle
+  de render de ImGui), y el contorno es UNA copia escalada - un anillo
+  verdadero y uniforme de 2 px que sigue la forma real del glifo. Nada se
+  rehornea; nada emborrona.
+- **Los colores y marcas de la especificación.** Normal: blanco cálido
+  #F5F2EC. Un punto débil: naranja #FF9A38 con un borde más brillante.
+  Daño fijo (cartuchos, Fuego de Wyvern, bombas): violeta. El paso propio
+  del juego (veneno, explosión): azul. Daño cero: gris #9299A4, con su
+  propia vida de 400 ms, sin rebote. Un crítico positivo conserva el color
+  del número y pone una estrellita rosa #FF72C5 encima; una afinidad
+  negativa conserva el color y pone un acento azul debajo. La marca es la
+  tirada; el color del cuerpo es lo que fue el golpe. No hay color de
+  elemento: el juego anota cada golpe como un número combinado, y aquí no
+  se inventa ninguna división.
+- **El movimiento de la especificación, todo por tiempo (nunca por
+  cuadros).** Normal: 0.70 → 1.12 → 1.0 en ~0.13 s, y sube 24-30 px en
+  ~0.7 s. Un crítico: 0.65 → 1.25 → 1.05 → 1.0. Un punto débil:
+  0.75 → 1.12 → 1.0. Un cero: 0.85 → 0.95 y se desvanece en 400 ms. Todo
+  con cubic ease-out, todo contenido: sin vibración, sin rotación, sin
+  texto gigante.
+- **La precisión, dicha llana.** El valor mostrado es la anotación propia
+  del juego del golpe, tomada de sus contadores por región - nunca
+  recalculado, nunca inventado, nunca recortado de camino a la pantalla.
+  Un fallo no muestra nada (nunca se dibuja un signo de nulo para un fallo
+  cualquiera); un cero genuino es su propio estado gris; la clasificación
+  (parte blanda, fijo, el paso del juego) va como marcas sobre el valor
+  propio del juego.
+- **Renombrado: daño del sistema MH4U (mh4sd).** Tus palabras: "olvídate
+  de mi wilds, renombra la opción a mh4u system damage, mh4sd". Nunca fue
+  el sistema de otro juego - lee el daño propio de MH4U - así que lleva su
+  propio nombre ahora. Un ajuste guardado como "wilds" se lee como mh4sd;
+  nada se rompe.
+- **Resplandor al 40 %.** Tu "el resplandor es muy alto, bájalo al 40 %":
+  la fuerza del brillo es ahora el 40 % de lo que traía la 1.3.2 (0.072
+  desde 0.18), con el umbral donde lo pediste (40 % debajo del del motor).
 
 ## 1.3.2-g100
 

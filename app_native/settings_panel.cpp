@@ -225,7 +225,7 @@ struct Draft {
     std::string quick_items;         // (1.0.1.1: the touch screen's quick items on the main screen, quick_items.cpp)
     std::string bow_aim;             // (1.0.1.1: a bow's shot to the monster as it is let go, mh4n hooks.cpp BowAimStep)
     std::string number_size = "medium", number_colour = "white";  // ([Graphics] DamageNumberSize / DamageNumberColour)
-    std::string number_style = "wilds";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; wilds, 1.1: the default)
+    std::string number_style = "mh4sd";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; mh4sd, 1.3.3: was wilds)
     std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
     std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|hd; 1.3.2: one grade, the old names map to it)
     // (1.2.4) the engine's bloom rows are gone (the tone never reached the picture, the drawn-by chain never drew):
@@ -956,7 +956,9 @@ Draft load() {
     d.hd_half = app_setting("Graphics", "HdPackSize", "full") == "half";
     d.number_size = app_setting("Graphics", "DamageNumberSize", "medium");
     d.number_colour = app_setting("Graphics", "DamageNumberColour", "white");
-    d.number_style = app_setting("Graphics", "DamageNumberStyle", "wilds");
+    // (1.3.3) a saved "wilds" is mh4sd's old name (the option renamed): read as mh4sd, so nobody's setting breaks
+    d.number_style = app_setting("Graphics", "DamageNumberStyle", "mh4sd");
+    if (d.number_style == "wilds") d.number_style = "mh4sd";
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);

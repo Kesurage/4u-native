@@ -234,7 +234,9 @@ vec3 Filter(vec3 c) {
         // neighbours, each soft-thresholded at a knee 40% BELOW the engine's (~0.60 - 40% = 0.36), weighted
         // gaussian-ish (centre 4, edge 2, corner 1), the brightness added back. The engine's own bloom still
         // draws under it (the game's Bloom row); this lifts what the engine's knee left dark - the mid brights,
-        // a weapon's edge, a torch-lit wall. 0.18 is the strength at u_glow 1.0: a lift, not a wash.
+        // a weapon's edge, a torch-lit wall.
+        // (1.3.3) the strength 40% of what it was: the player's "the bloom is too high, just tune it down to
+        // 40%" - 0.18 read as a wash once the knee came down; 0.072 is the same lift at a whisper.
         vec3 glow = vec3(0.0);
         float wsum = 0.0;
         for (int j = -1; j <= 1; j++) {
@@ -248,7 +250,7 @@ vec3 Filter(vec3 c) {
                 wsum += w;
             }
         }
-        r = clamp(r + glow * (u_glow * 0.18 / wsum), 0.0, 1.0);
+        r = clamp(r + glow * (u_glow * 0.072 / wsum), 0.0, 1.0);
     }
     if (u_grade > 0.5) {
         // hd: a luma-only S-curve, the colour carried round the new luma so nothing shifts hue or chroma.
