@@ -1049,6 +1049,36 @@ void DisplayBufferInit(RCtx* ctx, RFunc original) {
     original(ctx);
 }
 
+/// (fix1208) A shop's or the smithy's equipment list on the top screen (the Armory's, with the weapon's 3D preview
+/// in its left box): the game draws that preview into the main viewport, placed for the console's 400 rows, and the
+/// box only frames it there because the screen's edge is 7 pixels left of it. In a wider picture the weapon spilled
+/// out of the box over the menu's frame, and the town showed at both sides (Discord 1574366451089801316): while such a
+/// list is shown, the main viewport keeps the console's 400 rows, centred as the menus are, with the console's aspect.
+GameAddr SMHLAYOUT{0x01057534};               // sMhLayout*: its uLayout at + 0x100 holds every loaded layout's groups
+constexpr u32 LAYOUT_MAIN = 0x100, LAYOUT_GROUPS = 0x154, LAYOUT_GROUP_COUNT = 0x160;
+constexpr u32 GROUP_FLAGS = 0x44, GROUP_SHOWN = 0x400, GROUP_VIEW_SHIFT = 14, GROUP_VIEW_MASK = 0xFu << 14;
+constexpr u32 FULL_MENU_GROUPS[] = {0x48D756E8u /* ui407_listwaku00: the shops' lists */,
+                                    0xD3721A87u /* ui406_listwaku00 */, 0xFCF6D5F1u /* ui440_listwaku00 */};
+
+bool FullMenuOnTop(RCtx* ctx) {
+    const u32 layout = rd32(ctx, SMHLAYOUT);
+    const u32 main = layout ? rd32(ctx, layout + LAYOUT_MAIN) : 0;
+    const u32 list = main ? rd32(ctx, main + LAYOUT_GROUPS) : 0;
+    const u32 count = main ? rd32(ctx, main + LAYOUT_GROUP_COUNT) : 0;
+    if (list == 0 || count == 0 || count > 0x2000) return false;
+    for (u32 i = 0; i < count; ++i) {
+        const u32 group = rd32(ctx, list + 4 * i);
+        if (group == 0) continue;
+        const u32 flags = rd32(ctx, group + GROUP_FLAGS);
+        if (!(flags & GROUP_SHOWN) || ((flags & GROUP_VIEW_MASK) >> GROUP_VIEW_SHIFT) != 0) continue;
+        if (std::find(std::begin(FULL_MENU_GROUPS), std::end(FULL_MENU_GROUPS), rd32(ctx, group)) !=
+            std::end(FULL_MENU_GROUPS)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The rows each viewport with a region of its owner's was last given here, so that the region
 /// is moved once and not again on every call.
 struct OwnerRegion {
@@ -1076,6 +1106,30 @@ void UpdateRegion(RCtx* ctx, RFunc original) {
     }
     const u8 mode = rd8(ctx, viewport + VIEWPORT_MODE);
     if (mode == 0 || (mode >= 2 && mode <= 9)) {
+        static std::vector<u32> told_viewports;  // (research: the viewports a wider picture widens, once each)
+        if (told_viewports.size() < 24 &&
+            std::find(told_viewports.begin(), told_viewports.end(), viewport) == told_viewports.end()) {
+            told_viewports.push_back(viewport);
+            const u32 cam = rd32(ctx, SCAMERA_INSTANCE);
+            const s32 index = cam ? static_cast<s32>(viewport - (cam + SCAMERA_VIEWPORTS)) / static_cast<s32>(VIEWPORT_SIZE) : -1;
+            LogInfo("wide render: viewport {:08x} (index {}, mode {}, camera {:08x}) rows {}..{} widened", viewport, index,
+                    mode, rd32(ctx, viewport + VIEWPORT_CAMERA), rd32(ctx, viewport + VIEWPORT_Y0),
+                    rd32(ctx, viewport + VIEWPORT_Y1));
+        }
+        const u32 cam = mode == 0 ? rd32(ctx, SCAMERA_INSTANCE) : 0;
+        if (cam != 0 && viewport == cam + SCAMERA_VIEWPORTS && rd32(ctx, viewport + VIEWPORT_Y0) == 0 &&
+            rd32(ctx, viewport + VIEWPORT_Y1) == TOP_ROWS && FullMenuOnTop(ctx)) {
+            static bool told = false;  // (the main viewport under a shop's list: the console's 400 rows, centred)
+            if (!told) {
+                told = true;
+                LogInfo("wide render: a shop's list on the top screen: the 3D picture under it keeps the console's 400 "
+                        "rows, centred");
+            }
+            const u32 shift = (rows - TOP_ROWS) / 2;
+            wr32(ctx, viewport + VIEWPORT_Y0, shift);
+            wr32(ctx, viewport + VIEWPORT_Y1, shift + TOP_ROWS);
+            return;
+        }
         for (const u32 field : {VIEWPORT_Y0, VIEWPORT_Y1}) {
             const u32 y = rd32(ctx, viewport + field);
             if (y <= TOP_ROWS) {
@@ -1103,6 +1157,11 @@ void UpdateRegion(RCtx* ctx, RFunc original) {
     const u32 new_y1 = whole ? rows : y1 + shift;
     wr32(ctx, viewport + VIEWPORT_Y0, new_y0);
     wr32(ctx, viewport + VIEWPORT_Y1, new_y1);
+    if (static int told = 0; told < 40) {  // (which regions of their owners a wider picture moves: the smithy's preview...)
+        ++told;
+        LogInfo("wide render: viewport {:08x} (mode {}) its owner's region x {}..{} rows {}..{} -> rows {}..{}", viewport,
+                mode, rd32(ctx, viewport + VIEWPORT_Y0 - 4), rd32(ctx, viewport + VIEWPORT_Y1 - 4), y0, y1, new_y0, new_y1);
+    }
     if (it == owner_regions.end()) {
         owner_regions.push_back({viewport, new_y0, new_y1});
     } else {
@@ -1898,6 +1957,20 @@ u32 quest_start_held = 0;
 
 /// QuestFlow::startQuest(this).
 void StartQuest(RCtx* ctx, RFunc original) {
+    // (tests: MH4N_TEST_QUEST=<id>, the quest a departure starts in place of the one chosen, to reach one quest of a
+    // player's from a test save's known departure; never set for players)
+    static const u32 test_quest = [] {
+        const char* v = std::getenv("MH4N_TEST_QUEST");
+        return v != nullptr ? static_cast<u32>(std::strtoul(v, nullptr, 10)) : 0u;
+    }();
+    if (const u32 base = test_quest ? rd32(ctx, QUEST_FLOW_PARAMS) : 0; base != 0) {
+        const u32 p = base + 0x9788;
+        const u32 field = rd8(ctx, p + 0x18) ? 0x1a : rd8(ctx, p + 0x89) ? 0x8c : 0x3c;
+        if (rd16(ctx, p + field) != test_quest) {
+            LogInfo("test: quest {} started in place of {}", test_quest, rd16(ctx, p + field));
+            wr16(ctx, p + field, test_quest);
+        }
+    }
     const u32 holder = rd32(ctx, QUEST_HOLDER);
     const u32 id = NextQuestId(ctx);
     if (holder && id && quest_start_held < QUEST_HOLD_MAX_FRAMES && QuestLeftOut(ctx, holder, id)) {

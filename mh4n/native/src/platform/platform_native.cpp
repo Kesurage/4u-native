@@ -801,9 +801,15 @@ void StartedStep(Runtime& runtime) {
                      "addresses: taken from the port's copy of the {} map (config/shifts):{}", from_map.size(),
                      library->GameVersion(), list);
         }
-        for (const u32 address : missing) {
-            MH4N_LOG(Warning, kLog, "the code library has no address for the port's 0x{:08X} (config/port_addresses.txt): "
-                     "USA v1.3.0's is used", address);
+        // (fix1208) one line, not one per address, as the MH3U and MHXX ports' runtimes (their libraries have none of
+        // MH4U's: 75 lines a session there); the port's code reads none of those unknown ones (GameAddr::Known)
+        if (!missing.empty()) {
+            std::string list;
+            for (size_t i = 0; i < missing.size() && i < 8; ++i) list += fmt::format(" 0x{:08X}", missing[i]);
+            if (missing.size() > 8) list += fmt::format(" (+{} more)", missing.size() - 8);
+            MH4N_LOG(Warning, kLog, "the code library has no address for {} of the port's addresses "
+                     "(config/port_addresses.txt; each keeps its MH4U USA v1.3.0 value, GameAddr::Known false):{}",
+                     missing.size(), list);
         }
         InstallHooks(library->Info());
     }
