@@ -2,6 +2,63 @@
 
 [Español más abajo](#español)
 
+## 1.3.7-g100
+
+You said "failed again", and your log named every failure. Five
+complaints, five causes found in the log and the 1.3.6 code - all five
+fixed, and the proofs re-rendered at your phone's REAL geometry this
+time, not the one I had assumed.
+
+- **"Too big" - measured, owned.** Your log's window line says
+  1594x700 with single_screen on: the top rect IS the whole window,
+  30% taller than the 540-px shape I calibrated 1.3.6 against. My
+  "Medium" was landing at 33.6 px on your glass. The ladder is
+  recalibrated for your real window: Small 14 / Medium 18 / Large 23 px
+  of base digit height - and the size row still picks it.
+- **"All of the numbers are fixed size" - you caught a regression.**
+  1.3.6 quietly DROPPED the damage scale that 1.1.5-1.3.5 had, so every
+  number drew at one size. It is back, multiplied into the base: the
+  booking's own absolute ladder (0.9 at 4 damage, 0.95 at 25, 1.27 at
+  100, 1.62 at 400, 1.9 at the top) - a poke reads small, a Wyvern's
+  Fire reads tall. The proof render shows 4 / 25 / 100 / 400 at 11 to
+  33 px in one row.
+- **"The numbers are mismatched" - two causes, both mine.** First,
+  1.3.6's "stack" rule TELEPORTED a number up to four digit-cells up
+  the instant it was born, so a hit's number appeared far from where
+  the hit landed. The teleport is gone: a number stays at its own
+  hit. Second, mh4sd had zero jitter, so a run of hits on one spot
+  drew digit over digit. Runs now spread a little by their id, as the
+  classic styles always did.
+- **"The colors are broken" - the halo was eating them.** The 1.3.6
+  halo was stroke+1.2 px at 65% black - a fat dark smudge around a
+  2-px colour stroke: on your phone's bright scenes a gold digit read
+  grey. The halo is now a true 1-px ring at 45% black, the body
+  stroke carries more ink than the ring around it, and a RESISTANT
+  part (the booking's kHitHard) finally gets its own cool dim white
+  instead of sharing the plain hit's white - the two words read as
+  two.
+- **"Animations does not work" - they did, but you couldn't see
+  them.** The 1.3.6 pop (0.70 -> 1.12 over 160 ms) was too small and
+  too slow to read at 60 fps on a phone. Now 0.55 -> 1.18 in 110 ms
+  (a crit to 1.32), and the marks open front-loaded - measured in the
+  proof: 239 to 363 ink pixels between two consecutive frames.
+- **"The accuracy is off" - what the log says, honestly.** The
+  numbers are the game's own booking of each hit (never recomputed),
+  and your log shows the booking reading the right version (USA
+  v1.3.0, the reference - "0 of the port's addresses" in that version
+  is the NORMAL line, not an error). But the COLOURS classify each
+  hit by baselines that warm up over three hits - on a fresh monster
+  the first hits read "normal white" until the part's own run exists,
+  and a crit marks a hit 20% over the PART's baseline, not the game's
+  own affinity roll (the game does not expose it). If a number's
+  VALUE ever looks wrong, turn on `hunt_trace` in mh4u.ini: it logs
+  every booking line (value, kind, crit, place, age) and the next
+  report can name the exact hit.
+- **Also in your log, not a bug:** the "hook not a function" warnings
+  in the older 7z log are from a 1.2.x session with a different code
+  mod loaded - not this build. And the video is from before 1.3.6
+  existed; it shows the old solid-font numbers.
+
 ## 1.3.6-g100
 
 You sent the reference sheet and the blueprint, and the look is now
@@ -1681,6 +1738,69 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.7-g100
+
+Dijiste "falló otra vez", y tu log nombró cada fallo. Cinco
+quejas, cinco causas encontradas en el log y en el código de 1.3.6 -
+las cinco arregladas, y las pruebas re-renderizadas con la geometría
+REAL de tu teléfono esta vez, no la que yo había supuesto.
+
+- **"Muy grandes" - medido, con nombre.** La línea de tu log dice
+  1594x700 con single_screen: el rect de la pantalla de arriba ES la
+  ventana entera, un 30% más alta que la forma de 540 px contra la que
+  calibré 1.3.6. Mi "Mediano" caía en 33.6 px en tu pantalla. La
+  escalera está recalibrada para tu ventana real: Chico 14 / Mediano
+  18 / Grande 23 px de altura base del dígito - y la fila del tamaño
+  sigue eligiéndolo.
+- **"Todos los números son de tamaño fijo" - encontraste una
+  regresión.** 1.3.6 TIRÓ en silencio la escala por daño que
+  1.1.5-1.3.5 tenía, y todos los números salían de un tamaño. Volvió,
+  multiplicada en la base: la escalera absoluta de la propia anotación
+  (0.9 con 4 de daño, 0.95 con 25, 1.27 con 100, 1.62 con 400, 1.9 al
+  tope) - un toque se lee chico, un Fuego de Wyvern se lee grande. La
+  prueba muestra 4 / 25 / 100 / 400 de 11 a 33 px en una fila.
+- **"Los números están cruzados" - dos causas, ambas mías.** Primero,
+  la regla de "apilar" de 1.3.6 TELETRANSPORTABA un número hasta
+  cuatro celdas arriba al nacer, y el número aparecía lejos de donde
+  cayó el golpe. El teletransporte se fue: el número se queda donde
+  fue su golpe. Segundo, mh4sd no tenía jitter, y una seguidilla
+  sobre un punto dibujaba dígito sobre dígito. Ahora las
+  seguidillas se reparten un poco por su id, como siempre hicieron
+  los estilos clásicos.
+- **"Los colores están rotos" - el halo se los comía.** El halo de
+  1.3.6 era trazo+1.2 px al 65% de negro - una mancha oscura y gorda
+  alrededor de un trazo de color de 2 px: en las escenas brillantes
+  de tu teléfono un dígito dorado se leía gris. El halo es ahora un
+  anillo de 1 px al 45% de negro, el trazo del cuerpo lleva más
+  tinta que el anillo que lo rodea, y una parte RESISTENTE (el
+  kHitHard de la anotación) por fin tiene su propio blanco frío
+  apagado en vez de compartir el blanco del golpe normal - las dos
+  palabras se leen como dos.
+- **"Las animaciones no funcionan" - funcionaban, pero no se
+  veían.** El pop de 1.3.6 (0.70 -> 1.12 en 160 ms) era chico y
+  lento para leerse a 60 fps en un teléfono. Ahora 0.55 -> 1.18 en
+  110 ms (un crítico a 1.32), y las marcas abren al frente - medido
+  en la prueba: de 239 a 363 píxeles de tinta entre dos cuadros
+  seguidos.
+- **"La precisión está mal" - lo que dice el log, con honestidad.**
+  Los números son la propia anotación del juego de cada golpe (nunca
+  recalculada), y tu log muestra la anotación leyendo la versión
+  correcta (USA v1.3.0, la de referencia - "0 de las direcciones del
+  puerto" en esa versión es la línea NORMAL, no un error). Pero los
+  COLORES clasifican cada golpe por líneas base que se calientan en
+  tres golpes - en un monstruo fresco los primeros golpes se leen
+  "blanco normal" hasta que exista la propia seguidilla de la parte,
+  y un crítico marca un golpe 20% sobre la línea base de la PARTE,
+  no el propio roll de afinidad del juego (el juego no lo expone).
+  Si el VALOR de un número se ve mal alguna vez, prende
+  `hunt_trace` en mh4u.ini: anota cada línea de la anotación
+  (valor, tipo, crítico, lugar, edad) y el próximo reporte puede
+  nombrar el golpe exacto.
+- **También en tu log, no es un bug:** los avisos de "hook not a
+  function" del 7z viejo son de una sesión 1.2.x con otro mod de
+  código cargado - no de esta versión. Y el video es de antes de que
+  1.3.6 existiera; muestra los números viejos de fuente sólida.
 
 ## 1.3.6-g100
 

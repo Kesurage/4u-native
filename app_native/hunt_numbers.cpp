@@ -27,7 +27,14 @@ constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "stil
 // spec always said (24-27 px at the 1080p reference) and below 1.3.5: Small 3.4 %, Medium 4.8 % (26 px on
 // the player's 540-px glass), Large 6.2 % (33 px). The size row stays in the menu for mh4sd too (1.3.5
 // hid it): the player, not the mod, picks the size.
-constexpr float kMh4sdSizes[] = {.034f, .048f, .062f};
+// (1.3.7) the mh4sd ladder, recalibrated for the player's real glass: their window is 1594x700 with
+// the top screen stretched to all of it (single_screen, their log's line 107), so the top rect IS the
+// window and the 1.3.6 fractions landed 30% bigger than the 540-px calibration ("too big" - measured
+// from the log, not guessed). The ladder now aims Small 14 / Medium 18 / Large 23 px of the base digit
+// height at their 700-px window, and THE HIT'S OWN DAMAGE SCALE (hunt_aids.cpp's 0.9-1.9, dropped in
+// 1.3.6: "all of the numbers are fixed size") multiplies it again: a 25-damage poke sits at 0.95 of
+// the base, a 120 tail at 1.45, a 400 Wyvern's Fire at the 1.9 top - small hits read small.
+constexpr float kMh4sdSizes[] = {.020f, .026f, .033f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -81,11 +88,6 @@ constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number la
 constexpr double kMh4sdSeconds = .7;         // a number's life: 650-750 ms of the spec
 constexpr float kMh4sdRise = 27.f / 1080.f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
 constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease to gone
-// (1.3.6) the stack step scaled with the 1.3.6 sizes: 1.05 digit cells of the MEDIUM size
-constexpr float kMh4sdStackStep = 1.05f * .048f;
-constexpr float kMh4sdStackRadiusUnits = 14.0f;  // the stack radius, in the 400x240 layout's own units
-constexpr double kMh4sdStackSeconds = .35;    // a number this young still counts as nearby
-constexpr int kMh4sdStackMax = 4;             // at most this many steps up
 constexpr double kMh4sdZeroSeconds = .4;      // a zero's own life: 400 ms, no bounce, a quiet fade
 
 // the pops, per state (the spec's own keyframes) on a time-based cubic ease-out (never a frame count):
@@ -96,11 +98,13 @@ struct Pop {
     std::int64_t ns;
 };
 constexpr Pop kMh4sdPops[] = {
-    {.from = .70f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // normal: 0.70 -> 1.12 -> 1.0
-    {.from = .65f, .over = 1.25f, .rest = 1.0f, .ns = 200000000},  // crit: 0.65 -> 1.25 -> 1.05 -> 1.0
-    {.from = .75f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // weak point: 0.75 -> 1.12 -> 1.0
+    // (1.3.7) louder and quicker: the 1.3.6 pop (0.70 -> 1.12 over 160 ms) read as nothing moving on
+    // the phone ("animations does not work"). From smaller, over higher, in less time - a hit you SEE.
+    {.from = .55f, .over = 1.18f, .rest = 1.0f, .ns = 110000000},  // normal: 0.55 -> 1.18 -> 1.0, 110 ms
+    {.from = .50f, .over = 1.32f, .rest = 1.0f, .ns = 140000000},  // crit: 0.50 -> 1.32 -> 1.06 -> 1.0
+    {.from = .60f, .over = 1.20f, .rest = 1.0f, .ns = 110000000},  // weak point: 0.60 -> 1.20 -> 1.0
     {.from = .85f, .over = .95f, .rest = .95f, .ns = 250000000},   // zero: 0.85 -> 0.95, no bounce
-    {.from = .70f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // fixed and the game's steps: the normal pop
+    {.from = .55f, .over = 1.18f, .rest = 1.0f, .ns = 110000000},  // fixed and the game's steps: the normal pop
 };
 
 // (1.3.4) the swell over the pop's window: cubic ease-out over the whole window, then the
@@ -111,9 +115,9 @@ float swell_at(const Pop& pop, std::int64_t since_ns, std::int64_t now_ns) {
     const float e = (float)(1.0 - (1.0 - pk) * (1.0 - pk) * (1.0 - pk));  // cubic ease-out
     const bool crit_path = pop.over > 1.2f;  // (a crit's own fourth keyframe)
     if (e < .40f) return pop.from + (pop.over - pop.from) * (e / .40f);
-    if (crit_path && e < .70f) return pop.over + (1.05f - pop.over) * ((e - .40f) / .30f);
+    if (crit_path && e < .70f) return pop.over + (1.06f - pop.over) * ((e - .40f) / .30f);
     const float settle = crit_path ? (e - .70f) / .30f : (e - .40f) / .60f;
-    return (crit_path ? 1.05f : pop.over) + (pop.rest - (crit_path ? 1.05f : pop.over)) * settle;
+    return (crit_path ? 1.06f : pop.over) + (pop.rest - (crit_path ? 1.06f : pop.over)) * settle;
 }
 
 std::int64_t steady_ns() {
@@ -125,6 +129,9 @@ std::int64_t steady_ns() {
 // the stroke cores): the body is the hit's own word, the mark is the roll. "Gold" below is the sheet's
 // own warm gold #F4D04C, not the UI's amber.
 constexpr ImU32 kSheetWhite = IM_COL32(243, 243, 243, 0);
+constexpr ImU32 kSheetHard = IM_COL32(196, 204, 216, 0);    // (1.3.7) a RESISTANT part's own cool dim
+                                                          // white - 1.3.6 painted kHitHard the same white
+                                                          // as a plain hit, and the two words read as one
 constexpr ImU32 kSheetGold = IM_COL32(244, 208, 76, 0);    // #F4D04C, the weak spot
 constexpr ImU32 kSheetCoral = IM_COL32(236, 121, 84, 0);   // #EC7954 coral, the broken part (mark)
 constexpr ImU32 kSheetRedLine = IM_COL32(195, 72, 75, 0);  // #C3484B, the +crit line
@@ -189,21 +196,25 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
     const float gap = 1.6f, ring_w = 2.2f * under_k;
     for (int pass = 0; pass < passes; ++pass) {
         // pass 0 the halo, 1 the cyan ring (wide), 2 the BLACK SEPARATOR (so the ring reads as a true
-        // second outline, not a fringe: the sheet's own 78 is stroke-gap-ring), 3 the body
+        // second outline, not a fringe: the sheet's own 78 is stroke-gap-ring), 3 the body.
+        // (1.3.7) the halo is a RING now, not a smudge: th+0.7 px at 45% black (the 1.3.6 halo, th+1.2
+        // at 65%, swallowed the thin colour stroke it carried - on the phone a gold digit read grey,
+        // "colors are broken"), and the body stroke grows with the digit so the colour always carries
+        // more ink than the ring around it.
         float t2;
         ImU32 c;
         if (under != 0) {
-            t2 = pass == 0 ? th + 2.f * gap + 2.f * ring_w + 2.4f
+            t2 = pass == 0 ? th + 2.f * gap + 2.f * ring_w + 1.6f
                 : pass == 1 ? th + 2.f * gap + 2.f * ring_w
                 : pass == 2 ? th + 2.f * gap
                             : th;
-            c = pass == 0 ? ((col >> 24) * 166 / 255) << 24
+            c = pass == 0 ? ((col >> 24) * 115 / 255) << 24
                 : pass == 1 ? under
                 : pass == 2 ? (col & 0xFF000000u)  // black at the number's own alpha
                             : col;
         } else {
-            t2 = pass == 0 ? th + 1.2f : th;  // the halo, the body
-            c = pass == 0 ? ((col >> 24) * 166 / 255) << 24 : col;
+            t2 = pass == 0 ? th + .7f : th;  // the halo ring, the body
+            c = pass == 0 ? ((col >> 24) * 115 / 255) << 24 : col;
         }
         dl->PathClear();
         for (int i = 0; i < d.n; ++i) {
@@ -242,7 +253,7 @@ float ease_out(float k) { k = std::clamp(k, 0.f, 1.f); return 1.f - (1.f - k) * 
 void mark_crit_plus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
     if (b.w < 4) return;
     const float y = cy - b.h * .5f - h * .38f;      // clear of the digit tops
-    const float x0 = cx - b.w * .46f, x1 = x0 + b.w * .92f * k;  // the line draws itself in
+    const float x0 = cx - b.w * .5f, x1 = x0 + b.w * k;  // the line draws itself in, full width
     dl->PathClear();
     dl->PathLineTo(ImVec2(x0, y));
     dl->PathLineTo(ImVec2(x1, y));
@@ -453,15 +464,7 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleMh4sd ? kMh4sdRise / kRise
                                                : 1.f;
-    // (1.3.3) the mh4sd numbers of this frame, for the stack (the mod's own spawn rule)
     const std::vector<Port::HuntAids::Number> all = Port::HuntAids::Numbers();
-    struct Placed { float x, y; std::int64_t born_ns; };
-    std::vector<Placed> placed;
-    if (style == kStyleMh4sd) {
-        for (const Port::HuntAids::Number& n : all) {
-            if (n.shown) placed.push_back(Placed{n.x, n.y, n.born_ns});
-        }
-    }
     for (const Port::HuntAids::Number& n : all) {
         if (!n.shown) continue;
         // (1.3.3) a zero has its own short life (the spec's 400 ms); everything else the style's own
@@ -476,10 +479,15 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age) * (1 - age));
         const float jitter = style == kStyleBurst ? 0.f : (float)((int)(n.id * 37u % 9u) - 4) * kJitter * top.w;
         HuntNumberDrawn d;
-        d.x = top.x + n.x * top.w + (style == kStyleMh4sd ? 0.f : jitter);
+        d.x = top.x + n.x * top.w + jitter;
         d.y = top.y + n.y * top.h - rise;
         d.size = size;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
+        // (1.3.7) mh4sd: the hit's own damage scale (hunt_aids.cpp's 0.9-1.9, absolute, the same ladder
+        // for every monster - the one 1.3.6 dropped, so every number came one size: "all of the
+        // numbers are fixed size"). Applied to the BASE height, not the pop: the pop still plays on
+        // the settled size.
+        if (style == kStyleMh4sd) d.size = std::max(10.f, std::floor(size * n.scale + .5f));
         // (1.3.4) the pop, the spec's keyframes on a cubic ease-out: normal 0.70->1.12->1.0, a crit
         // 0.65->1.25->1.05->1.0, a weak point 0.75->1.12->1.0, a zero 0.85->0.95 resting small, no bounce
         d.pop = style == kStyleMh4sd
@@ -487,18 +495,11 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
                                              : n.kind == Port::HuntAids::kHitWeak ? 2 : 4],
                                since, now_ns)
                     : 1.f;
-        // (1.3.3) the stack, the mod's spawn rule (unchanged): a number that lands within 14 layout units
-        // of one younger than 0.35 s goes 1.05 digit cells higher for each, at most four
-        if (style == kStyleMh4sd) {
-            int near = 0;
-            for (const Placed& p : placed) {
-                if (p.born_ns < n.born_ns && n.born_ns - p.born_ns <= (std::int64_t)(kMh4sdStackSeconds * 1e9)) {
-                    const float dx = (p.x - n.x) * 400.f, dy = (p.y - n.y) * 240.f;
-                    if (dx * dx + dy * dy <= kMh4sdStackRadiusUnits * kMh4sdStackRadiusUnits) ++near;
-                }
-            }
-            d.y -= std::min(near, kMh4sdStackMax) * kMh4sdStackStep * top.h;
-        }
+        // (1.3.7) the stack teleport is GONE: 1.3.6 moved a number up to four digit-cells UP the
+        // instant it was born, so a hit's number appeared far from where the hit landed ("the numbers
+        // are mismatched" - they were: mismatched to the monster's place). The number now stays at
+        // its own hit; runs of hits on one spot spread by their id instead (the jitter the classic
+        // styles always had, and mh4sd wrongly shared in 1.3.6 by zeroing it).
         // the fade: full to 70 % of its life, then a smooth ease to gone; a zero fades through most of
         // its own 400 ms (the spec's "small subtle animation, fade within 400 ms")
         const float fade_from = zero ? .25f : kMh4sdFadeFrom;
@@ -562,7 +563,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         }
         // ── mh4sd, the wireframe look ──
         const float h = std::max(10.f, std::floor(d.size + .5f));  // the digit cell height, whole pixels
-        const float th = std::clamp(h * .09f, 1.3f, 3.2f);        // the hairline stroke, scaled with the size
+        const float th = std::clamp(h * .10f, 1.4f, 3.4f);        // the stroke: a hairline that still carries its colour
         const float mark_t = std::clamp(d.pop, .7f, 1.35f);
         // the body's colour by what the hit was (the booking's kinds), the blueprint's layering rule:
         // the BODY is the hitzone's word - gold a weak part, coral a broken part, ice-blue an Apex wall,
@@ -574,6 +575,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                         : d.kind == Port::HuntAids::kHitWeak ? kSheetGold
                         : d.kind == Port::HuntAids::kHitFixed ? kSheetOrange
                         : d.kind == Port::HuntAids::kHitStatus ? kSheetProc
+                        : d.kind == Port::HuntAids::kHitHard ? kSheetHard
                                                               : kSheetWhite;
         // the flags' marks (hunt_aids.h: no reader sets a bit yet - the marks light the day one is)
         const bool blight = d.flags & kFlagBlight;
