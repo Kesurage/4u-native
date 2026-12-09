@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 
@@ -22,10 +23,10 @@ namespace {
 // menu shows at once without a file read each frame.
 constexpr float kTextHeight = .075f;
 constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "still a bit big", the owner on a Galaxy)
-// the mh4sd style's own sizes, the curated digit_height of 11.25 layout units of the 240-unit top screen
-// (11.25/240 = 4.6875 % of it) at the mod's size 1x: small 0.8x, medium 1x, large 1.3x - the mod's own size
-// option's steps. The other styles keep the sizes above.
-constexpr float kMh4sdSizes[] = {11.25f / 240.f * .8f, 11.25f / 240.f, 11.25f / 240.f * 1.3f};
+// (1.3.4) the mh4sd style's sizes are the player's spec: "24-27px at 1080p reference resolution", scaled by the
+// screen's height / 1080 - the base 26 px at medium, small 0.8x, large 1.3x (the mod's own size steps kept).
+// (To 1.3.3 it was the mod's curated 11.25-of-240 = 4.7 %, twice the spec's; the spec is the newer word.)
+constexpr float kMh4sdSizes[] = {26.f / 1080.f * .8f, 26.f / 1080.f, 26.f / 1080.f * 1.3f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -54,7 +55,7 @@ const Style& style(std::int64_t now_ns) {
         std::string style_v = app_setting("Graphics", "DamageNumberStyle", "mh4sd");
         if (style_v == "wilds") style_v = "mh4sd";
         const int style_i = key_index(style_v, {"classic", "outline", "compact", "burst", "mh4sd"}, kStyleMh4sd);
-        // mh4sd uses the mod's own sizes (the curated 4.7 % at medium); the other styles keep theirs
+        // mh4sd uses the spec's own sizes (the 26-px-at-1080p base at medium); the other styles keep theirs
         s.height = style_i == kStyleMh4sd ? kMh4sdSizes[size_i] : kSizes[size_i];
         s.colour = kColours[key_index(app_setting("Graphics", "DamageNumberColour", "white"),
                                       {"white", "yellow", "red", "blue", "green"}, 0)];
@@ -68,39 +69,71 @@ constexpr float kJitter = .006f;       // numbers side by side: up to 4 steps of
 constexpr double kCompactSeconds = .7;  // (Compact: its numbers last this long, and rise half as far)
 constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number larger for its first 0.12 s)
 
-// ── (1.3.3) the mh4sd style, the player's spec: "colors size and animations represents what it is what it does".
-// THE FONT NEVER CHANGES SIZE mid-number: every number is laid out and drawn at ONE whole-pixel size
-// (its settled size), and the pop is a SCALE MULTIPLIER on the vertices the glyphs already have -
-// identical to how ImGui itself scales a glyph when size != baked->Size (RenderText's `scale`), so the
-// glyphs stay proportional and the atlas is never asked for a new bake mid-animation. 1.3.1-1.3.2's pop
-// drew AddText at a new font size every frame (1.6 -> 1.0 over 0.10 s walks ~30 sizes for one number):
-// every one of them baked a new glyph atlas page and updated the atlas texture mid-combat - that churn is
-// what read as "the visuals look like a broken png number" and what "physically breaks" under a long
-// combo (dozens of numbers, hundreds of bakes a second). One size, one bake per size step, drawn scaled.
+// ── (1.3.4) the mh4sd style, the player's spec. THE FONT NEVER CHANGES SIZE mid-number: every number is
+// drawn at ONE whole-pixel size (its settled size) through ImGui's own AddText - the same text path the
+// menus take, whose texture binding and glyph placement are proven on this device. 1.3.3's own hand
+// written vertex path never bound the font's texture (the digits sampled the wrong one: coloured bars,
+// "only colors"), and its pen started at the run's CENTRE, not its top-left (every number hung half a
+// run right and half a line low of the hit: "inaccuracy"). The pop is now a scale applied to the
+// vertices AddText has just written, about the number's centre - no new font size asked of the atlas
+// (1.3.1-1.3.2's pop drew at a new size every frame, baking the atlas hundreds of times a second in
+// combat: what "physically broke" the numbers), no hand-rolled texture work. The 2-px outline is
+// AddText copies at a FIXED 2-px ring (the spec's own 2 px, not the old 11-%-of-size smear that read
+// as "a broken png").
 constexpr double kMh4sdSeconds = .7;         // a number's life: 650-750 ms of the spec
-constexpr std::int64_t kMh4sdPopNs = 130000000;  // the pop's own window (0.13 s: the settle of the spec's beat)
-constexpr float kMh4sdRise = 27.0f / 240.0f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
-constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease-out to gone
-constexpr float kMh4sdStackStep = 1.05f * 11.25f / 240.0f;  // a stack step: 1.05 digit cells (the mod's own)
+constexpr float kMh4sdRise = 27.f / 1080.f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
+constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease to gone
+constexpr float kMh4sdStackStep = 1.05f * 26.f / 1080.f;  // a stack step: 1.05 digit cells (the mod's own)
 constexpr float kMh4sdStackRadiusUnits = 14.0f;  // the stack radius, in the 400x240 layout's own units
 constexpr double kMh4sdStackSeconds = .35;    // a number this young still counts as nearby
 constexpr int kMh4sdStackMax = 4;             // at most this many steps up
 constexpr double kMh4sdZeroSeconds = .4;      // a zero's own life: 400 ms, no bounce, a quiet fade
 constexpr float kMh4sdOutline = 2.0f;         // the outline, in 1080p-reference pixels: the spec's own 2 px
 
-// the pops, per state (the spec's own keyframes): a number is born at `from`, swells past its size to
-// `over` and settles at 1.0 - all on a time-based cubic ease-out, never a frame-count
+// the pops, per state (the spec's own keyframes) on a time-based cubic ease-out (never a frame count):
+// a number is born at `from`, swells to `over`, and settles at `rest` - a crit holds 1.05 a beat on the
+// way home (its own keyframe), a zero rests small at 0.95 with no bounce at all
 struct Pop {
-    float from, over;
+    float from, over, rest;
     std::int64_t ns;
 };
 constexpr Pop kMh4sdPops[] = {
-    {.from = .70f, .over = 1.12f, .ns = 130000000},  // normal: 0.70 -> 1.12 -> 1.0
-    {.from = .65f, .over = 1.25f, .ns = 150000000},  // crit: 0.65 -> 1.25 -> 1.05 -> 1.0 (over holds 1.05 a beat)
-    {.from = .75f, .over = 1.12f, .ns = 130000000},  // weak point: 0.75 -> 1.12 -> 1.0
-    {.from = .85f, .over = .95f, .ns = 200000000},   // zero: 0.85 -> 0.95, no bounce, its own 400 ms life
-    {.from = .70f, .over = 1.12f, .ns = 130000000},  // fixed and the game's own steps: the normal pop
+    {.from = .70f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // normal: 0.70 -> 1.12 -> 1.0
+    {.from = .65f, .over = 1.25f, .rest = 1.0f, .ns = 200000000},  // crit: 0.65 -> 1.25 -> 1.05 -> 1.0
+    {.from = .75f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // weak point: 0.75 -> 1.12 -> 1.0
+    {.from = .85f, .over = .95f, .rest = .95f, .ns = 250000000},   // zero: 0.85 -> 0.95, no bounce
+    {.from = .70f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // fixed and the game's steps: the normal pop
 };
+
+// (1.3.4) the swell over the pop's window: cubic ease-out over the whole window (1.3.3's swell ran
+// linearly and finished in half its window - too quick to read, "there's no animations"), then the
+// keyframes: to `over` by 40 % of the eased window, settling at `rest` by the end (a crit through a
+// 1.05 hold at 70 %). A zero rests at its 0.95 and never bounces.
+float swell_at(const Pop& pop, std::int64_t since_ns, std::int64_t now_ns) {
+    const double pk = std::clamp((double)(now_ns - since_ns) / (double)pop.ns, 0.0, 1.0);
+    const float e = (float)(1.0 - (1.0 - pk) * (1.0 - pk) * (1.0 - pk));  // cubic ease-out
+    const bool crit_path = pop.over > 1.2f;  // (a crit's own fourth keyframe)
+    if (e < .40f) return pop.from + (pop.over - pop.from) * (e / .40f);
+    if (crit_path && e < .70f) return pop.over + (1.05f - pop.over) * ((e - .40f) / .30f);
+    const float settle = crit_path ? (e - .70f) / .30f : (e - .40f) / .60f;
+    return (crit_path ? 1.05f : pop.over) + (pop.rest - (crit_path ? 1.05f : pop.over)) * settle;
+}
+
+// (1.3.4) THE POP ITSELF: a scale on the vertices AddText has just written for this number, about the
+// run's centre. AddText appends whole glyph quads to dl->VtxBuffer (its own texture binding, its own
+// placement - the proven path); this walks exactly the range the number added and scales each vertex's
+// place about the centre - the same shape of scale ImGui itself applies when a size differs from its
+// bake. At rest (pop 1.0) nothing is touched: the glyphs sit on the whole pixels AddText put them on.
+// No atlas bake mid-animation, no per-frame allocation.
+void scale_vertices(ImDrawList* dl, int from, const ImVec2& centre, float k) {
+    if (k >= .999f && k <= 1.001f) return;
+    ImDrawVert* v = dl->VtxBuffer.Data + from;
+    const int n = dl->VtxBuffer.Size - from;
+    for (int i = 0; i < n; ++i) {
+        v[i].pos.x = centre.x + (v[i].pos.x - centre.x) * k;
+        v[i].pos.y = centre.y + (v[i].pos.y - centre.y) * k;
+    }
+}
 
 // (1.3.3) the mh4sd colours, the spec's own: the BODY keeps the kind's colour (a fixed shell purple, the
 // game's step blue - "do not recolour the entire damage number merely because an elemental weapon was
@@ -115,76 +148,17 @@ constexpr ImU32 kSpecCritMark = IM_COL32(255, 114, 197, 0);  // a positive crit:
 constexpr ImU32 kSpecCritMinus = IM_COL32(120, 170, 255, 0);  // a negative affinity: the blue accent under
 constexpr ImU32 kSpecZero = IM_COL32(146, 153, 164, 0);    // zero damage: grey #9299A4, quiet
 
-// (1.3.3) THE OUTLINE, drawn once as a proper ring: the glyph quads scaled about the number's centre
-// by (size + 2*o)/size - a uniform 2-px (at the 1080p reference) stroke that follows the glyph's true
-// shape, no matter the number's size on this screen. 1.3.1-1.3.2 drew the text EIGHT times at 8 offsets
-// of ~11 % of the size: at 40 px that is a 4-px smear of eight half-blended copies, and at the pop's
-// changing sizes the copies slid against each other - the "broken png" ring. One scaled copy IS the
-// outline games draw: crisp, uniform, cheap (one extra quad per glyph).
-//
-// drawn with the glyph's own quads (PrimReserve/PrimWriteVtx, exactly ImGui's RenderText loop): the
-// baked size is asked for ONCE per number (the settled size, whole pixels), FindGlyph gives its glyphs,
-// and each quad is written at its place scaled about the number's centre. No atlas bake mid-animation,
-// no per-frame heap allocation (PrimReserve is amortised, as ImGui's own text path).
-void glyph_quads(ImDrawList* dl, ImFont* font, float size, const ImVec2& centre, float scale, ImU32 col,
-                 const char* text_begin, const char* text_end) {
-    ImFontBaked* baked = font->GetFontBaked(size);
-    if (baked == nullptr) return;
-    const float s = size / baked->Size;  // (the glyph metrics' own scale, ImGui's RenderText's own)
-    float x = centre.x, y = centre.y;    // (the caller centres the run itself)
-    const int n = (int)(text_end - text_begin);
-    dl->PrimReserve(n * 6, n * 4);
-    for (const char* p = text_begin; p < text_end; ++p) {
-        const unsigned int c = (unsigned char)*p;
-        if (c < ' ') continue;
-        const ImFontGlyph* glyph = baked->FindGlyph((ImWchar)c);
-        if (glyph == nullptr || !glyph->Visible) continue;
-        // the glyph's quads, scaled about the run's centre: (glyph_place - centre) * scale + centre
-        const float x1 = centre.x + (x + glyph->X0 * s - centre.x) * scale;
-        const float x2 = centre.x + (x + glyph->X1 * s - centre.x) * scale;
-        const float y1 = centre.y + (y + glyph->Y0 * s - centre.y) * scale;
-        const float y2 = centre.y + (y + glyph->Y1 * s - centre.y) * scale;
-        dl->PrimWriteVtx(ImVec2(x1, y1), ImVec2(glyph->U0, glyph->V0), col);
-        dl->PrimWriteVtx(ImVec2(x2, y1), ImVec2(glyph->U1, glyph->V0), col);
-        dl->PrimWriteVtx(ImVec2(x2, y2), ImVec2(glyph->U1, glyph->V1), col);
-        dl->PrimWriteVtx(ImVec2(x1, y2), ImVec2(glyph->U0, glyph->V1), col);
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 0));
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 1));
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 2));
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 0));
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 2));
-        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 4 + 3));
-        x += glyph->AdvanceX * s;
-    }
-}
-
-// the width of a text run at `size` (the metrics' own scale, as CalcTextSizeA's)
-float run_width(ImFont* font, float size, const char* text_begin, const char* text_end) {
-    ImFontBaked* baked = font->GetFontBaked(size);
-    if (baked == nullptr) return 0.f;
-    const float s = size / baked->Size;
-    float w = 0;
-    for (const char* p = text_begin; p < text_end; ++p) {
-        const unsigned int c = (unsigned char)*p;
-        if (c < ' ') continue;
-        w += baked->FindGlyph((ImWchar)c)->AdvanceX * s;
-    }
-    return w;
-}
-
 // (1.3.3) the crit's mark, the spec's: a small pink STAR above the number (the body's colour untouched -
-// "preserve the underlying hitzone colour"), expanding with the crit's own pop. Four points, eight
-// triangles-worth of rectangle fans drawn as ImGui's own AddConvexPolyFilled-free quads would: here as
-// two crossed bars and an x - a star that reads at 20 px. The negative affinity's mark: a BLUE accent
-// bar under the number's baseline, sliding in under it with the same beat. The marks are the roll and
-// nothing else; a number with no roll carries no mark.
+// "preserve the underlying hitzone colour"), expanding with the crit's own beat. Drawn as ImGui's own
+// filled rects (the marks are what DID draw in 1.3.3, the player's "only colors"): two crossed bars and
+// four diagonals - a star the eye reads at any size. The negative affinity's mark: a BLUE accent bar
+// under the number's left half, sliding in with the same beat.
 void crit_star(ImDrawList* dl, const ImVec2& centre, float h, float open_k, int a) {
     const float r = h * .22f * open_k;  // the star's reach, growing with the mark's own beat
     if (r < 1.f) return;
     const ImU32 col = kSpecCritMark | IM_COL32(0, 0, 0, a);
     const float w = std::max(1.5f, r * .28f);
     const float y = centre.y - h * .78f;  // above the number
-    // the vertical and horizontal bars, and the two diagonals: an 8-point star the eye reads at any size
     dl->AddRectFilled(ImVec2(centre.x - w * .5f, y - r), ImVec2(centre.x + w * .5f, y + r), col);
     dl->AddRectFilled(ImVec2(centre.x - r, y - w * .5f), ImVec2(centre.x + r, y + w * .5f), col);
     const float d = r * .75f, wd = w * .85f;
@@ -195,11 +169,11 @@ void crit_star(ImDrawList* dl, const ImVec2& centre, float h, float open_k, int 
 }
 
 // the negative affinity's blue accent: a short bar under the number's left half, sliding in from under it
-void crit_minus(ImDrawList* dl, float at_x, float baseline_y, float size_x, float h, float open_k, int a) {
+void crit_minus(ImDrawList* dl, float at_x, float baseline_y, float h, float open_k, int a) {
     const float lw = h * .55f * open_k;  // it slides out to its full length with the beat
     if (lw < 1.f) return;
     const float w = std::max(1.5f, h * .08f);
-    const float x0 = at_x + size_x * .06f;
+    const float x0 = at_x;
     dl->AddRectFilled(ImVec2(x0, baseline_y + h * .14f), ImVec2(x0 + lw, baseline_y + h * .14f + w),
                       kSpecCritMinus | IM_COL32(0, 0, 0, a));
 }
@@ -218,7 +192,6 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     auto step = [&](float k) { return std::max(8.f, std::floor(base * k + .5f)); };
     const float size = style == kStyleCompact ? step(.72f)
                        : style == kStyleBurst  ? step(1.1f)
-                       : style == kStyleMh4sd  ? base
                                                 : base;
     const float big = step(style == kStyleBurst ? 1.3f : 1.25f);
     const double life = style == kStyleCompact ? kCompactSeconds
@@ -239,7 +212,8 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     for (const Port::HuntAids::Number& n : all) {
         if (!n.shown) continue;
         // (1.3.3) a zero has its own short life (the spec's 400 ms); everything else the style's own
-        const double this_life = style == kStyleMh4sd && n.value == 0 ? kMh4sdZeroSeconds : life;
+        const bool zero = style == kStyleMh4sd && n.value == 0;
+        const double this_life = zero ? kMh4sdZeroSeconds : life;
         const std::int64_t since = style == kStyleBurst ? n.last_ns : n.born_ns;
         float t = (float)((double)(now_ns - since) / 1e9 / this_life);
         if (t > 1) continue;
@@ -253,22 +227,13 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         d.y = top.y + n.y * top.h - rise;
         d.size = size;
         if ((style == kStyleOutlined || style == kStyleBurst) && now_ns - since < kJumpNs) d.size = big;
-        // (1.3.3) the pop, as a SCALE on the settled size - the font is asked for ONE size, the glyphs
-        // are drawn scaled about the number's centre (glyph_quads): normal 0.70->1.12->1.0, a crit
-        // 0.65->1.25 (holding 1.05 a beat) ->1.0, a weak point 0.75->1.12->1.0, a zero 0.85->0.95 with
-        // no bounce - each the spec's own keyframes, on a time-based cubic ease-out (never a frame count)
-        if (style == kStyleMh4sd) {
-            const int pop_i = n.crit > 0 ? 1 : n.value == 0 ? 3 : n.kind == Port::HuntAids::kHitWeak ? 2 : 4;
-            const Pop pop = kMh4sdPops[pop_i];
-            const double pk = std::clamp((double)(now_ns - since) / (double)pop.ns, 0.0, 1.0);
-            // born at `from`, over to `over` by 40 % of the window, settled by the end: the swell reads
-            // as one beat; a crit holds its 1.05 a moment (over * .84 on the way home)
-            const float swell = pk < .4 ? (float)(pop.from + (pop.over - pop.from) * (pk / .4))
-                                        : (float)(pop.over + (1.f - pop.over) * ((pk - .4) / .6));
-            d.pop = swell;
-        } else {
-            d.pop = 1.f;
-        }
+        // (1.3.4) the pop, the spec's keyframes on a cubic ease-out: normal 0.70->1.12->1.0, a crit
+        // 0.65->1.25->1.05->1.0, a weak point 0.75->1.12->1.0, a zero 0.85->0.95 resting small, no bounce
+        d.pop = style == kStyleMh4sd
+                    ? swell_at(kMh4sdPops[n.crit > 0 ? 1 : zero ? 3
+                                             : n.kind == Port::HuntAids::kHitWeak ? 2 : 4],
+                               since, now_ns)
+                    : 1.f;
         // (1.3.3) the stack, the mod's spawn rule (unchanged): a number that lands within 14 layout units
         // of one younger than 0.35 s goes 1.05 digit cells higher for each, at most four
         if (style == kStyleMh4sd) {
@@ -281,14 +246,16 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
             }
             d.y -= std::min(near, kMh4sdStackMax) * kMh4sdStackStep * top.h;
         }
-        // the fade: full to 70 % of its life, then a smooth ease-out to gone (a zero fades its whole
-        // 400 ms - "small subtle animation")
+        // the fade: full to 70 % of its life, then a smooth ease to gone; a zero fades through most of
+        // its own 400 ms (the spec's "small subtle animation, fade within 400 ms")
+        const float fade_from = zero ? .25f : kMh4sdFadeFrom;
         d.alpha = style == kStyleMh4sd
-                      ? (t <= kMh4sdFadeFrom ? 1.f
-                                             : [&, tt = (t - kMh4sdFadeFrom) / (1.f - kMh4sdFadeFrom)] {
-                                                   const float g = 1.f - tt;
-                                                   return g * g;  // (squared: holds, then out sharp)
-                                               }())
+                      ? (t <= fade_from ? 1.f
+                                       : [&] {
+                                             const float tt = (t - fade_from) / (1.f - fade_from);
+                                             const float g = 1.f - tt;
+                                             return g * g;  // (squared: holds, then out sharp)
+                                         }())
                       : (t < kFade ? 1 : 1 - (t - kFade) / (1.f - kFade));
         d.value = n.value;
         d.hits = n.hits;
@@ -310,50 +277,65 @@ void hunt_numbers_draw(const SDL_FRect& top) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->PushClipRect(ImVec2(top.x, top.y), ImVec2(top.x + top.w, top.y + top.h), true);
 
-    // (1.3.3) ONE DRAW for every style: the glyph quads written by hand (glyph_quads, ImGui's own
-    // RenderText loop's shape), the outline ONE scaled copy (a true uniform ring), the body the kind's
-    // colour, the roll in the mark above or under. The values are the game's own booking, shown as they
-    // are - never recomputed, never invented; a zero is its own grey state, the game's own step its own
-    // blue, fixed damage its own purple, and no element colour exists (the game books one combined
-    // number; a split lives only inside the hit calculation, at an address this project does not know).
+    // (1.3.4) EVERY STYLE DRAWS THROUGH AddText - ImGui's own text path, the one the menus take: its
+    // texture binding and glyph placement are its own and proven here (1.3.3's hand written glyph quads
+    // bound no texture and placed the pen at the run's centre: bars of flat colour half a number off the
+    // hit - "only colors", "inaccuracy", "the numbers don't work"). The mh4sd outline is AddText copies
+    // at a FIXED 2-px ring (the spec's own 2 px at the 1080p reference - not the old 11-%-of-size smear
+    // that read as "a broken png"), the pop a scale on the vertices the calls just wrote. The values are
+    // the game's own booking, shown as they are - never recomputed, never invented; a zero is its own
+    // grey state, the game's own step its own blue, fixed damage its own purple, and no element colour
+    // exists (the game books one combined number; a split lives only inside the hit calculation, at an
+    // address this project does not know).
     ImFont* font = ui_number_font() != nullptr ? ui_number_font() : ImGui::GetFont();
-    // the 1080p reference: the spec's px are 1080p's, scaled by this screen's own height
-    const float ref = std::max(1.f, top.h / 1080.f);
+    const float ref = top.h / 1080.f;  // the spec's px are 1080p's, scaled by this screen's own height
     for (const HuntNumberDrawn& d : numbers) {
         char text[16];
         std::snprintf(text, sizeof text, "%d", d.value);
         const int len = (int)std::strlen(text);
         const float text_size = std::max(8.f, std::floor(d.size + .5f));  // ONE whole-pixel size, ever
-        const float w = run_width(font, text_size, text, text + len);
-        // the pixel snap (whole pixels, sharp): the run's left and top at integers, the centre the pop
+        const ImVec2 ts = font->CalcTextSizeA(text_size, 1e9f, 0.f, text, text + len);
+        const float w = ts.x;
+        // the pixel snap (whole pixels, sharp): the run's left and top at integers; the centre the pop
         // scales about at the run's own middle
         const float left = std::floor(d.x - w * .5f);
         const float top_y = std::floor(d.y - text_size * .5f);
         const ImVec2 centre(left + w * .5f, top_y + text_size * .5f);
         const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
+        if (a <= 0) continue;
         const bool zero = look.style == kStyleMh4sd && d.value == 0;
         // the body's colour: the spec's warm white, the weak point's orange, fixed purple, the game's
         // step blue, a zero grey. The classic styles keep the player's own colour row.
-        ImU32 colour = look.style == kStyleMh4sd
-                           ? (zero ? kSpecZero
-                                   : d.kind == Port::HuntAids::kHitWeak ? kSpecWeak
-                                   : d.kind == Port::HuntAids::kHitFixed ? kSpecFixed
-                                   : d.kind == Port::HuntAids::kHitStatus ? kSpecProc
-                                                                          : kSpecNormal)
-                           : look.colour;
-        // (1.3.3) the outline: ONE scaled copy of the glyph quads - a uniform 2-px (1080p reference)
-        // ring that follows the glyph's true shape. The classic styles keep their additive text ring.
+        const ImU32 colour = look.style == kStyleMh4sd
+                                 ? (zero ? kSpecZero
+                                         : d.kind == Port::HuntAids::kHitWeak ? kSpecWeak
+                                         : d.kind == Port::HuntAids::kHitFixed ? kSpecFixed
+                                         : d.kind == Port::HuntAids::kHitStatus ? kSpecProc
+                                                                                : kSpecNormal)
+                                 : look.colour;
+        const int vtx_from = dl->VtxBuffer.Size;
         if (look.style == kStyleMh4sd) {
-            const float o = kMh4sdOutline * ref;
-            glyph_quads(dl, font, text_size, centre, (text_size + 2.f * o) / text_size * d.pop,
-                        IM_COL32(12, 12, 16, a * 3 / 4), text, text + len);
-            glyph_quads(dl, font, text_size, centre, d.pop, colour | IM_COL32(0, 0, 0, a), text, text + len);
-            // a weak point's brighter edge: the same ring at a whisper of the edge colour, inside the
-            // dark ring (a rim light, not a second outline)
+            // the outline: EIGHT copies at a fixed 2-px ring (at the 1080p reference) - the spec's own
+            // "2px dark outline". At 2 px the copies cannot smear (1.3.1-1.3.2's ring was 11 % of the
+            // size: at 40 px a 4-px mush of eight half-blended copies, the "broken png" look)
+            const float o = std::max(1.f, kMh4sdOutline * ref);
+            static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+            for (int k = 0; k < 8; ++k)
+                dl->AddText(font, text_size, ImVec2(left + DX[k] * o, top_y + DY[k] * o),
+                            IM_COL32(12, 12, 16, a * 3 / 4), text);
+            // a weak point's brighter edge: a 1-px rim of the edge colour inside the dark ring
+            // (uprights only), a rim light between the outline and the body - the spec's own
+            // "orange with a slightly brighter edge"
             if (d.kind == Port::HuntAids::kHitWeak && !zero) {
-                glyph_quads(dl, font, text_size, centre, (text_size + o) / text_size * d.pop,
-                            kSpecWeakEdge | IM_COL32(0, 0, 0, a * 2 / 5), text, text + len);
+                static const float EX[4] = {-1, 1, 0, 0}, EY[4] = {0, 0, -1, 1};
+                for (int k = 0; k < 4; ++k)
+                    dl->AddText(font, text_size, ImVec2(left + EX[k] * o * .5f, top_y + EY[k] * o * .5f),
+                                kSpecWeakEdge | IM_COL32(0, 0, 0, a * 2 / 5), text);
             }
+            dl->AddText(font, text_size, ImVec2(left, top_y), colour | IM_COL32(0, 0, 0, a), text);
+            // the pop: a scale on the quads AddText just wrote for this number, about its centre - one
+            // font size all its life, the motion smooth and time-eased (at rest nothing is touched)
+            scale_vertices(dl, vtx_from, centre, d.pop);
         } else {
             const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
                                                   : look.style == kStyleCompact ? .06f : .11f));
@@ -373,7 +355,7 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         } else if (look.style == kStyleMh4sd && d.crit < 0) {
             const float open_t = (float)std::clamp((double)(now - d.born_ns) / 150000000.0, 0.0, 1.0);
             const float open_k = 1.f - (1.f - open_t) * (1.f - open_t) * (1.f - open_t);
-            crit_minus(dl, left, top_y, w, text_size * d.pop, open_k, a);
+            crit_minus(dl, left, top_y, text_size * d.pop, open_k, a);
         }
         if (look.style == kStyleBurst && d.hits > 1) {  // how many hits the run holds
             char k[16];

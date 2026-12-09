@@ -2,6 +2,57 @@
 
 [Español más abajo](#español)
 
+## 1.3.4-g100
+
+1.3.3's numbers, broken by its own rewrite - found, owned, fixed.
+
+- **What broke, in plain words.** 1.3.3 replaced ImGui's text
+  drawing with its own hand-written glyph quads, and that path had two
+  bugs. It never bound the font's texture, so the digits sampled the
+  wrong one - what reached the screen was bars of flat colour, not
+  numbers ("only colors", "the numbers don't work"), with only the
+  marks (the crit star, the accent bars) drawing as they should. And
+  its drawing pen started at the number's CENTRE instead of its
+  top-left, so every number hung half a run right and half a line low
+  of the hit ("inaccuracy", "the damage is shallow" - a number sitting
+  below where the hit landed reads as the wrong hit). Both were mine.
+- **The fix, and what it keeps.** The digits now draw through ImGui's
+  own AddText - the exact path the menus take, whose texture binding
+  and glyph placement are proven on this device - at ONE whole-pixel
+  size for a number's whole life. The pop is a scale applied to the
+  vertices that call just wrote, about the number's centre, so the
+  font never asks the atlas for a new size mid-animation (1.3.1-1.3.2's
+  per-frame re-bakes - what physically broke the numbers in long
+  combos - stay gone). The outline is eight AddText copies at a FIXED
+  2-px ring (the spec's own 2 px at the 1080p reference): at 2 px they
+  cannot smear, and 1.3.2's 11%-of-size mush - the "broken png" ring -
+  stays gone too.
+- **The animations, back and readable.** Normal 0.70 → 1.12 → 1.0 over
+  0.16 s, a crit 0.65 → 1.25 → 1.05 → 1.0 over 0.20 s (the 1.05 holds a
+  beat - the crit's own fourth keyframe), a weak point 0.75 → 1.12 →
+  1.0, a zero 0.85 → 0.95 resting small with no bounce. All cubic
+  ease-out on the clock, never the frame count. The rise is the spec's
+  24-30 px at 1080p over the number's life; the fade holds full to 70%
+  then leaves sharp (a zero fades its whole 400 ms).
+- **The sizes, now the spec's own.** 24-27 px at the 1080p reference
+  (26 px at Medium, scaled by the screen's height / 1080; Small 0.8x,
+  Large 1.3x) - half of what the old "wilds" sizes were, per your
+  "24-27px at 1080p reference resolution".
+- **The marks, kept.** A crit keeps the number's own colour and puts
+  the pink #FF72C5 star above it; a negative affinity keeps the colour
+  and puts the blue accent under it. Weak points stay orange #FF9A38
+  with a 1-px brighter rim, fixed damage purple, the game's own steps
+  blue, zero grey #9299A4 - the body's colour is what the hit was,
+  never the element.
+- **The performance question, answered from your own log.** The run
+  you sent shows 43.9 → 51.9 → 54.5 → 57.8 FPS across the hunt - the
+  same profile as 1.3.2's log from the same heavy first area (42.7 →
+  46.1 → 50.7). The first minute is the area loading, not the numbers;
+  game and render each stayed under 0.65 of a core. If a hunt ever
+  reads slower with the numbers ON, turn on Settings > Advanced >
+  hunt trace and send the log again: it will say which of the two it
+  is.
+
 ## 1.3.3-g100
 
 The numbers rebuilt to your spec, the option renamed, the bloom turned down.
@@ -1529,6 +1580,67 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.4-g100
+
+Los números de la 1.3.3, rotos por su propia reescritura - encontrados,
+asumidos, arreglados.
+
+- **Qué se rompió, en palabras llanas.** La 1.3.3 reemplazó el dibujado
+  de texto de ImGui con sus propios quads de glifos escritos a mano, y
+  ese camino tenía dos bugs. Nunca ataba la textura de la fuente, así
+  que los dígitos muestreaban la equivocada - lo que llegaba a la
+  pantalla eran barras de color plano, no números ("solo colores",
+  "los números no funcionan"), con solo las marcas (la estrella del
+  crítico, las barras de acento) dibujándose como debían. Y su pluma
+  de dibujado empezaba en el CENTRO del número en vez de su esquina
+  superior izquierda, así que cada número colgaba media tirada a la
+  derecha y media línea por debajo del golpe ("inexactitud", "el daño
+  es superficial" - un número sentado por debajo de donde cayó el
+  golpe se lee como el golpe equivocado). Ambos fueron míos.
+- **El arreglo, y lo que conserva.** Los dígitos ahora se dibujan por
+  el propio AddText de ImGui - el mismo camino que toman los menús,
+  cuya unión de textura y colocación de glifos están probadas en este
+  aparato - a UN tamaño entero de píxeles durante toda la vida del
+  número. La aparición es una escala sobre los vértices que esa
+  llamada acaba de escribir, alrededor del centro del número, así que
+  la fuente nunca le pide al atlas un tamaño nuevo a mitad de la
+  animación (los rehornados por cuadro de la 1.3.1-1.3.2 - lo que
+  rompía físicamente los números en combos largos - siguen fuera). El
+  contorno son ocho copias de AddText a un anillo FIJO de 2 px (los
+  2 px propios de la especificación a la referencia de 1080p): a 2 px
+  no pueden emborronarse, y el mush del 11 % del tamaño de la 1.3.2 -
+  el anillo de "png roto" - sigue fuera también.
+- **Las animaciones, de vuelta y legibles.** Normal 0.70 → 1.12 → 1.0
+  en 0.16 s; un crítico 0.65 → 1.25 → 1.05 → 1.0 en 0.20 s (el 1.05
+  se sostiene un latido - la cuarta clave propia del crítico); un
+  punto débil 0.75 → 1.12 → 1.0; un cero 0.85 → 0.95 descansando
+  chico, sin rebote. Todo con cubic ease-out por el reloj, nunca por
+  el conteo de cuadros. La subida son los 24-30 px de la
+  especificación a 1080p sobre la vida del número; el desvanecimiento
+  se mantiene lleno hasta el 70 % y se va agudo (un cero se desvanece
+  sus 400 ms enteros).
+- **Los tamaños, ahora los de la especificación.** 24-27 px a la
+  referencia de 1080p (26 px en Mediano, escalado por la altura de la
+  pantalla / 1080; Chico 0.8x, Grande 1.3x) - la mitad de lo que eran
+  los tamaños del viejo "wilds", por tu "24-27px at 1080p reference
+  resolution".
+- **Las marcas, conservadas.** Un crítico conserva el color propio del
+  número y pone la estrella rosa #FF72C5 encima; una afinidad
+  negativa conserva el color y pone el acento azul debajo. Los puntos
+  débiles siguen naranjas #FF9A38 con un borde más brillante de 1 px,
+  el daño fijo violeta, los pasos propios del juego azules, el cero
+  gris #9299A4 - el color del cuerpo es lo que fue el golpe, nunca el
+  elemento.
+- **La pregunta del rendimiento, respondida de tu propio registro.** La
+  partida que enviaste muestra 43.9 → 51.9 → 54.5 → 57.8 FPS a lo
+  largo de la caza - el mismo perfil que el registro de la 1.3.2 en
+  la misma primera zona pesada (42.7 → 46.1 → 50.7). El primer minuto
+  es la carga de la zona, no los números; el juego y el render se
+  quedaron cada uno por debajo de 0.65 de un núcleo. Si una caza se
+  lee alguna vez más lenta con los números ENCENDIDOS, activa
+  Opciones > Avanzado > hunt trace y envía el registro de nuevo:
+  dirá cuál de los dos es.
 
 ## 1.3.3-g100
 
