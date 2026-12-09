@@ -17,8 +17,9 @@ struct HuntNumberDrawn {
     int hits = 1;
     std::uint8_t kind = 0;      // the hit as the game showed it (hunt_aids.h's kHit*)
     std::int8_t crit = 0;       // 1 a positive crit, -1 a negative one, 0 neither
+    std::uint8_t flags = 0;     // (1.3.6) the state marks (hunt_aids.h Number::flags), 0 until a reader exists
     float scale = 1.0f;        // (mh4sd) the hit against its monster's own run of hits (kept for the trace)
-    std::int64_t born_ns = 0;   // (mh4sd) the hit that made it, for the mark's beat
+    std::int64_t born_ns = 0;   // (1.3.6) the hit that made it, for the mark's beat
 };
 
 // The numbers' styles ([Graphics] DamageNumberStyle): Classic as they came; Outlined, a thick outline and a jump in;

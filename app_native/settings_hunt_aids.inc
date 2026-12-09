@@ -35,15 +35,15 @@ void hunt_aids_rows(std::vector<Row>& r) {
     // classifies it by this port's own baselines. A saved "wilds" is read as mh4sd, so nobody's setting breaks.
     static const char* const STYLE_KEYS[] = {"classic", "outline", "compact", "burst", "mh4sd"};
     const bool mh4sd = s.draft.number_style == "mh4sd" || s.draft.number_style == "wilds";
-    // (1.1.1) with mh4sd chosen the size and colour rows are not shown: the hits' own damage
-    // sizes and colours them (hunt_numbers.cpp); the other styles keep both
+    // (1.3.6) the size row is back for mh4sd too ("I didn't say to make it big": the player picks the
+    // size, not the mod) - only the colour row stays hidden with it (the hits' own kinds colour it)
+    add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
+               index_of(SIZE_KEYS, 3, s.draft.number_size),
+               {en_es("Small", "Chico"), en_es("Medium", "Mediano"), en_es("Large", "Grande")},
+               [](int v) { s.draft.number_size = SIZE_KEYS[v]; }, "DamageNumberSize", s.draft.number_size);
+    r.back().help = en_es("How big the damage numbers are on the top screen. It applies at once.",
+                          "Qué tan grandes se ven los números de daño en la pantalla de arriba. Se aplica al momento.");
     if (!mh4sd) {
-        add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
-                   index_of(SIZE_KEYS, 3, s.draft.number_size),
-                   {en_es("Small", "Chico"), en_es("Medium", "Mediano"), en_es("Large", "Grande")},
-                   [](int v) { s.draft.number_size = SIZE_KEYS[v]; }, "DamageNumberSize", s.draft.number_size);
-        r.back().help = en_es("How big the damage numbers are on the top screen. It applies at once.",
-                              "Qué tan grandes se ven los números de daño en la pantalla de arriba. Se aplica al momento.");
         add_choice(r, "hunt.numbers.colour", en_es("Damage number colour", "Color de los números de daño"),
                    index_of(COLOUR_KEYS, 5, s.draft.number_colour),
                    {en_es("White", "Blanco"), en_es("Yellow", "Amarillo"), en_es("Red", "Rojo"), en_es("Light blue", "Celeste"),
@@ -64,22 +64,22 @@ void hunt_aids_rows(std::vector<Row>& r) {
         "How the damage numbers look. It applies at once. Classic: as they came, rising and fading. Outlined: a thicker "
         "outline, and each number pops in. Compact: smaller and shorter. Burst: a run of hits on one monster adds up "
         "in one number that grows with each hit, with how many hits it holds. MH4U system damage (mh4sd), this port's "
-        "own reading of MH4U's damage: the numbers are the game's own booking of each hit (never recomputed), the "
-        "colour by what the hit was - a warm white for a hunter's hit, orange for a soft part (a combo on one part "
-        "tells its own softness), purple for fixed damage (shells, Wyvern's Fire, bombs), blue for the game's own "
-        "step (poison, blast) - a small pink star above a critical hit, a blue line under a negative affinity, grey "
-        "for zero, and a true 2-pixel outline around every number. The size and colour rows above are not shown "
-        "with it: the hits' own damage colours them.",
+        "own reading of MH4U's damage, drawn in your reference sheet's hairline wireframe: the numbers are the game's "
+        "own booking of each hit (never recomputed), gold digits for a weak part, white for a hard one, amber with a "
+        "shell burst for fixed damage (shells, Wyvern's Fire, bombs), grey struck through for zero, a red line drawing "
+        "itself over a positive critical and a blue line with a notch under a negative one - every mark animated on "
+        "the hit's own clock. The size row above works with it; the colour row does not (the hit's own kind colours "
+        "each number).",
         "Cómo se ven los números de daño. Se aplica al momento. Clásico: como venían, suben y se desvanecen. Con "
         "contorno: un borde más grueso, y cada número aparece con un salto. Compacto: más chicos y cortos. Ráfaga: una "
         "seguidilla de golpes a un monstruo se suma en un solo número que crece con cada golpe, con cuántos golpes "
-        "lleva. Daño del sistema MH4U (mh4sd), la lectura propia de este puerto del daño de MH4U: los números son los "
-        "que el propio juego anota de cada golpe (nunca recalculados), el color según lo que fue el golpe - blanco "
-        "cálido para el golpe de un cazador, naranja para una parte blanda (una seguidilla sobre una parte dice su "
-        "blandura), violeta para el daño fijo (cartuchos, Fuego de Wyvern, bombas), azul para el paso propio del "
-        "juego (veneno, explosión) - una estrellita rosa sobre un crítico, una línea azul bajo una afinidad "
-        "negativa, gris para el cero, y un borde verdadero de 2 píxeles alrededor de cada número. Las filas del "
-        "tamaño y el color no se muestran aquí: el daño de cada golpe las define.");
+        "lleva. Daño del sistema MH4U (mh4sd), la lectura propia de este puerto del daño de MH4U, dibujado con el trazo "
+        "fino de tu hoja de referencia: los números son los que el propio juego anota de cada golpe (nunca "
+        "recalculados), dígitos dorados para una parte blanda, blancos para una dura, ámbar con un estallido de "
+        "cartucho para el daño fijo (cartuchos, Fuego de Wyvern, bombas), gris tachado para el cero, una línea roja "
+        "que se dibuja sobre un crítico positivo y una línea azul con muesca bajo uno negativo - cada marca "
+        "animada con el propio reloj del golpe. La fila del tamaño de arriba funciona con él; la del color no (el "
+        "tipo de cada golpe colorea cada número).");
     // the monsters' health bars (mh4u.ini monster_health_bar: mh4n's HuntAids::Healths(), drawn by hunt_bars.cpp)
     add_switch(r, "hunt.bar", en_es("Monster health bars", "Barra de vida de los monstruos"),
                &s.draft.monster_health_bar, "monster_health_bar");

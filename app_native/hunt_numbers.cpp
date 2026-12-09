@@ -17,21 +17,17 @@
 
 namespace {
 
-// of the top screen's height, in whole pixels: one size for every number. The player picks one of three
-// ([Graphics] DamageNumberSize: small, medium, large; medium the size they came with) and a colour
-// ([Graphics] DamageNumberColour: white, yellow, red, blue, green), read again every half second, so a change in the
-// menu shows at once without a file read each frame.
+// ── the classic styles' sizes and colours, unchanged ──
 constexpr float kTextHeight = .075f;
 constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "still a bit big", the owner on a Galaxy)
-// (1.3.5) the sizes, LEARNED FROM THE RENDER: the top screen's height is the scale (540 px on the player's
-// phone, 2460-tall), so the fraction is what reaches the glass. 1.3.4 divided a "24-27 px at 1080p" number
-// by 1080 and scaled by 540 - half the number it should have been: digits 10 px tall on the glass, marks
-// too small to read ("super tiny, where's the graphics"). The 1.3.5 ladder puts the MEDIUM back at the
-// size the player was happy with in 1.3.2 (the classic Medium, 7.5 % of the top screen = 40 px on their
-// glass), with Small and Large a clear step either side: Small 4.8 %, Medium 7.5 %, Large 9.8 %.
-// (Their "59 px is a bit big" was 7.5 % on a taller screen - the fraction is the honest constant, not
-// the pixel.) The numbers' font bakes each whole-pixel size once and keeps it (ui.cpp).
-constexpr float kMh4sdSizes[] = {.048f, .075f, .098f};
+// (1.3.6) the mh4sd sizes, LEARNED THE HARD WAY, both halves of it: 1.3.4 halved them (digits 10 px: "super
+// tiny"), 1.3.5 swung back PAST what the player meant ("why so big": 35-px digits) - the 1.3.5 Medium was
+// the classic styles' 7.5 %, a SOLID-font size, but the mh4sd digits are hairline WIREFRAME now and a
+// hairline carries less ink at the same height, so the honest ladder sits where the player's own 1.3.4
+// spec always said (24-27 px at the 1080p reference) and below 1.3.5: Small 3.4 %, Medium 4.8 % (26 px on
+// the player's 540-px glass), Large 6.2 % (33 px). The size row stays in the menu for mh4sd too (1.3.5
+// hid it): the player, not the mod, picks the size.
+constexpr float kMh4sdSizes[] = {.034f, .048f, .062f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -60,8 +56,8 @@ const Style& style(std::int64_t now_ns) {
         std::string style_v = app_setting("Graphics", "DamageNumberStyle", "mh4sd");
         if (style_v == "wilds") style_v = "mh4sd";
         const int style_i = key_index(style_v, {"classic", "outline", "compact", "burst", "mh4sd"}, kStyleMh4sd);
-        // mh4sd uses the 1.3.5 size ladder (Small 40 / Medium 50 / Large 65 at the 1080-tall reference);
-        // the other styles keep theirs
+        // (1.3.6) mh4sd reads the size row too (the 1.3.5 menu hid it: the player picks the size);
+        // the classic styles keep theirs
         s.height = style_i == kStyleMh4sd ? kMh4sdSizes[size_i] : kSizes[size_i];
         s.colour = kColours[key_index(app_setting("Graphics", "DamageNumberColour", "white"),
                                       {"white", "yellow", "red", "blue", "green"}, 0)];
@@ -75,31 +71,22 @@ constexpr float kJitter = .006f;       // numbers side by side: up to 4 steps of
 constexpr double kCompactSeconds = .7;  // (Compact: its numbers last this long, and rise half as far)
 constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number larger for its first 0.12 s)
 
-// ── (1.3.4) the mh4sd style, the player's spec. THE FONT NEVER CHANGES SIZE mid-number: every number is
-// drawn at ONE whole-pixel size (its settled size) through ImGui's own AddText - the same text path the
-// menus take, whose texture binding and glyph placement are proven on this device. 1.3.3's own hand
-// written vertex path never bound the font's texture (the digits sampled the wrong one: coloured bars,
-// "only colors"), and its pen started at the run's CENTRE, not its top-left (every number hung half a
-// run right and half a line low of the hit: "inaccuracy"). The pop is now a scale applied to the
-// vertices AddText has just written, about the number's centre - no new font size asked of the atlas
-// (1.3.1-1.3.2's pop drew at a new size every frame, baking the atlas hundreds of times a second in
-// combat: what "physically broke" the numbers), no hand-rolled texture work. The 2-px outline is
-// AddText copies at a FIXED 2-px ring (the spec's own 2 px, not the old 11-%-of-size smear that read
-// as "a broken png").
+// ── (1.3.6) the mh4sd style. THE FONT IS GONE: the digits are HAIRLINE WIREFRAME VECTORS (the player's
+// reference sheet, "pure outlines/wireframe strokes", hairline monoline): every digit is a polyline
+// through control points in a 6x10 cell, stroked by ImGui's own PathStroke - no font atlas involved
+// anywhere, so the 1.3.1-1.3.3 bug CLASS is dead (a baked-glyph texture bound wrong, a re-bake per frame,
+// a pen at the wrong corner). What the player said, owned: "why is this so generic - any difference
+// between ordinary damage numbers and this garbage" was the solid menu font doing the drawing. The body
+// colour by what the hit was (the booking's kinds), the MARKS by the rolls - and every mark MOVES.
 constexpr double kMh4sdSeconds = .7;         // a number's life: 650-750 ms of the spec
 constexpr float kMh4sdRise = 27.f / 1080.f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
 constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease to gone
-// (1.3.5) the stack step scaled with the 1.3.5 sizes: 1.05 digit cells of the MEDIUM size (the mod's own
-// 1.05-cell step, kept; 1.3.4 tied it to the 26-px base that no longer exists)
-constexpr float kMh4sdStackStep = 1.05f * .075f;
+// (1.3.6) the stack step scaled with the 1.3.6 sizes: 1.05 digit cells of the MEDIUM size
+constexpr float kMh4sdStackStep = 1.05f * .048f;
 constexpr float kMh4sdStackRadiusUnits = 14.0f;  // the stack radius, in the 400x240 layout's own units
 constexpr double kMh4sdStackSeconds = .35;    // a number this young still counts as nearby
 constexpr int kMh4sdStackMax = 4;             // at most this many steps up
 constexpr double kMh4sdZeroSeconds = .4;      // a zero's own life: 400 ms, no bounce, a quiet fade
-// (1.3.5) the outline scaled with the size, not the screen: 4 % of the number's height, at least 2 px and at
-// most 6 (the 1.3.4 fixed 2 px is a hairline next to a 50-px digit - the render showed it; the spec's "2 px"
-// was written against a 24-27 px number, where 2 px IS this 8-11 %)
-constexpr float kMh4sdOutlineOf = .085f;
 
 // the pops, per state (the spec's own keyframes) on a time-based cubic ease-out (never a frame count):
 // a number is born at `from`, swells to `over`, and settles at `rest` - a crit holds 1.05 a beat on the
@@ -116,8 +103,7 @@ constexpr Pop kMh4sdPops[] = {
     {.from = .70f, .over = 1.12f, .rest = 1.0f, .ns = 160000000},  // fixed and the game's steps: the normal pop
 };
 
-// (1.3.4) the swell over the pop's window: cubic ease-out over the whole window (1.3.3's swell ran
-// linearly and finished in half its window - too quick to read, "there's no animations"), then the
+// (1.3.4) the swell over the pop's window: cubic ease-out over the whole window, then the
 // keyframes: to `over` by 40 % of the eased window, settling at `rest` by the end (a crit through a
 // 1.05 hold at 70 %). A zero rests at its 0.95 and never bounces.
 float swell_at(const Pop& pop, std::int64_t since_ns, std::int64_t now_ns) {
@@ -130,69 +116,324 @@ float swell_at(const Pop& pop, std::int64_t since_ns, std::int64_t now_ns) {
     return (crit_path ? 1.05f : pop.over) + (pop.rest - (crit_path ? 1.05f : pop.over)) * settle;
 }
 
-// (1.3.4) THE POP ITSELF: a scale on the vertices AddText has just written for this number, about the
-// run's centre. AddText appends whole glyph quads to dl->VtxBuffer (its own texture binding, its own
-// placement - the proven path); this walks exactly the range the number added and scales each vertex's
-// place about the centre - the same shape of scale ImGui itself applies when a size differs from its
-// bake. At rest (pop 1.0) nothing is touched: the glyphs sit on the whole pixels AddText put them on.
-// No atlas bake mid-animation, no per-frame allocation.
-void scale_vertices(ImDrawList* dl, int from, const ImVec2& centre, float k) {
-    if (k >= .999f && k <= 1.001f) return;
-    ImDrawVert* v = dl->VtxBuffer.Data + from;
-    const int n = dl->VtxBuffer.Size - from;
-    for (int i = 0; i < n; ++i) {
-        v[i].pos.x = centre.x + (v[i].pos.x - centre.x) * k;
-        v[i].pos.y = centre.y + (v[i].pos.y - centre.y) * k;
-    }
-}
-
-// (1.3.3) the mh4sd colours, the spec's own: the BODY keeps the kind's colour (a fixed shell purple, the
-// game's step blue - "do not recolour the entire damage number merely because an elemental weapon was
-// used", and the kinds are not elements either), the MARK carries the roll - a crit's pink star above,
-// a negative affinity's blue accent under. A weak point is the body's own orange with a brighter edge.
-constexpr ImU32 kSpecNormal = IM_COL32(245, 242, 236, 0);  // warm white #F5F2EC
-constexpr ImU32 kSpecWeak = IM_COL32(255, 154, 56, 0);     // orange #FF9A38, a soft part's word
-constexpr ImU32 kSpecWeakEdge = IM_COL32(255, 200, 120, 0);  // the brighter edge the spec asks for it
-constexpr ImU32 kSpecFixed = IM_COL32(186, 122, 255, 0);   // fixed damage: a shell, a bomb - purple
-constexpr ImU32 kSpecProc = IM_COL32(96, 168, 255, 0);     // the game's own step: poison, blast, the mount - blue
-constexpr ImU32 kSpecCritMark = IM_COL32(255, 114, 197, 0);  // a positive crit: pink #FF72C5, the star above
-constexpr ImU32 kSpecCritMinus = IM_COL32(120, 170, 255, 0);  // a negative affinity: the blue accent under
-constexpr ImU32 kSpecZero = IM_COL32(146, 153, 164, 0);    // zero damage: grey #9299A4, quiet
-
-// (1.3.5) the crit's mark, the spec's: a pink STAR above the number (the body's colour untouched -
-// "preserve the underlying hitzone colour"), expanding with the crit's own beat. Drawn as ImGui's own
-// filled rects: two crossed bars and four diagonals. The star's reach is 30 % of the number's height
-// (1.3.4's 22 % rendered 4 px tall next to a 10-px digit: unreadable; at the 1.3.5 sizes it is 12-20 px).
-// The negative affinity's mark: a BLUE accent bar under the number's left half, sliding in with the same
-// beat.
-void crit_star(ImDrawList* dl, const ImVec2& centre, float h, float open_k, int a) {
-    const float r = h * .30f * open_k;  // the star's reach, growing with the mark's own beat
-    if (r < 1.5f) return;
-    const ImU32 col = kSpecCritMark | IM_COL32(0, 0, 0, a);
-    const float w = std::max(2.f, r * .30f);
-    const float y = centre.y - h * .80f;  // above the number
-    dl->AddRectFilled(ImVec2(centre.x - w * .5f, y - r), ImVec2(centre.x + w * .5f, y + r), col);
-    dl->AddRectFilled(ImVec2(centre.x - r, y - w * .5f), ImVec2(centre.x + r, y + w * .5f), col);
-    const float d = r * .75f, wd = w * .85f;
-    dl->AddRectFilled(ImVec2(centre.x - d - wd, y - d), ImVec2(centre.x - d + wd, y - d + w), col);
-    dl->AddRectFilled(ImVec2(centre.x + d - wd, y - d), ImVec2(centre.x + d + wd, y - d + w), col);
-    dl->AddRectFilled(ImVec2(centre.x - d - wd, y + d - w), ImVec2(centre.x - d + wd, y + d), col);
-    dl->AddRectFilled(ImVec2(centre.x + d - wd, y + d - w), ImVec2(centre.x + d + wd, y + d), col);
-}
-
-// the negative affinity's blue accent: a short bar under the number's left half, sliding in from under it
-void crit_minus(ImDrawList* dl, float at_x, float baseline_y, float h, float open_k, int a) {
-    const float lw = h * .55f * open_k;  // it slides out to its full length with the beat
-    if (lw < 1.f) return;
-    const float w = std::max(2.f, h * .10f);
-    const float x0 = at_x;
-    dl->AddRectFilled(ImVec2(x0, baseline_y + h * .16f), ImVec2(x0 + lw, baseline_y + h * .16f + w),
-                      kSpecCritMinus | IM_COL32(0, 0, 0, a));
-}
-
 std::int64_t steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+// (1.3.6) the body colours and the marks' colours, SAMPLED FROM THE PLAYER'S SHEET (sample_sheet_colors.py,
+// the stroke cores): the body is the hit's own word, the mark is the roll. "Gold" below is the sheet's
+// own warm gold #F4D04C, not the UI's amber.
+constexpr ImU32 kSheetWhite = IM_COL32(243, 243, 243, 0);
+constexpr ImU32 kSheetGold = IM_COL32(244, 208, 76, 0);    // #F4D04C, the weak spot
+constexpr ImU32 kSheetCoral = IM_COL32(236, 121, 84, 0);   // #EC7954 coral, the broken part (mark)
+constexpr ImU32 kSheetRedLine = IM_COL32(195, 72, 75, 0);  // #C3484B, the +crit line
+constexpr ImU32 kSheetBlueLine = IM_COL32(72, 130, 195, 0);  // #4882C3, the −crit line
+constexpr ImU32 kSheetGrey = IM_COL32(168, 174, 182, 0);   // the sheet's #92979E +15 %: a HAIRLINE grey
+                                                          // carries less ink than the sheet's solid grey
+constexpr ImU32 kSheetOrange = IM_COL32(241, 145, 53, 0);  // #F19135, fixed damage
+constexpr ImU32 kSheetIce = IM_COL32(143, 195, 238, 0);    // #8FC3EE, Apex / Elder
+constexpr ImU32 kSheetCyan = IM_COL32(118, 194, 205, 0);  // #76C2CD, the blight double outline
+constexpr ImU32 kSheetPurple = IM_COL32(180, 166, 224, 0);  // #B4A6E0, the Wystone arcs
+constexpr ImU32 kSheetChevron = IM_COL32(108, 201, 169, 0);  // #6CC9A9, the aerial chevron
+constexpr ImU32 kSheetRing = IM_COL32(244, 208, 76, 0);    // the crit-distance ring, the sheet's gold
+constexpr ImU32 kSheetProc = IM_COL32(96, 168, 255, 0);    // the game's own step (poison, blast): its own soft
+                                                          // blue, kept from 1.3.3 - the sheet's apex is blue
+                                                          // PLUS its shield, so the two never read alike
+// (1.3.6) alpha into an IM_COL32 the right way: the alpha lives in the TOP byte - 'base | a' with a
+// plain int lands in the LOW byte and draws nothing (the harness probe caught exactly that)
+inline ImU32 with_a(ImU32 base, int a) { return (base & 0x00FFFFFFu) | ((ImU32)(a > 0 ? a : 0) << 24); }
+
+// (1.3.6) THE DIGIT SET: every digit a polyline through control points in a 6-wide, 10-tall cell
+// (x in 0..6, y in 0..10, y down), shaped by hand after the sheet's hairline look. The count comes off the
+// table itself (make(), below) so it can never drift from the points; the stroke is ImGui's own PathStroke
+// - vector, so it is crisp at every size without any atlas bake; the halo is the SAME path at a thicker
+// stroke under the body (the sheet's "1-px dark outer halo at 65 %", so every hairline reads over bright
+// snow and lava).
+struct DigitDef { const float* pts; int n; bool closed; };
+template <int N> constexpr DigitDef make_digit(const float (&p)[N][2], bool closed = false) {
+    return {&p[0][0], N, closed};
+}
+constexpr float D0[][2] = {{1,9},{1,1},{3.4,0},{4.6,0},{5,1},{5,9},{4.6,10},{3.4,10},{1,9}};
+constexpr float D1[][2] = {{2.6,1.8},{3.2,0},{3.2,10},{2.3,10},{4.1,10}};
+constexpr float D2[][2] = {{1,2.4},{1.5,1},{2.8,0},{4,0},{5,1},{5,2.4},{4.2,3.8},{1,9},{1,10},{5,10}};
+constexpr float D3[][2] = {{1,1.2},{1,1},{2.2,0},{3.9,0},{5,1.1},{5,2.7},{4.2,4},{3.4,4.2},{4.5,4.9},{5,6},{5,8.9},{3.9,10},{2.1,10},{1,9},{1,8.8}};
+constexpr float D4[][2] = {{5,10},{5,0},{0.8,5.8},{5,5.8}};
+constexpr float D5[][2] = {{4.7,0},{1,0},{1,4.6},{3.9,3.9},{4.6,4.4},{5,6},{5,8.9},{3.9,10},{2.1,10},{1,9},{1,8.8}};
+constexpr float D6[][2] = {{4.8,1.6},{4.8,1},{3.9,0},{2.2,0},{1.2,1},{1,2.2},{1,8.8},{2.1,10},{3.9,10},{4.9,8.9},{5,7.5},{4.8,6.2},{3.9,5.2},{2,5.2},{1,5.9}};
+constexpr float D7[][2] = {{0.7,0},{5,0},{2.6,10},{1.8,10}};
+constexpr float D8[][2] = {{1,1.4},{1.7,.3},{3.9,.3},{4.9,1.5},{4.8,3},{1.4,6.6},{1,8.5},{1.8,9.8},{3.9,9.8},{5,8.6},{4.9,6.9},{1.3,3.2},{1,1.4}};
+constexpr float D9[][2] = {{5,4.1},{4,4.8},{2.1,4.8},{1.2,3.8},{1,2.5},{1.1,1.1},{2.1,0},{3.9,0},{5,1.2},{5,7.8},{4.8,9},{3.8,10},{2.1,10},{1.2,9},{1.2,8.4}};
+constexpr DigitDef kDigits[] = {
+    make_digit(D0), make_digit(D1), make_digit(D2), make_digit(D3), make_digit(D4),
+    make_digit(D5), make_digit(D6), make_digit(D7), make_digit(D8), make_digit(D9),
+};
+
+// draws one wireframe digit `ch` at (left, top), cell height `h` px (width 0.6*h). The halo is the same
+// path at stroke+1.2 px in 65 % black (the sheet's "1-px dark outer halo", so hairlines read on snow and
+// lava); `under`, when not zero, is the blight double outline - the SAME path at a WIDER stroke (th+3 px,
+// breathing with `under_k`), the body drawn on top of it: what shows is a UNIFORM cyan ring around every
+// stroke (the first attempt grew the path about the cell's centre, which offset the ring only where the
+// path sits far from the centre and hid it under the body everywhere else - the probe read the ring as
+// half-alpha edge pixels; caught and replaced).
+void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float th, ImU32 col, ImU32 under = 0,
+                 float under_k = 1.f) {
+    if (ch < '0' || ch > '9') return;
+    const DigitDef& d = kDigits[ch - '0'];
+    const float w = h * .60f;
+    const int passes = under != 0 ? 4 : 2;
+    // the double outline's sandwich, in stroke widths (the 1.3.6 bug the zoom caught: the separator
+    // was nearly as wide as the ring, leaving 0.35 px of cyan - a "fringe"). With no double outline
+    // the ladder is just the halo and the body - the wide widths are the ring's own, never the body's
+    // (the first cut let them leak into every digit: the grid lost 3/4 of its ink; caught, owned).
+    const float gap = 1.6f, ring_w = 2.2f * under_k;
+    for (int pass = 0; pass < passes; ++pass) {
+        // pass 0 the halo, 1 the cyan ring (wide), 2 the BLACK SEPARATOR (so the ring reads as a true
+        // second outline, not a fringe: the sheet's own 78 is stroke-gap-ring), 3 the body
+        float t2;
+        ImU32 c;
+        if (under != 0) {
+            t2 = pass == 0 ? th + 2.f * gap + 2.f * ring_w + 2.4f
+                : pass == 1 ? th + 2.f * gap + 2.f * ring_w
+                : pass == 2 ? th + 2.f * gap
+                            : th;
+            c = pass == 0 ? ((col >> 24) * 166 / 255) << 24
+                : pass == 1 ? under
+                : pass == 2 ? (col & 0xFF000000u)  // black at the number's own alpha
+                            : col;
+        } else {
+            t2 = pass == 0 ? th + 1.2f : th;  // the halo, the body
+            c = pass == 0 ? ((col >> 24) * 166 / 255) << 24 : col;
+        }
+        dl->PathClear();
+        for (int i = 0; i < d.n; ++i) {
+            const float x = left + d.pts[i * 2] / 6.f * w;
+            const float y = top + d.pts[i * 2 + 1] / 10.f * h;
+            dl->PathLineTo(ImVec2(x, y));
+        }
+        dl->PathStroke(c, t2, d.closed ? ImDrawFlags_Closed : 0);
+    }
+}
+
+// a run of digits centred on (cx, cy), the pop `t` scaling it about that centre: positions, sizes and the
+// marks' offsets all by `t`, so the whole number pops as one piece
+struct RunBox { float w, h; };  // the run's settled box, for the marks around it
+RunBox wire_run(ImDrawList* dl, const char* text, int len, float cx, float cy, float h, float th, ImU32 col,
+                float t, ImU32 under = 0, float under_k = 1.13f) {
+    const float adv = h * .68f * t;  // advance per digit cell, scaled by the pop with everything else
+    float left = cx - len * adv * .5f;
+    const float top = cy - h * .5f * t;
+    for (int i = 0; i < len; ++i, left += adv) wire_digit(dl, text[i], left, top, h * t, th, col, under, under_k);
+    return {len * adv, h * t};
+}
+
+// ── (1.3.6) THE MARKS, every one MOVING (the player's sheet drawn, not described: "don't just slap a png
+// and call it a day"). All are vector paths on the draw list, all driven by the hit's own clock (born_ns,
+// never a frame count), all cubic ease-out over their own windows, all scaled with the number's box so
+// they ride the pop. `k` below is each mark's own ease 0..1; the pulses run on a steady sine of the age.
+// The LAYERING is the blueprint's own: the BODY is the hitzone's word (white a hard part, gold a weak
+// one), the LINES are the affinity roll, the OUTLINE the hunter's state, the left ICON the damage's kind,
+// the RING the gunner's distance - and they stack without touching: line above, line below, icon left,
+// ring outside, brackets outside that.
+float ease_out(float k) { k = std::clamp(k, 0.f, 1.f); return 1.f - (1.f - k) * (1.f - k) * (1.f - k); }
+
+// the +crit: a red line DRAWING itself left-to-right over the number, a diamond spark flashing at its
+// centre as the line meets the middle (the sheet's 95)
+void mark_crit_plus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
+    if (b.w < 4) return;
+    const float y = cy - b.h * .5f - h * .38f;      // clear of the digit tops
+    const float x0 = cx - b.w * .46f, x1 = x0 + b.w * .92f * k;  // the line draws itself in
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(x0, y));
+    dl->PathLineTo(ImVec2(x1, y));
+    dl->PathStroke(with_a(kSheetRedLine, a), th * .9f, 0);
+    // the spark: a small diamond at the centre, flashing in as the line arrives and settling
+    const float arrive = std::clamp((k - .45f) / .25f, 0.f, 1.f);
+    if (arrive > 0) {
+        const float r = h * .13f * (1.f + .35f * (1.f - arrive)) * ease_out(arrive);
+        dl->PathClear();
+        dl->PathLineTo(ImVec2(cx, y - r));
+        dl->PathLineTo(ImVec2(cx + r * .6f, y));
+        dl->PathLineTo(ImVec2(cx, y + r));
+        dl->PathLineTo(ImVec2(cx - r * .6f, y));
+        dl->PathStroke(with_a(kSheetRedLine, (int)(a * .8f)), th * .8f, ImDrawFlags_Closed);
+    }
+}
+
+// the -crit: a blue line drawing itself in UNDER the number with its centre NOTCHED down (the sheet's 41)
+void mark_crit_minus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
+    if (b.w < 4) return;
+    const float y = cy + b.h * .5f + h * .30f;   // under the number
+    const float x0 = cx - b.w * .5f;
+    const float notch = h * .17f;               // the dip's depth
+    const float nw = b.w * .24f;                // the notch's half-width
+    const float xe = x0 + b.w * k;              // the line draws itself in, notch and all
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(x0, y));
+    if (xe <= cx - nw) {
+        dl->PathLineTo(ImVec2(xe, y));
+    } else {
+        dl->PathLineTo(ImVec2(cx - nw, y));
+        const float over = std::clamp((xe - (cx - nw)) / (nw * 2.f), 0.f, 1.f);
+        if (over < .5f) dl->PathLineTo(ImVec2(cx - nw + over * 2.f * nw, y + notch * over * 2.f));
+        else {
+            dl->PathLineTo(ImVec2(cx, y + notch));
+            dl->PathLineTo(ImVec2(cx + (over - .5f) * 2.f * nw, y + notch * (1.f - (over - .5f) * 2.f)));
+        }
+    }
+    dl->PathStroke(with_a(kSheetBlueLine, a), th * .9f, 0);
+}
+
+// the zero / the deflection: a grey bar WIPING left-to-right through the number's middle - the sheet's
+// own "blocked/deflected cut" (62). Fired today by the game's own booking of a zero (damage nullified);
+// the same mark lights for a deflection the day a reader for it exists.
+void mark_strike(ImDrawList* dl, float cx, float cy, const RunBox& b, float th, float k, int a) {
+    if (b.w < 4) return;
+    const float x0 = cx - b.w * .5f, x1 = x0 + b.w * k;
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(x0, cy));
+    dl->PathLineTo(ImVec2(x1, cy));
+    dl->PathStroke(with_a(kSheetGrey, a), th * .95f, 0);
+}
+
+// the broken part: coral corner brackets SLIDING from the number's centre out to its corners (112)
+void mark_broken(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
+    const float arm = h * .35f;                             // short, as the sheet draws them
+    const float gx = b.w * .5f + arm, gy = b.h * .5f + arm;  // corners OUTSIDE by the arm: the arms
+                                                              // reach exactly the run's edge, never in
+    const float e = ease_out(k);
+    for (int c = 0; c < 4; ++c) {
+        const float sx = c & 1 ? 1.f : -1.f, sy = c & 2 ? 1.f : -1.f;
+        const float corner_x = cx + sx * gx, corner_y = cy + sy * gy;
+        const float now_x = cx + (corner_x - cx) * e, now_y = cy + (corner_y - cy) * e;
+        dl->PathClear();
+        dl->PathLineTo(ImVec2(now_x - sx * arm, now_y));
+        dl->PathLineTo(ImVec2(now_x, now_y));
+        dl->PathLineTo(ImVec2(now_x, now_y - sy * arm));
+        dl->PathStroke(with_a(kSheetCoral, a), th, 0);
+    }
+}
+
+// the Apex / Elder wall: an ice-blue shield OUTLINE left of the number, popping in and BREATHING (34)
+void mark_shield(ImDrawList* dl, float left, float cy, const RunBox& b, float h, float th, float k,
+                 std::int64_t age_ns, int a) {
+    const float e = ease_out(k);
+    const float breathe = 1.f + .05f * std::sin(std::fmod(age_ns / 1e9, .6) / .6 * 6.2832f);
+    const float s = h * .42f * e * breathe;
+    const float x = left - h * .55f, y = cy;
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(x - s * .5f, y - s * .55f));
+    dl->PathLineTo(ImVec2(x + s * .5f, y - s * .55f));
+    dl->PathLineTo(ImVec2(x + s * .5f, y + s * .2f));
+    dl->PathLineTo(ImVec2(x, y + s * .6f));
+    dl->PathLineTo(ImVec2(x - s * .5f, y + s * .2f));
+    dl->PathStroke(with_a(kSheetIce, a), th * .9f, ImDrawFlags_Closed);
+    dl->PathClear();  // the shield's own inner line, the wall it is
+    dl->PathLineTo(ImVec2(x - s * .28f, y - s * .34f));
+    dl->PathLineTo(ImVec2(x + s * .28f, y - s * .34f));
+    dl->PathLineTo(ImVec2(x + s * .28f, y + s * .12f));
+    dl->PathLineTo(ImVec2(x, y + s * .38f));
+    dl->PathLineTo(ImVec2(x - s * .28f, y + s * .12f));
+    dl->PathStroke(with_a(kSheetIce, (int)(a * .7f)), th * .8f, ImDrawFlags_Closed);
+}
+
+// fixed damage: an amber SHELL BURST left of the number, rays flying out and settling (50) - the mark for
+// damage that ignores hitzones (shells, Wyvern's Fire, bombs, phials), the sheet's own starburst
+void mark_burst(ImDrawList* dl, float left, float cy, const RunBox& b, float h, float th, float k, int a) {
+    const float e = ease_out(k);
+    const float x = left - h * .55f;
+    const float r = h * .40f * (.35f + .65f * e);
+    const float settle = 1.f - .45f * std::max(0.f, 1.f - k * 2.f);  // rays fade toward a resting burst
+    for (int i = 0; i < 8; ++i) {
+        const float ang = i * 6.2832f / 8.f + .39f;
+        const float r0 = r * .45f, r1 = r * (1.f + .25f * (1.f - e));
+        dl->PathClear();
+        dl->PathLineTo(ImVec2(x + std::cos(ang) * r0, cy + std::sin(ang) * r0));
+        dl->PathLineTo(ImVec2(x + std::cos(ang) * r1, cy + std::sin(ang) * r1));
+        dl->PathStroke(with_a(kSheetOrange, (int)(a * (.55f + .45f * settle))), th * .8f, 0);
+    }
+    dl->AddCircle(ImVec2(x, cy), r * .32f, with_a(kSheetOrange, a), 10, th * .9f);
+}
+
+// the Wystone: purple ARCS hugging the number's sides, glowing softly in and out (90)
+void mark_arcs(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k,
+               std::int64_t age_ns, int a) {
+    const float e = ease_out(k);
+    const float glow = .6f + .4f * std::sin(std::fmod(age_ns / 1e9, .8) / .8 * 6.2832f);
+    const float r = b.h * 1.4f * (.9f + .1f * e);
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? -1.f : 1.f;
+        const float x = cx + sx * (b.w * .5f + r * .55f);
+        const int seg = 12;
+        dl->PathClear();
+        for (int i = 0; i <= seg; ++i) {
+            const float ang = -1.20f + 2.40f * i / seg;
+            const float px = x + sx * (1.f - std::cos(ang)) * r * .35f;  // the middle bulges outward
+            const float py = cy + std::sin(ang) * r * .55f;              // the ends reach up and down
+            dl->PathLineTo(ImVec2(px, py));  // (PathLineTo starts the path: this API has no PathMoveTo)
+        }
+        dl->PathStroke(with_a(kSheetPurple, (int)(a * glow)), th * 1.05f, 0);
+    }
+}
+
+// the aerial hit: a cyan double chevron left of the number, DROPPING in with a bounce (45)
+void mark_chevron(ImDrawList* dl, float left, float cy, const RunBox& b, float h, float th, float k, int a) {
+    const float e = ease_out(k);
+    const float drop = (1.f - e) * -h * 1.1f;            // starts above, falls to its place
+    const float bounce = k > .8f ? std::sin((k - .8f) / .2f * 3.1416f) * h * .08f : 0.f;
+    const float x = left - h * .5f;
+    const float s = h * .34f;
+    for (int i = 0; i < 2; ++i) {
+        const float y = cy - s * .7f + i * s * 1.1f + drop + bounce;
+        dl->PathClear();
+        dl->PathLineTo(ImVec2(x - s * .5f, y - s * .4f));
+        dl->PathLineTo(ImVec2(x, y));
+        dl->PathLineTo(ImVec2(x + s * .5f, y - s * .4f));
+        dl->PathStroke(with_a(kSheetChevron, a), th * .85f, 0);
+    }
+}
+
+// the gunner's critical distance: a gold RING locking onto the number, shrinking from wide to hug it,
+// its four ticks fading in at the cardinals (105)
+void mark_ring(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
+    const float e = ease_out(k);
+    const float r0 = std::sqrt(b.w * b.w + b.h * b.h) * .5f + h * .28f;
+    const float r = r0 * (1.f + (1.f - e) * .8f);
+    dl->AddCircle(ImVec2(cx, cy), r, with_a(kSheetRing, a), 32, th * .9f);
+    const float tick = r * .28f;
+    for (int i = 0; i < 4; ++i) {
+        const float ang = i * 6.2832f / 4.f;
+        dl->PathClear();
+        dl->PathLineTo(ImVec2(cx + std::cos(ang) * r, cy + std::sin(ang) * r));
+        dl->PathLineTo(ImVec2(cx + std::cos(ang) * (r + tick * e), cy + std::sin(ang) * (r + tick * e)));
+        dl->PathStroke(with_a(kSheetRing, (int)(a * e)), th * .9f, 0);
+    }
+}
+
+// the state MARKS' bits (hunt_aids.h Number::flags): no reader sets any yet - the day one is read, its
+// reader sets its bit and the mark lights; the wiring is here and honest about it
+enum MarkFlags : std::uint8_t {
+    kFlagBroken = 1,    // the coral brackets (a broken part taking boosted damage)
+    kFlagApex = 2,      // the ice-blue shield (an Apex hardened zone / an Elder's barrier)
+    kFlagBlight = 4,    // the cyan double outline (Dragonblight: element and status nullified)
+    kFlagWystone = 8,   // the purple arcs (a Wystone suppressing Frenzy/Apex)
+    kFlagAerial = 16,     // the cyan chevron (an aerial hit building mount status)
+    kFlagRangedCrit = 32,  // the gold ring (a shot inside critical distance)
+    kFlagDeflect = 64,   // the grey strikethrough + recoil (a weapon bounce/deflection)
+};
+
+// (1.3.4) the old solid-font path for the CLASSIC styles, unchanged: its own sizes, its own colours, its
+// own outline ring - only mh4sd moved to the wireframe digits
+void classic_number(ImDrawList* dl, ImFont* font, const HuntNumberDrawn& d, float left, float top_y,
+                    float text_size, int a, const Style& look) {
+    const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
+                                                  : look.style == kStyleCompact ? .06f : .11f));
+    static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+    char text[16];
+    std::snprintf(text, sizeof text, "%d", d.value);
+    for (int k = 0; k < 8; ++k)
+        dl->AddText(font, d.size, ImVec2(left + DX[k] * o, top_y + DY[k] * o), IM_COL32(0, 0, 0, a * 3 / 4), text);
+    dl->AddText(font, d.size, ImVec2(left, top_y), look.colour | IM_COL32(0, 0, 0, a), text);
 }
 
 }  // namespace
@@ -274,6 +515,7 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         d.kind = n.kind;
         d.scale = n.scale;
         d.crit = n.crit;
+        d.flags = n.flags;
         d.born_ns = n.born_ns;
         out.push_back(d);
     }
@@ -289,95 +531,73 @@ void hunt_numbers_draw(const SDL_FRect& top) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->PushClipRect(ImVec2(top.x, top.y), ImVec2(top.x + top.w, top.y + top.h), true);
 
-    // (1.3.4) EVERY STYLE DRAWS THROUGH AddText - ImGui's own text path, the one the menus take: its
-    // texture binding and glyph placement are its own and proven here (1.3.3's hand written glyph quads
-    // bound no texture and placed the pen at the run's centre: bars of flat colour half a number off the
-    // hit - "only colors", "inaccuracy", "the numbers don't work"). The mh4sd outline is AddText copies
-    // at a FIXED 2-px ring (the spec's own 2 px at the 1080p reference - not the old 11-%-of-size smear
-    // that read as "a broken png"), the pop a scale on the vertices the calls just wrote. The values are
-    // the game's own booking, shown as they are - never recomputed, never invented; a zero is its own
-    // grey state, the game's own step its own blue, fixed damage its own purple, and no element colour
-    // exists (the game books one combined number; a split lives only inside the hit calculation, at an
-    // address this project does not know).
+    // (1.3.6) mh4sd draws NO font at all: hairline WIREFRAME digits (the sheet's own look) - the values
+    // the game's own booking, never recomputed. The classic styles keep the solid menu font, their own
+    // sizes and colours. The pop is a scale on the run's geometry (one settled size all its life, never a
+    // re-baked size per frame); the marks below are the blueprint's layers, and every one MOVES.
+    const bool wire = look.style == kStyleMh4sd;
     ImFont* font = ui_number_font() != nullptr ? ui_number_font() : ImGui::GetFont();
     for (const HuntNumberDrawn& d : numbers) {
         char text[16];
         std::snprintf(text, sizeof text, "%d", d.value);
         const int len = (int)std::strlen(text);
-        const float text_size = std::max(8.f, std::floor(d.size + .5f));  // ONE whole-pixel size, ever
-        const ImVec2 ts = font->CalcTextSizeA(text_size, 1e9f, 0.f, text, text + len);
-        const float w = ts.x;
-        // the pixel snap (whole pixels, sharp): the run's left and top at integers; the centre the pop
-        // scales about at the run's own middle
-        const float left = std::floor(d.x - w * .5f);
-        const float top_y = std::floor(d.y - text_size * .5f);
-        const ImVec2 centre(left + w * .5f, top_y + text_size * .5f);
         const int a = (int)(255 * std::clamp(d.alpha, 0.f, 1.f));
         if (a <= 0) continue;
-        const bool zero = look.style == kStyleMh4sd && d.value == 0;
-        // the body's colour: the spec's warm white, the weak point's orange, fixed purple, the game's
-        // step blue, a zero grey. The classic styles keep the player's own colour row.
-        const ImU32 colour = look.style == kStyleMh4sd
-                                 ? (zero ? kSpecZero
-                                         : d.kind == Port::HuntAids::kHitWeak ? kSpecWeak
-                                         : d.kind == Port::HuntAids::kHitFixed ? kSpecFixed
-                                         : d.kind == Port::HuntAids::kHitStatus ? kSpecProc
-                                                                                : kSpecNormal)
-                                 : look.colour;
-        const int vtx_from = dl->VtxBuffer.Size;
-        if (look.style == kStyleMh4sd) {
-            // (1.3.5) the outline: EIGHT copies at a ring scaled with the number (8.5 % of its height,
-            // 2 px at the 1.3.4 size, 4-5 px at the 1.3.5 sizes) - a stroke that reads next to the digit
-            // it rings, never the 11-%-of-size mush of 1.3.1-1.3.2 ("a broken png")
-            const float o = std::clamp(text_size * kMh4sdOutlineOf, 2.f, 6.f);
-            static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-            for (int k = 0; k < 8; ++k)
-                dl->AddText(font, text_size, ImVec2(left + DX[k] * o, top_y + DY[k] * o),
-                            IM_COL32(12, 12, 16, a * 3 / 4), text);
-            // a weak point's brighter edge: a half-ring of the edge colour inside the dark ring, a rim
-            // light between the outline and the body - the spec's own "orange with a slightly brighter
-            // edge"
-            if (d.kind == Port::HuntAids::kHitWeak && !zero) {
-                static const float EX[4] = {-1, 1, 0, 0}, EY[4] = {0, 0, -1, 1};
-                for (int k = 0; k < 4; ++k)
-                    dl->AddText(font, text_size, ImVec2(left + EX[k] * o * .5f, top_y + EY[k] * o * .5f),
-                                kSpecWeakEdge | IM_COL32(0, 0, 0, a * 2 / 5), text);
+        if (!wire) {  // the classic styles, unchanged
+            const float text_size = std::max(8.f, std::floor(d.size + .5f));
+            const ImVec2 ts = font->CalcTextSizeA(text_size, 1e9f, 0.f, text, text + len);
+            const float left = std::floor(d.x - ts.x * .5f), top_y = std::floor(d.y - text_size * .5f);
+            classic_number(dl, font, d, left, top_y, text_size, a, look);
+            if (look.style == kStyleBurst && d.hits > 1) {  // how many hits the run holds
+                char k[16];
+                std::snprintf(k, sizeof k, "x%d", d.hits);
+                const float ks = std::max(8.f, std::floor(d.size * .42f + .5f)), ko = std::max(1.f, ks * .08f);
+                const ImVec2 kat(left + ts.x + ks * .25f, top_y + text_size - ks * 1.05f);
+                static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+                for (int j = 0; j < 8; ++j)
+                    dl->AddText(font, ks, ImVec2(kat.x + DX[j] * ko, kat.y + DY[j] * ko), IM_COL32(0, 0, 0, a * 3 / 4), k);
+                dl->AddText(font, ks, kat, IM_COL32(244, 232, 200, a), k);
             }
-            dl->AddText(font, text_size, ImVec2(left, top_y), colour | IM_COL32(0, 0, 0, a), text);
-            // the pop: a scale on the quads AddText just wrote for this number, about its centre - one
-            // font size all its life, the motion smooth and time-eased (at rest nothing is touched)
-            scale_vertices(dl, vtx_from, centre, d.pop);
-        } else {
-            const float o = std::max(1.f, d.size * (look.style == kStyleOutlined ? .13f
-                                                  : look.style == kStyleCompact ? .06f : .11f));
-            static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-            for (int k = 0; k < 8; ++k)
-                dl->AddText(font, d.size, ImVec2(left + DX[k] * o, top_y + DY[k] * o), IM_COL32(0, 0, 0, a * 3 / 4),
-                            text);
-            dl->AddText(font, d.size, ImVec2(left, top_y), colour | IM_COL32(0, 0, 0, a), text);
+            continue;
         }
-        // (1.3.3) the roll's marks, the spec's: a positive crit a pink STAR above the number (expanding
-        // with the beat, the body's colour untouched); a negative affinity a BLUE accent bar under the
-        // number's left. The mark is the roll and nothing else.
-        if (look.style == kStyleMh4sd && d.crit > 0) {
-            const float open_t = (float)std::clamp((double)(now - d.born_ns) / 150000000.0, 0.0, 1.0);
-            const float open_k = 1.f - (1.f - open_t) * (1.f - open_t) * (1.f - open_t);
-            crit_star(dl, centre, text_size * d.pop, open_k, a);
-        } else if (look.style == kStyleMh4sd && d.crit < 0) {
-            const float open_t = (float)std::clamp((double)(now - d.born_ns) / 150000000.0, 0.0, 1.0);
-            const float open_k = 1.f - (1.f - open_t) * (1.f - open_t) * (1.f - open_t);
-            crit_minus(dl, left, top_y, text_size * d.pop, open_k, a);
-        }
-        if (look.style == kStyleBurst && d.hits > 1) {  // how many hits the run holds
-            char k[16];
-            std::snprintf(k, sizeof k, "x%d", d.hits);
-            const float ks = std::max(8.f, std::floor(d.size * .42f + .5f)), ko = std::max(1.f, ks * .08f);
-            const ImVec2 kat(left + w + ks * .25f, top_y + text_size - ks * 1.05f);
-            static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-            for (int j = 0; j < 8; ++j)
-                dl->AddText(font, ks, ImVec2(kat.x + DX[j] * ko, kat.y + DY[j] * ko), IM_COL32(0, 0, 0, a * 3 / 4), k);
-            dl->AddText(font, ks, kat, IM_COL32(244, 232, 200, a), k);
-        }
+        // ── mh4sd, the wireframe look ──
+        const float h = std::max(10.f, std::floor(d.size + .5f));  // the digit cell height, whole pixels
+        const float th = std::clamp(h * .09f, 1.3f, 3.2f);        // the hairline stroke, scaled with the size
+        const float mark_t = std::clamp(d.pop, .7f, 1.35f);
+        // the body's colour by what the hit was (the booking's kinds), the blueprint's layering rule:
+        // the BODY is the hitzone's word - gold a weak part, coral a broken part, ice-blue an Apex wall,
+        // white a hard one, amber the fixed shell, grey a zero, and the game's own step its own blue
+        const bool zero = d.value == 0;
+        const ImU32 body = zero || (d.flags & kFlagDeflect) ? kSheetGrey
+                        : d.flags & kFlagBroken ? kSheetCoral
+                        : d.flags & kFlagApex ? kSheetIce
+                        : d.kind == Port::HuntAids::kHitWeak ? kSheetGold
+                        : d.kind == Port::HuntAids::kHitFixed ? kSheetOrange
+                        : d.kind == Port::HuntAids::kHitStatus ? kSheetProc
+                                                              : kSheetWhite;
+        // the flags' marks (hunt_aids.h: no reader sets a bit yet - the marks light the day one is)
+        const bool blight = d.flags & kFlagBlight;
+        const float breathe = 1.f + .06f * std::sin(std::fmod((now - d.born_ns) / 1e9, .7) / .7 * 6.2832f);
+        const RunBox box = wire_run(dl, text, len, d.x, d.y, h, th, with_a(body, a), mark_t,
+                                    blight ? with_a(kSheetCyan, a) : 0u, blight ? .8f + .35f * (breathe - 1.f) : 1.f);
+        // each mark's own draw window (they open after the number's own pop, then hold till the fade)
+        const double age_s = (double)(now - d.born_ns) / 1e9;
+        const float line_k = (float)std::clamp(age_s / .22, 0.0, 1.0);   // lines/icons open over 220 ms
+        const float mark_k = (float)std::clamp((age_s - .04) / .30, 0.0, 1.0);  // big marks over 300 ms
+        // the affinity LINES: the body colour untouched, the line carries the roll (the blueprint's rule)
+        if (d.crit > 0) mark_crit_plus(dl, d.x, d.y, box, h, th, line_k, a);
+        else if (d.crit < 0) mark_crit_minus(dl, d.x, d.y, box, h, th, line_k, a);
+        // the zero's strike-through AND a deflection's: the sheet's "blocked/deflected cut", wiping in
+        if (zero || (d.flags & kFlagDeflect)) mark_strike(dl, d.x, d.y, box, th, (float)std::clamp(age_s / .22, 0.0, 1.0), a);
+        // the flags' marks: brackets, shield, burst, arcs, chevron, ring
+        if (d.flags & kFlagBroken) mark_broken(dl, d.x, d.y, box, h, th, mark_k, a);
+        if (d.flags & kFlagApex) mark_shield(dl, d.x - box.w * .5f, d.y, box, h, th, mark_k, now - d.born_ns, a);
+        if (d.kind == Port::HuntAids::kHitFixed && !zero) mark_burst(dl, d.x - box.w * .5f, d.y, box, h, th, mark_k, a);
+        if (d.flags & kFlagWystone) mark_arcs(dl, d.x, d.y, box, h, th, mark_k, now - d.born_ns, a);
+        if (d.flags & kFlagAerial) mark_chevron(dl, d.x - box.w * .5f, d.y, box, h, th, mark_k, a);
+        if (d.flags & kFlagRangedCrit) mark_ring(dl, d.x, d.y, box, h, th, mark_k, a);
     }
     dl->PopClipRect();
 }
+
+

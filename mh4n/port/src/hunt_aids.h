@@ -26,6 +26,14 @@ struct Number {
     // last of them at last_ns, `hits` of them
     std::uint8_t kind = 0;
     std::int8_t crit = 0;     // 1 a critical hit, -1 a negative one, 0 neither (or not known)
+    // (1.3.6) the state MARKS the numbers can carry (hunt_numbers.cpp draws each): a bit set tells the draw
+    // which mark to put on the number (the broken-part brackets, the Apex shield, the blight double outline,
+    // the Wystone arcs, the aerial chevron, the gunner's critical-distance ring, the deflected strike).
+    // NO reader sets a bit yet: the game's memory does not give these states at an address this project
+    // knows (part-break flags, blight on the hunter, an Apex state, an active Wystone, an aerial hit, a
+    // ranged shot's distance, a weapon's deflection are all unread). The day one is read, its reader sets
+    // its bit here and the mark lights; until then every number draws flags 0 and no flag-mark is drawn.
+    std::uint8_t flags = 0;
     float scale = 1.0f;       // (1.1.2, the Wilds look) the hit against its monster's own run of hits (1.0: the run
                                // itself), the number's size by it, continuous - set with the kind, both from the hook
     std::int64_t last_ns = 0;

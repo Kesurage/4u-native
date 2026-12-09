@@ -2,6 +2,73 @@
 
 [Español más abajo](#español)
 
+## 1.3.6-g100
+
+You sent the reference sheet and the blueprint, and the look is now
+YOURS, not a generic font's: hairline wireframe digits drawn as vectors,
+your sheet's twelve marks, every one of them animated, and the size back
+under your hand.
+
+- **Why it looked generic, owned.** The digits were the solid menu font
+  with a colour swap - "any difference between ordinary damage numbers
+  and this garbage" was exactly right. Your reference sheet's digits are
+  hairline wireframe strokes, pure outlines. The font is gone entirely:
+  every digit 0-9 is a vector polyline, stroked crisp at any size, with
+  your sheet's own 1-px dark halo (65% black) so the hairlines read over
+  bright snow and lava. No font atlas is involved anywhere, so the whole
+  1.3.1-1.3.3 glyph-texture bug class is dead by construction.
+- **Your sheet's colours, sampled from your JPG** - not approximated:
+  white `#F3F3F3` (a hard/resist part), gold `#F4D04C` (a weak spot,
+  your hitzone >= 45 word), coral `#EC7954` with corner brackets (a
+  broken part), red line `#C3484B` with a diamond spark (a positive
+  critical), blue line `#4882C3` with a centre notch (a negative
+  affinity), grey `#92979E` struck through (a zero, and the deflection
+  mark), amber `#F19135` with a shell burst (fixed damage: shells,
+  Wyvern's Fire, bombs), ice-blue `#8FC3EE` with a shield (an Apex wall
+  / Elder barrier), the cyan `#76C2CD` double outline (Dragonblight),
+  purple `#B4A6E0` side arcs (a Wystone suppressing Frenzy), the cyan
+  chevron (an aerial hit building mount), and the gold crosshair ring
+  (a shot inside critical distance).
+- **Every mark MOVES** - your words: "don't just slap a png and call it
+  a day". The crit line draws itself left to right with the spark
+  flashing at its centre as it arrives; the negative line draws with its
+  notch dipping in; the strike-through wipes through; the brackets
+  slide from the number's centre out to its corners; the shell burst's
+  eight rays fly out and settle; the shield pops in and breathes; the
+  blight ring breathes around the digits; the arcs glow in and out; the
+  chevron drops in with a bounce; the crosshair ring shrinks onto the
+  number and locks, ticks at the cardinals. All on the hit's own clock,
+  never a frame count, so they hold at any FPS.
+- **What fires today, and what waits - honest.** Live from the game's
+  own booking: the weak/hard part words (gold/white), fixed damage
+  (amber + burst), the positive/negative critical rolls (red line +
+  spark / blue line + notch), and the zero (grey, struck through). The
+  five state marks - broken part, Apex shield, Dragonblight double
+  outline, Wystone arcs, aerial chevron, gunner critical distance - are
+  drawn and wired to a flags field, but NO reader sets them yet: the
+  game's memory does not expose those states at any address this port
+  knows. The day one is read, its mark lights; none will lie to you
+  until then.
+- **Sizes: the ladder came down and the row came back.** 1.3.5's Medium
+  was the classic styles' 7.5% - a solid-font size - and on a wireframe
+  digit it read "why so big". The new ladder is Small 18 px, Medium
+  26 px, Large 33 px on your 540-px glass (3.4/4.8/6.2% of the screen):
+  your own 1.3.4 spec's 24-27 px at 1080p, scaled honestly. And the
+  Damage-number-size row is back in the menu with mh4sd chosen - you
+  pick the size, not the mod. (The colour row stays hidden: the hit's
+  own kind colours each number.)
+- **Seen before shipped.** The harness now renders an ANIMATED proof:
+  the real ImGui, the real draw code, your exact 1332x540 geometry, the
+  twelve types spawning in sequence at a true 30 fps timeline - the GIF
+  and the 12-type grid sheet are attached to the release. The digits
+  were machine-read off the render and verified value-exact
+  (26/84/112/95/41/62/50/34/78/90/45/105); the double outline's
+  stroke-gap-ring was verified against your own sheet's pixel
+  structure. Two capture bugs were caught and fixed on the way (a
+  wall-clock timeline that let the numbers die of old age mid-GIF, and
+  a pass-ladder leak that briefly erased 3/4 of the grid's ink) - both
+  found by pixel-counting the output, both owned here.
+
 ## 1.3.5-g100
 
 1.3.4's numbers were half the size they should have been. Measured,
@@ -1614,6 +1681,77 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.6-g100
+
+Mandaste la hoja de referencia y el plano, y ahora el look es TUYO, no
+el de una fuente genérica: dígitos de trazo fino dibujados como
+vectores, las doce marcas de tu hoja, todas animadas, y el tamaño de
+vuelta en tu mano.
+
+- **Por qué se veía genérico, con nombre y apellido.** Los dígitos
+  eran la fuente sólida del menú con otro color - "¿hay alguna
+  diferencia entre los números de daño normales y esta basura?" era
+  exacto. Los dígitos de tu hoja son trazos finos de contorno, puro
+  wireframe. La fuente se fue del todo: cada dígito 0-9 es una polilínea
+  vectorial, nítida a cualquier tamaño, con el halo oscuro de 1 px al
+  65% de tu propia hoja para que los trazos finos se lean sobre nieve
+  y lava. Ningún atlas de fuente participa, así que toda la clase de
+  bugs de textura de glifos de 1.3.1-1.3.3 muere de raíz.
+- **Los colores de tu hoja, muestreados de tu JPG** - no aproximados:
+  blanco `#F3F3F3` (parte dura/resistente), dorado `#F4D04C` (punto
+  débil, tu hitzone >= 45), coral `#EC7954` con corchetes de esquina
+  (parte rota), línea roja `#C3484B` con destello de diamante
+  (crítico positivo), línea azul `#4882C3` con muesca al centro
+  (afinidad negativa), gris `#92979E` tachado (cero, y la marca de
+  deflexión), ámbar `#F19135` con estallido de cartucho (daño fijo:
+  cartuchos, Fuego de Wyvern, bombas), azul hielo `#8FC3EE` con
+  escudo (zona Apex / barrera de anciano), el doble contorno cian
+  `#76C2CD` (Dragonblight), arcos violeta `#B4A6E0` (Wystone
+  frenando el Frenzy), el chevrón cian (golpe aéreo sumando
+  montura), y el anillo retícula dorado (tiro en distancia crítica).
+- **Cada marca se MUEVE** - tus palabras: "no pongas un png y ya".
+  La línea crítica se dibuja de izquierda a derecha con el destello
+  apareciendo al centro; la negativa se dibuja con su muesca; la
+  tachadura barre; los corchetes se deslizan del centro a las
+  esquinas; los ocho rayos del estallido vuelan y se asientan; el
+  escudo entra y respira; el anillo cian respira alrededor de los
+  dígitos; los arcos brillan y se apagan; el chevrón cae con rebote;
+  la retícula se encoge sobre el número y se traba, con marcas en los
+  cuatro puntos. Todo con el reloj del propio golpe, nunca un conteo
+  de cuadros: se mantiene a cualquier FPS.
+- **Qué funciona hoy y qué espera - honesto.** Vivo desde la anotación
+  del juego: las palabras de parte débil/dura (dorado/blanco), daño
+  fijo (ámbar + estallido), los rolls críticos positivo/negativo
+  (línea roja + destello / línea azul + muesca), y el cero (gris,
+  tachado). Las cinco marcas de estado - parte rota, escudo Apex,
+  doble contorno de Dragonblight, arcos de Wystone, chevrón aéreo,
+  distancia crítica de gunner - están dibujadas y cableadas a un campo
+  de flags, pero NINGÚN lector las activa todavía: la memoria del
+  juego no expone esos estados en ninguna dirección que este puerto
+  conozca. El día que se lea una, su marca se enciende; ninguna te
+  mentirá hasta entonces.
+- **Tamaños: la escalera bajó y la fila volvió.** El Medium de 1.3.5
+  era el 7.5% de los estilos clásicos - tamaño de fuente sólida - y en
+  un dígito wireframe se leía "por qué tan grande". La escalera nueva
+  es Chico 18 px, Mediano 26 px, Grande 33 px en tu pantalla de 540 px
+  (3.4/4.8/6.2% de la pantalla): los 24-27 px de tu propia
+  especificación de 1.3.4 a 1080p, escalados con honestidad. Y la fila
+  de tamaño de números volvió al menú con mh4sd elegido - el tamaño
+  lo eliges tú, no el mod. (La fila de color sigue oculta: el tipo de
+  cada golpe colorea cada número.)
+- **Visto antes de publicar.** El banco de pruebas ahora genera una
+  prueba ANIMADA: el ImGui real, el código de dibujo real, tu
+  geometría exacta 1332x540, los doce tipos apareciendo en secuencia a
+  30 fps reales - el GIF y la hoja de los 12 tipos van adjuntos a la
+  versión. Los dígitos se leyeron a máquina del render y se verificaron
+  exactos (26/84/112/95/41/62/50/34/78/90/45/105); el doble contorno
+  trazo-hueco-anillo se verificó contra la estructura de píxeles de tu
+  propia hoja. Dos bugs de captura se encontraron y corrigieron en el
+  camino (una línea de tiempo al reloj de pared que dejó morir a los
+  números de viejos a mitad del GIF, y una fuga de anchos de pase que
+  borró 3/4 de la tinta de la grilla un rato) - ambos hallados contando
+  píxeles de la salida, ambos con nombre aquí.
 
 ## 1.3.5-g100
 
