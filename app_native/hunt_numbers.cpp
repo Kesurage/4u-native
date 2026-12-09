@@ -23,10 +23,15 @@ namespace {
 // menu shows at once without a file read each frame.
 constexpr float kTextHeight = .075f;
 constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "still a bit big", the owner on a Galaxy)
-// (1.3.4) the mh4sd style's sizes are the player's spec: "24-27px at 1080p reference resolution", scaled by the
-// screen's height / 1080 - the base 26 px at medium, small 0.8x, large 1.3x (the mod's own size steps kept).
-// (To 1.3.3 it was the mod's curated 11.25-of-240 = 4.7 %, twice the spec's; the spec is the newer word.)
-constexpr float kMh4sdSizes[] = {26.f / 1080.f * .8f, 26.f / 1080.f, 26.f / 1080.f * 1.3f};
+// (1.3.5) the sizes, LEARNED FROM THE RENDER: the top screen's height is the scale (540 px on the player's
+// phone, 2460-tall), so the fraction is what reaches the glass. 1.3.4 divided a "24-27 px at 1080p" number
+// by 1080 and scaled by 540 - half the number it should have been: digits 10 px tall on the glass, marks
+// too small to read ("super tiny, where's the graphics"). The 1.3.5 ladder puts the MEDIUM back at the
+// size the player was happy with in 1.3.2 (the classic Medium, 7.5 % of the top screen = 40 px on their
+// glass), with Small and Large a clear step either side: Small 4.8 %, Medium 7.5 %, Large 9.8 %.
+// (Their "59 px is a bit big" was 7.5 % on a taller screen - the fraction is the honest constant, not
+// the pixel.) The numbers' font bakes each whole-pixel size once and keeps it (ui.cpp).
+constexpr float kMh4sdSizes[] = {.048f, .075f, .098f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -55,7 +60,8 @@ const Style& style(std::int64_t now_ns) {
         std::string style_v = app_setting("Graphics", "DamageNumberStyle", "mh4sd");
         if (style_v == "wilds") style_v = "mh4sd";
         const int style_i = key_index(style_v, {"classic", "outline", "compact", "burst", "mh4sd"}, kStyleMh4sd);
-        // mh4sd uses the spec's own sizes (the 26-px-at-1080p base at medium); the other styles keep theirs
+        // mh4sd uses the 1.3.5 size ladder (Small 40 / Medium 50 / Large 65 at the 1080-tall reference);
+        // the other styles keep theirs
         s.height = style_i == kStyleMh4sd ? kMh4sdSizes[size_i] : kSizes[size_i];
         s.colour = kColours[key_index(app_setting("Graphics", "DamageNumberColour", "white"),
                                       {"white", "yellow", "red", "blue", "green"}, 0)];
@@ -83,12 +89,17 @@ constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number la
 constexpr double kMh4sdSeconds = .7;         // a number's life: 650-750 ms of the spec
 constexpr float kMh4sdRise = 27.f / 1080.f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
 constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease to gone
-constexpr float kMh4sdStackStep = 1.05f * 26.f / 1080.f;  // a stack step: 1.05 digit cells (the mod's own)
+// (1.3.5) the stack step scaled with the 1.3.5 sizes: 1.05 digit cells of the MEDIUM size (the mod's own
+// 1.05-cell step, kept; 1.3.4 tied it to the 26-px base that no longer exists)
+constexpr float kMh4sdStackStep = 1.05f * .075f;
 constexpr float kMh4sdStackRadiusUnits = 14.0f;  // the stack radius, in the 400x240 layout's own units
 constexpr double kMh4sdStackSeconds = .35;    // a number this young still counts as nearby
 constexpr int kMh4sdStackMax = 4;             // at most this many steps up
 constexpr double kMh4sdZeroSeconds = .4;      // a zero's own life: 400 ms, no bounce, a quiet fade
-constexpr float kMh4sdOutline = 2.0f;         // the outline, in 1080p-reference pixels: the spec's own 2 px
+// (1.3.5) the outline scaled with the size, not the screen: 4 % of the number's height, at least 2 px and at
+// most 6 (the 1.3.4 fixed 2 px is a hairline next to a 50-px digit - the render showed it; the spec's "2 px"
+// was written against a 24-27 px number, where 2 px IS this 8-11 %)
+constexpr float kMh4sdOutlineOf = .085f;
 
 // the pops, per state (the spec's own keyframes) on a time-based cubic ease-out (never a frame count):
 // a number is born at `from`, swells to `over`, and settles at `rest` - a crit holds 1.05 a beat on the
@@ -148,17 +159,18 @@ constexpr ImU32 kSpecCritMark = IM_COL32(255, 114, 197, 0);  // a positive crit:
 constexpr ImU32 kSpecCritMinus = IM_COL32(120, 170, 255, 0);  // a negative affinity: the blue accent under
 constexpr ImU32 kSpecZero = IM_COL32(146, 153, 164, 0);    // zero damage: grey #9299A4, quiet
 
-// (1.3.3) the crit's mark, the spec's: a small pink STAR above the number (the body's colour untouched -
+// (1.3.5) the crit's mark, the spec's: a pink STAR above the number (the body's colour untouched -
 // "preserve the underlying hitzone colour"), expanding with the crit's own beat. Drawn as ImGui's own
-// filled rects (the marks are what DID draw in 1.3.3, the player's "only colors"): two crossed bars and
-// four diagonals - a star the eye reads at any size. The negative affinity's mark: a BLUE accent bar
-// under the number's left half, sliding in with the same beat.
+// filled rects: two crossed bars and four diagonals. The star's reach is 30 % of the number's height
+// (1.3.4's 22 % rendered 4 px tall next to a 10-px digit: unreadable; at the 1.3.5 sizes it is 12-20 px).
+// The negative affinity's mark: a BLUE accent bar under the number's left half, sliding in with the same
+// beat.
 void crit_star(ImDrawList* dl, const ImVec2& centre, float h, float open_k, int a) {
-    const float r = h * .22f * open_k;  // the star's reach, growing with the mark's own beat
-    if (r < 1.f) return;
+    const float r = h * .30f * open_k;  // the star's reach, growing with the mark's own beat
+    if (r < 1.5f) return;
     const ImU32 col = kSpecCritMark | IM_COL32(0, 0, 0, a);
-    const float w = std::max(1.5f, r * .28f);
-    const float y = centre.y - h * .78f;  // above the number
+    const float w = std::max(2.f, r * .30f);
+    const float y = centre.y - h * .80f;  // above the number
     dl->AddRectFilled(ImVec2(centre.x - w * .5f, y - r), ImVec2(centre.x + w * .5f, y + r), col);
     dl->AddRectFilled(ImVec2(centre.x - r, y - w * .5f), ImVec2(centre.x + r, y + w * .5f), col);
     const float d = r * .75f, wd = w * .85f;
@@ -172,9 +184,9 @@ void crit_star(ImDrawList* dl, const ImVec2& centre, float h, float open_k, int 
 void crit_minus(ImDrawList* dl, float at_x, float baseline_y, float h, float open_k, int a) {
     const float lw = h * .55f * open_k;  // it slides out to its full length with the beat
     if (lw < 1.f) return;
-    const float w = std::max(1.5f, h * .08f);
+    const float w = std::max(2.f, h * .10f);
     const float x0 = at_x;
-    dl->AddRectFilled(ImVec2(x0, baseline_y + h * .14f), ImVec2(x0 + lw, baseline_y + h * .14f + w),
+    dl->AddRectFilled(ImVec2(x0, baseline_y + h * .16f), ImVec2(x0 + lw, baseline_y + h * .16f + w),
                       kSpecCritMinus | IM_COL32(0, 0, 0, a));
 }
 
@@ -288,7 +300,6 @@ void hunt_numbers_draw(const SDL_FRect& top) {
     // exists (the game books one combined number; a split lives only inside the hit calculation, at an
     // address this project does not know).
     ImFont* font = ui_number_font() != nullptr ? ui_number_font() : ImGui::GetFont();
-    const float ref = top.h / 1080.f;  // the spec's px are 1080p's, scaled by this screen's own height
     for (const HuntNumberDrawn& d : numbers) {
         char text[16];
         std::snprintf(text, sizeof text, "%d", d.value);
@@ -315,17 +326,17 @@ void hunt_numbers_draw(const SDL_FRect& top) {
                                  : look.colour;
         const int vtx_from = dl->VtxBuffer.Size;
         if (look.style == kStyleMh4sd) {
-            // the outline: EIGHT copies at a fixed 2-px ring (at the 1080p reference) - the spec's own
-            // "2px dark outline". At 2 px the copies cannot smear (1.3.1-1.3.2's ring was 11 % of the
-            // size: at 40 px a 4-px mush of eight half-blended copies, the "broken png" look)
-            const float o = std::max(1.f, kMh4sdOutline * ref);
+            // (1.3.5) the outline: EIGHT copies at a ring scaled with the number (8.5 % of its height,
+            // 2 px at the 1.3.4 size, 4-5 px at the 1.3.5 sizes) - a stroke that reads next to the digit
+            // it rings, never the 11-%-of-size mush of 1.3.1-1.3.2 ("a broken png")
+            const float o = std::clamp(text_size * kMh4sdOutlineOf, 2.f, 6.f);
             static const float DX[8] = {-1, 0, 1, -1, 1, -1, 0, 1}, DY[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
             for (int k = 0; k < 8; ++k)
                 dl->AddText(font, text_size, ImVec2(left + DX[k] * o, top_y + DY[k] * o),
                             IM_COL32(12, 12, 16, a * 3 / 4), text);
-            // a weak point's brighter edge: a 1-px rim of the edge colour inside the dark ring
-            // (uprights only), a rim light between the outline and the body - the spec's own
-            // "orange with a slightly brighter edge"
+            // a weak point's brighter edge: a half-ring of the edge colour inside the dark ring, a rim
+            // light between the outline and the body - the spec's own "orange with a slightly brighter
+            // edge"
             if (d.kind == Port::HuntAids::kHitWeak && !zero) {
                 static const float EX[4] = {-1, 1, 0, 0}, EY[4] = {0, 0, -1, 1};
                 for (int k = 0; k < 4; ++k)

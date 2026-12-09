@@ -2,6 +2,40 @@
 
 [Español más abajo](#español)
 
+## 1.3.5-g100
+
+1.3.4's numbers were half the size they should have been. Measured,
+owned, fixed - and this time the fix was SEEN before it shipped.
+
+- **What broke, in plain words.** Your "24-27 px at 1080p" spec was
+  divided by 1080 and then scaled by the top screen's height - which is
+  540 px on your phone, not 1080. The result: digits **10 px tall** on
+  your glass, the crit star **6x4 px**, the accent bar a smear. "Super
+  tiny", "where's the graphics" - exactly right. Everything else was
+  drawing, but at a size the eye cannot read, which also made the pop
+  and rise look like nothing at all.
+- **How I know.** I built a renderer harness that compiles the real
+  ImGui with the real draw code, fabricates the eight hit states at
+  set ages, and rasterizes the frames to images - your screen's exact
+  geometry (1332x540). The 1.3.4 code rendered 16x10 numbers. No more
+  shipping render code without looking at the render.
+- **The fix.** The size ladder is now fractions of the top screen's
+  height, the honest constant: Small 4.8%, Medium 7.5%, Large 9.8% -
+  which puts Medium back at the exact size you were happy with in
+  1.3.2 (40 px on your glass; your "59 px a bit big" was this same
+  7.5% on a taller screen). Rendered: digits **35 px tall**, star
+  **17 px with its rays**, pop **41 -> 35 -> 33 px** across its
+  160 ms beat, crit clearly bigger than normal at the swell, zero
+  resting small with no bounce, the fade a proper curve. The outline
+  scales with the number (4-5 px at these sizes) instead of the
+  fixed 2-px hairline that vanished next to a bigger digit.
+- **Everything from 1.3.4's rewrite holds**: digits through ImGui's own
+  AddText at one size per number (no atlas re-bakes mid-animation, no
+  hand-rolled texture path), the pop a scale on the vertices that call
+  just wrote, the marks, colours and kinds by your spec.
+- **The proof sheet** (before/after, same hits, same screen) is
+  attached to the release: proof_1.3.5.png.
+
 ## 1.3.4-g100
 
 1.3.3's numbers, broken by its own rewrite - found, owned, fixed.
@@ -1580,6 +1614,46 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.5-g100
+
+Los números de la 1.3.4 tenían la mitad del tamaño que debían. Medido,
+asumido, arreglado - y esta vez el arreglo se VIÓ antes de publicarse.
+
+- **Qué se rompió, en palabras llanas.** Tu especificación de "24-27
+  px a 1080p" se dividió entre 1080 y luego se escaló por la altura de
+  la pantalla superior - que en tu teléfono son 540 px, no 1080. El
+  resultado: dígitos de **10 px de alto** en tu pantalla, la estrella
+  del crítico **6x4 px**, la barra de acento un manchorro. "Súper
+  pequeños", "dónde está el gráfico" - exactamente correcto. Todo lo
+  demás se dibujaba, pero a un tamaño que el ojo no puede leer, lo que
+  también hacía que la aparición y la subida parecieran nada.
+- **Cómo lo sé.** Construí un arnés de renderizado que compila el
+  ImGui real con el código de dibujado real, fabrica los ocho estados
+  de golpe a edades fijas y rasteriza los cuadros a imágenes - la
+  geometría exacta de tu pantalla (1332x540). El código de la 1.3.4
+  renderizó números de 16x10. No más publicar código de render sin
+  mirar el render.
+- **El arreglo.** La escalera de tamaños ahora son fracciones de la
+  altura de la pantalla superior, la constante honesta: Chico 4.8 %,
+  Mediano 7.5 %, Grande 9.8 % - lo que pone a Mediano exactamente en
+  el tamaño con el que estabas contento en la 1.3.2 (40 px en tu
+  pantalla; tu "59 px un poco grande" era este mismo 7.5 % en una
+  pantalla más alta). Renderizado: dígitos de **35 px de alto**,
+  estrella de **17 px con sus rayos**, aparición **41 -> 35 -> 33 px**
+  a lo largo de sus 160 ms, el crítico claramente más grande que el
+  normal en el pico, el cero descansando chico sin rebote, el
+  desvanecimiento una curva de verdad. El contorno escala con el
+  número (4-5 px en estos tamaños) en vez de la línea de 2 px fija
+  que desaparecía junto a un dígito más grande.
+- **Todo lo de la reescritura de la 1.3.4 se mantiene**: dígitos por
+  el propio AddText de ImGui a un tamaño por número (sin rehornados
+  del atlas a mitad de animación, sin camino de textura hecho a
+  mano), la aparición una escala sobre los vértices que esa llamada
+  acaba de escribir, las marcas, colores y clases según tu
+  especificación.
+- **La hoja de pruebas** (antes/después, los mismos golpes, la misma
+  pantalla) va adjunta a la publicación: proof_1.3.5.png.
 
 ## 1.3.4-g100
 
