@@ -877,6 +877,10 @@ int main(int argc, char* argv[]) {
         ColourAdjust colour;
         app_colour(&colour);
         shared_screens_set_colour(colour);
+        // (1.3.2) the low-threshold glow rides the game's own Bloom row: on when the row is on (the player's
+        // "decrease the threshold a bit like 40% less" - the app's own glow at a knee 40% below the engine's),
+        // off when the row is off. mh4u.ini's row is the port's own; the settings panel writes it live.
+        shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style, 1.0.1.1: off as it comes)
                                app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
         ApplyFsr1();  // (1.0.2: FSR 1 on the top screen, off as it comes)
@@ -1397,6 +1401,7 @@ int main(int argc, char* argv[]) {
             ColourAdjust colour;  // (and the colour: as saved, a change not saved goes with the menu)
             app_colour(&colour);
             shared_screens_set_colour(colour);
+            shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);  // (the glow: the Bloom row's)
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style's: the same)
                                    app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
             ApplyFsr1();

@@ -268,10 +268,13 @@ struct Seen {
     // per monster between frames, so a frame that took damage shows the exact hits the game booked.
     // dmg[64]: region is a u8 (the blast hook loads it with ldrb); 64 covers it with room to spare,
     // every read is value-checked before it is shown (0..10000, and the health-delta cross-check below).
-    s16 dmg[64] = {};
-    s16 dmg_last[64] = {};  // the counters as they were at the last frame with damage
-    u64 dmg_frame = 0;      // the frame dmg_last was taken in
-    bool dmg_seen = false;  // the counters have been read once (the first frame's diff is from zero, not from stale)
+    s16 dmg[64] = {};       // (kept for the trace; the read itself is per game frame, no diff)
+    u64 dmg_frame = 0;      // the walk frame of the last read
+    u32 dmg_frame_id = 0;   // (1.3.2) the GAME's frame counter at the last read: the counters are per game
+                            // frame (cleared when the frame is done), so the first walk of each game frame
+                            // reads them fresh - and only the first, so a slower walk (frame generation)
+                            // never counts a hit twice
+    bool dmg_seen = false;  // a first read has happened (its values may be an older frame's; the gate decides)
 };
 std::vector<Seen> seen;
 bool in_quest = false;
@@ -565,31 +568,33 @@ void Frame(RCtx* ctx) {
             d.number.value = dropped;
             d.number.born_ns = d.number.last_ns = now;
             d.number.id = next_id++;
-            // ── (1.2.12) the exact path: read the per-region frame-damage counters this frame and diff them
-            // against the last frame's. A region whose counter rose by a sane amount (0 < v < 10000: the
-            // counters are the game's own, but this read is the first of its kind - every value is checked
-            // before it is shown) books that exact damage. If the regions' sum explains the whole drop (within
-            // the rounding of the health the game keeps), the drop is shown from the counters alone; the
-            // cross-check is the health itself, so a stale or garbage counter can never invent a number.
+            // ── (1.2.12, reworked in 1.3.2) the exact path: the game books each hit's damage per region of
+            // the body in counters its damage step fills (FUN_00921f74's em + 0x4B4 + 2*region) and CLEARS
+            // when the frame is done - they hold THIS frame's hits, not a running total. 1.2.12 read them
+            // as a cross-frame diff, which worked only while the previous frame's values were zero: two
+            // hits on the same region in consecutive frames (Wyvern's Fire's four hits, a lance's pokes,
+            // a dual blade's spam) showed the DIFFERENCE between bookings - or nothing at all when two
+            // equal hits cancelled - the player's "calculation is a bit off", exactly. The read is now
+            // owned by the GAME's own frame counter (rd32(ctx, FRAME_COUNTER)), not the walk's: the first
+            // walk of a game frame snapshots the counters as that frame's hits and the next game frame's
+            // first walk reads them fresh (a game frame can pass several walk frames under frame
+            // generation - only the first walk reads, so a hit is never counted twice); the values are
+            // still value-checked (0 < v < 10000) and the whole booking is still cross-checked against
+            // the health itself below, so a stale or garbage counter can never invent a number.
             int regions = 0;
             s32 booked = 0;       // what the counters say the frame took
-            s16 now_dmg[64] = {};
             s16 diff[64] = {};    // this frame's booking per region, kept for the exact split below
-            if (HeapPointer(info)) {
+            const u32 game_frame = rd32(ctx, FRAME_COUNTER);
+            if (HeapPointer(info) && game_frame != s->dmg_frame_id) {  // (the game frame's first walk)
+                s->dmg_frame_id = game_frame;
+                // the counters hold the frame's own hits; a monster's very first read may catch an older
+                // frame's leftovers, so it establishes the baseline only and the gate below decides trust
                 for (int r = 0; r < 64; ++r) {
-                    now_dmg[r] = (s16)rds16(ctx, info + EM_FRAME_DAMAGE + 2 * r);
+                    const s16 now_v = (s16)rds16(ctx, info + EM_FRAME_DAMAGE + 2 * r);
+                    diff[r] = (s16)(now_v > 0 && now_v < 10000 ? now_v : 0);
+                    if (diff[r] > 0) { booked += diff[r]; ++regions; }
+                    s->dmg[r] = now_v;  // (kept for the trace)
                 }
-                if (s->dmg_seen) {
-                    for (int r = 0; r < 64; ++r) {
-                        const s32 v = (s32)now_dmg[r] - (s32)s->dmg[r];
-                        diff[r] = (s16)v;
-                        if (v > 0 && v < 10000) {
-                            booked += v;
-                            ++regions;
-                        }
-                    }
-                }
-                std::memcpy(s->dmg, now_dmg, sizeof now_dmg);
                 s->dmg_seen = true;
                 s->dmg_frame = frames;
             }

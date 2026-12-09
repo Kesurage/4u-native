@@ -69,8 +69,9 @@ constexpr double kCompactSeconds = .7;  // (Compact: its numbers last this long,
 constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number larger for its first 0.12 s)
 constexpr double kWildsSeconds = .9;  // (1.2.5, Wilds: the mod's own lifetime, 0.9 s - the faithful tuning's default;
                                       // 1.1.4-1.2.4 had 1.2 s)
-constexpr std::int64_t kWildsPopNs = 120000000;  // (1.2.5, Wilds: the pop of the faithful tuning, 0.12 s - the spring
-                                                 // of 1.1.6 kept, its window the mod's own)
+constexpr std::int64_t kWildsPopNs = 100000000;  // (1.3.2, reactivity: 0.10 s - was 0.12, the player's "make it
+                                                 // more reactive"; the pop is over before the eye finishes its
+                                                 // saccade to the number, which is what reads as snap)
 
 // (1.2.6) the faithful tuning's numbers, as m4-mods' curated damage_numbers.json ships them (the values the mod's
 // builders iterated on in game): a digit's cell is 11.25 layout units of the 400x240 top screen (4.7 % of its
@@ -78,13 +79,20 @@ constexpr std::int64_t kWildsPopNs = 120000000;  // (1.2.5, Wilds: the pop of th
 // layout units over its life (eased out, the mod's smooth()); it fades over its last 30 %; a number that lands
 // within 14 layout units of one younger than 0.35 s goes 1.05 digit cells higher for each such neighbour, at
 // most four. Here the fractions are of the screen's own height, so the look is the mod's at every size.
+// (1.3.2) the reactivity pass, the player's "the numbers animations are still low": the pop bigger (1.6, was
+// 1.45) and quicker (0.10 s, was 0.12), the settle CUBIC ease-out now (was quadratic - most of the travel in
+// the first half, the last of it gliding), the fade tail squared so the number holds full to 78 % and is gone
+// sharp rather than seeping away, the crit brackets close in the same 0.12 s with the same cubic curve. The
+// rise, the stack and the size stay the mod's own.
 constexpr float kWildsRise = 16.0f / 240.0f;            // the rise, of the screen's height
-constexpr float kWildsFadeFrom = .7f;                   // the fade starts at 70 % of its life
-constexpr float kWildsPopScale = 1.45f;                 // a new number starts this big and settles to 1
+constexpr float kWildsFadeFrom = .78f;                  // (1.3.2: was .70) full a moment longer, then out sharp
+constexpr float kWildsPopScale = 1.6f;                  // (1.3.2: was 1.45) a bigger pop, the settle reads as snap
 constexpr float kWildsStackStep = 1.05f * 11.25f / 240.0f;  // a stack step: 1.05 digit cells (11.25 units each)
 constexpr float kWildsStackRadiusUnits = 14.0f;         // the stack radius, in the 400x240 layout's own units
 constexpr double kWildsStackSeconds = .35;              // a number this young still counts as nearby
 constexpr int kWildsStackMax = 4;                       // at most this many steps up
+constexpr std::int64_t kCritMarkNs = 120000000;         // (1.3.2) the crit brackets' close, 0.12 s - one beat
+                                                         // with the pop, the pair lands as a single event
 
 // (1.2.5) the Wilds colours, the mod's curated ones: white for a normal hit, gold (255, 196, 64) for a weak spot
 // (the hitzone 45 and up), grey (150, 150, 150) for a bounce and a poison tick, and fixed damage white too - Wilds'
@@ -221,12 +229,14 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         // ease-out: fast off the hit, gliding to rest) - the "fluid" the flat linear rise of before was not
         const float rise = kRise * rise_k * top.h * (1 - (1 - age) * (1 - age));
         const float jitter = style == kStyleBurst ? 0.f : (float)((int)(n.id * 37u % 9u) - 4) * kJitter * top.w;
-        // (1.2.5, Wilds) the pop of the faithful tuning: the number starts at 1.45 of its size and settles to it
-        // over 0.12 s, eased out (the mod's smooth()); 1.1.6's spring overshoot and wobble are gone - the mod's
-        // own curve is the look this style ships.
+        // (1.3.2, reactivity) the pop: the number starts at 1.6 of its size and settles over 0.10 s with a
+        // CUBIC ease-out (was 1.45 over 0.12 s, quadratic) - most of the shrink in the first half of the
+        // window, the rest gliding home. The spring overshoot of 1.1.6 stays gone; what changed is how
+        // much of the pop is over at once. The eye reads the first 40 ms; the bigger start and the faster
+        // curve put the motion inside them.
         const bool pop = style == kStyleWilds && now_ns - since < kWildsPopNs;
         const float pk = pop ? (float)((double)(now_ns - since) / (double)kWildsPopNs) : 1.f;  // 0..1 of the pop
-        const float settle = 1.f - (1.f - pk) * (1.f - pk);  // (the mod's smooth(): ease-out)
+        const float settle = 1.f - (1.f - pk) * (1.f - pk) * (1.f - pk);  // (cubic ease-out: front-loaded)
         HuntNumberDrawn d;
         d.x = top.x + n.x * top.w + (style == kStyleWilds ? 0.f : jitter);  // (1.2.6: Wilds sits where it landed)
         d.y = top.y + n.y * top.h - rise;
@@ -248,9 +258,15 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
             }
             d.y -= std::min(near, kWildsStackMax) * kWildsStackStep * top.h;
         }
-        // (1.2.5, Wilds) the fade of the faithful tuning: full to 70 % of its life, then out to nothing.
+        // (1.3.2, reactivity) the fade: full to 78 % of its life, then out with a SQUARED tail (was linear
+        // from 70 %) - the number holds its full self a moment longer and leaves sharp instead of seeping
+        // away, which reads as crisper from the first hit to the last.
         d.alpha = style == kStyleWilds
-                      ? (t <= kWildsFadeFrom ? 1.f : 1.f - (t - kWildsFadeFrom) / (1.f - kWildsFadeFrom))
+                      ? (t <= kWildsFadeFrom ? 1.f
+                                             : [&, tt = (t - kWildsFadeFrom) / (1.f - kWildsFadeFrom)] {
+                                                   const float g = 1.f - tt;
+                                                   return g * g;  // (squared: sharp out, no seep)
+                                               }())
                       : (t < kFade ? 1 : 1 - (t - kFade) / (1.f - kFade));
         d.value = n.value;
         d.hits = n.hits;
@@ -320,11 +336,11 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // a roll is one or the other, never both; a number with no roll carries no mark at all.
         if (d.crit > 0) {
             const float open_t =
-                (float)std::clamp((double)(now - d.born_ns) / 150000000.0, 0.0, 1.0);  // (0.15 s, ease-out)
+                (float)std::clamp((double)(now - d.born_ns) / (double)kCritMarkNs, 0.0, 1.0);  // (one beat with the pop)
             const float close = 1.f - (1.f - open_t) * (1.f - open_t) * (1.f - open_t);  // (cubic ease-out)
             crit_brackets(dl, at.x, at.y, size.x, size.y, close, kSpecCritMark, a);
         } else if (d.crit < 0) {
-            const float open_t = (float)std::clamp((double)(now - d.born_ns) / 150000000.0, 0.0, 1.0);
+            const float open_t = (float)std::clamp((double)(now - d.born_ns) / (double)kCritMarkNs, 0.0, 1.0);
             const float close = 1.f - (1.f - open_t) * (1.f - open_t) * (1.f - open_t);
             crit_minus(dl, at.x, at.y, size.x, size.y, close, kSpecCritMinus, a);
         }

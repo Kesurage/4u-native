@@ -103,6 +103,7 @@ struct TargetProgram {
     GLint u_tex = -1, u_rect = -1, u_affine = -1, u_yfix = -1, u_size = -1, u_map = -1, u_flip = -1, u_alpha = -1;
     GLint u_inv = -1, u_cut = -1, u_in_shift = -1, u_in_inv = -1, u_in_low = -1, u_out_shift = -1, u_out_inv = -1, u_out_low = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;  // (the colour filter's variant)
+    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's, in the filter's variant)
     GLint u_ps1f = -1;  // (PS1 style's filter variant)
 };
 TargetProgram g_target_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
@@ -115,7 +116,9 @@ bool g_target_programs_tried = false;
 ColourAdjust g_colour{};
 bool g_colour_on = false;
 ColourMatrix g_colour_matrix{};
-float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, 4 realism, 5 hdr; kFilterCode's u_grade)
+float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 hd; kFilterCode's u_grade)
+float g_glow = 0.0f;   // (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, kFilterCode's u_glow:
+                       // 0 off, else the glow's strength (1.0 the default when the game's Bloom row is on)
 TargetProgram g_filter_target_programs[2];  // (the render target's, with the filter: made the first time it is on)
 bool g_filter_target_tried = false;
 // A screen SDL would draw, with the filter: its quad, its part of the texture, its alpha mod
@@ -123,6 +126,7 @@ struct TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
+    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's)
 };
 TextureProgram g_texture_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
 bool g_texture_programs_tried = false;
@@ -147,6 +151,7 @@ struct Ps1TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1, u_ps1 = -1, u_ps1b = -1, u_ps1f = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
+    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's)
 };
 Ps1TextureProgram g_ps1_texture_programs[2][2][2];  // the same
 bool g_ps1_programs_tried = false;
@@ -195,6 +200,7 @@ uniform vec4 u_ps1b;  // the picture's corner in the texture (texels), the windo
 varying vec2 v_uv;
 %s
 void main() {
+    v_glow_at = v_uv;
     vec2 texel = v_uv * u_ps1.xy;
     vec2 cell = (texel - u_ps1b.xy) / u_ps1.z;
     %svec4 t = texture2D(u_tex, at / u_ps1.xy);
@@ -203,68 +209,55 @@ void main() {
 }
 )";
 // The filter in a fragment shader (GLSL ES 1.00): three rows and the gamma (colour_filter.h ColourMatrix), and the
-// colour grade ([Graphics] ColourGrade: 0 off, 1 aces, 2 vibrant, 3 punch, 4 realism, 5 hdr, in u_grade): the ACES
-// filmic tonemap (Stephen Hill's fit, as TheRealMJP/BakingLab's ACES.hlsl, MIT) round linear light, a vibrant lift of
-// the chroma round the luma (Wilds-vibrant: the picture's colours stronger without the whites shifting), a realism
-// grade of a gentle S-curve with the colours a hair calmer (a natural film's look), and an HDR look of the exposure
-// up with the filmic shoulder holding the highlights' detail (as an HDR picture shown on an SDR panel: this phone's
-// panel is SDR, so "actual HDR" cannot leave it - the look is the tone map)
+// colour grade ([Graphics] ColourGrade: 0 off, 1 hd, in u_grade): (1.3.2) ONE grade, HD - the player's word
+// on the old list: "it is just extra colors we don't want that, we want a more hd look". The five grades
+// before it (aces, vibrant, punch, realism, hdr) were five ways of shifting colour: ACES bleaches the
+// saturation and warms the mids, vibrant/punch pump chroma (a colour cast by another name), realism pales
+// the dyes, hdr lifts exposure. HD is none of that: a luma-only S-curve (the contrast of a modern panel -
+// shadows pressed, mid-tones held, highlights kept), applied to the LUMA and the colour carried round it,
+// so no hue, no saturation, no white point ever moves. What it adds is depth; what it takes is nothing.
+// The old names still parse (GradeOf below maps them to hd) so nobody's saved ini breaks.
 constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
 uniform float u_grade;
-vec3 Aces(vec3 c) {
-    mat3 to_rrt = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-    mat3 to_out = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-    vec3 v = to_rrt * c;
-    vec3 a = v * (v + 0.0245786) - 0.000090537;
-    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return clamp(to_out * (a / b), 0.0, 1.0);
-}
+uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
+uniform sampler2D u_tex;    // the picture the fragment is of (the glow's neighbour taps)
+uniform vec2 u_glow_step;   // one upright texel of the top screen, in the texture's own coordinates
+varying vec2 v_glow_at;     // this fragment's own texture coordinates, for those taps
 vec3 Filter(vec3 c) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
     vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
-    if (u_grade > 0.5) {
-        vec3 g = r;
-        if (u_grade < 1.5) {
-            // aces: the filmic tone curve round linear light
-            g = pow(g, vec3(2.2));
-            g = Aces(g);
-            g = pow(g, vec3(1.0 / 2.2));
-        } else if (u_grade < 2.5) {
-            // vibrant: the chroma round the luma, 1.25
-            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
-        } else if (u_grade < 3.5) {
-            // punch: aces then vibrant
-            g = pow(g, vec3(2.2));
-            g = Aces(g);
-            g = pow(g, vec3(1.0 / 2.2));
-            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = clamp(mix(vec3(l), g, 1.25), 0.0, 1.0);
-        } else if (u_grade < 4.5) {
-            // realism (1.2.5): a natural film's grade, plain to see at last - the contrast a real S-curve (the
-            // shadows pressed down, the mid-tones held, the highlights kept), the colours calmer the way film's
-            // dyes are, and a touch of the filmic shoulder so the brightest skies keep their shape. (1.2.3's
-            // 0.30 S-mix was near invisible: a bump of 0.02 on a mid grey. Now 0.55 of the curve, the saturation
-            // 0.88, the shoulder on the top.)
-            g = mix(g, g * g * (3.0 - 2.0 * g), 0.55);
-            g = Aces(g * 1.08) / Aces(vec3(1.08));
-            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = mix(vec3(l), g, 0.88);
-        } else {
-            // hdr (1.2.5): the HDR look, honestly tuned for an SDR panel - the exposure up enough to read (the
-            // shadows open, the mid-tones bright), the filmic shoulder compressing what would clip so the
-            // highlights keep their detail, and the colours stronger so the brightness does not wash them out.
-            // (1.2.3's 1.35 exposure over-brightened the mid-tones while the shoulder crushed the whites: a
-            // washed-out picture. Now 1.15, a gentler shoulder through ACES at the display's own white, and a
-            // real saturation lift.)
-            g = pow(g, vec3(2.2));
-            g = Aces(g * 1.15) / Aces(vec3(1.15));
-            g = pow(g, vec3(1.0 / 2.2));
-            float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-            g = clamp(mix(vec3(l), g, 1.18), 0.0, 1.0);
+    if (u_glow > 0.001) {
+        // (1.3.2) the player's ask: "decrease the threshold a bit like 40% less". The engine's own bright-pass
+        // knee lives inside the game's draw (addresses this project does not guess), so this glow is the app's
+        // own, in the SAME pass as the grade - no pass of its own, nine texture taps a fragment: a 3x3 ring of
+        // neighbours, each soft-thresholded at a knee 40% BELOW the engine's (~0.60 - 40% = 0.36), weighted
+        // gaussian-ish (centre 4, edge 2, corner 1), the brightness added back. The engine's own bloom still
+        // draws under it (the game's Bloom row); this lifts what the engine's knee left dark - the mid brights,
+        // a weapon's edge, a torch-lit wall. 0.18 is the strength at u_glow 1.0: a lift, not a wash.
+        vec3 glow = vec3(0.0);
+        float wsum = 0.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                float w = (i == 0 && j == 0) ? 4.0 : (i == 0 || j == 0) ? 2.0 : 1.0;
+                vec3 s = texture2D(u_tex, v_glow_at + vec2(float(i), float(j)) * u_glow_step).rgb;
+                float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
+                float knee = 0.36;
+                float bp = max(l - knee, 0.0) / max(1.0 - knee, 0.001);  // (soft: no hard edge)
+                glow += s * bp * w;
+                wsum += w;
+            }
         }
-        r = g;
+        r = clamp(r + glow * (u_glow * 0.18 / wsum), 0.0, 1.0);
+    }
+    if (u_grade > 0.5) {
+        // hd: a luma-only S-curve, the colour carried round the new luma so nothing shifts hue or chroma.
+        // mix(0.42) is the whole strength: enough to read as depth (a modern panel's look), gentle enough
+        // that no shadow crushes and no highlight clips that the game did not clip itself.
+        float l = dot(r, vec3(0.2126, 0.7152, 0.0722));
+        float s = l * l * (3.0 - 2.0 * l);          // the smoothstep S
+        float nl = mix(l, s, 0.42);
+        r = l > 0.0001 ? r * (nl / l) : r;          // the colour rides the luma's own ratio
     }
     return r;
 }
@@ -291,6 +284,7 @@ uniform float u_alpha;
 varying vec2 v_uv;
 %s
 void main() {
+    v_glow_at = v_uv;
     vec4 t = texture2D(u_tex, v_uv);
     gl_FragColor = vec4(Filter(t.rgb), t.a * u_alpha);
 }
@@ -348,6 +342,9 @@ void main() {
     float y = gl_FragCoord.y * u_yfix.x + u_yfix.y;
     float u = clamp(gl_FragCoord.x * u_affine.x + u_affine.y, 0.5, u_size.x - 0.5);
     float v = clamp(y * u_affine.z + u_affine.w, 0.5, u_size.y - 0.5);
+    // (1.3.2) this fragment's own place in the target, for the glow's neighbour taps: the same turn and
+    // flip the sample below takes (the bilinear branch's mapping, the texel branches' centre the same way)
+    v_glow_at = vec2(u_map.y + u_map.x - v, u_flip > 0.5 ? u_map.w - u_map.z + 1.0 + u : u_map.w + 1.0 - u) * u_inv;
     %sfloat n = u_map.x;
     vec3 c;
     if (v >= n + 0.5) {
@@ -563,6 +560,8 @@ TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0)
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
+        p.u_glow = glGetUniformLocation(p.program, "u_glow");
+        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
         p.u_ps1f = glGetUniformLocation(p.program, "u_ps1f");
     }
     return p;
@@ -598,6 +597,8 @@ TextureProgram MakeTextureProgram(bool external) {
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
+        p.u_glow = glGetUniformLocation(p.program, "u_glow");
+        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
     }
     return p;
 }
@@ -610,14 +611,16 @@ void SetFilterUniforms(GLint f0, GLint f1, GLint f2, GLint fg) {
     glUniform1f(fg, g_colour_matrix.gamma);
     // ([Graphics] ColourGrade) the filter's programs have u_grade; the others do not (-1, nothing set). A few calls a
     // frame: the location looked up once per program, cached
-    static GLint prog = 0, grade = -1;
+    static GLint prog = 0, grade = -1, glow = -1;
     GLint cur = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
     if (cur != prog) {
         prog = cur;
         grade = prog != 0 ? glGetUniformLocation(prog, "u_grade") : -1;
+        glow = prog != 0 ? glGetUniformLocation(prog, "u_glow") : -1;  // (1.3.2 the glow's strength)
     }
     if (grade >= 0) glUniform1f(grade, g_grade);
+    if (glow >= 0) glUniform1f(glow, g_glow);
 }
 
 bool HasExtension(const char* list, const char* name);
@@ -692,6 +695,8 @@ Ps1TextureProgram MakePs1TextureProgram(bool external, bool filter, int mode) {
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
+        p.u_glow = glGetUniformLocation(p.program, "u_glow");
+        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
     }
     return p;
 }
@@ -1554,10 +1559,21 @@ void DrawTarget(const SharedScreenView& view, const SDL_FRect& dst, int out_w, i
     glUniform2f(p.u_yfix, into_texture ? 1.0f : -1.0f, into_texture ? 0.0f : static_cast<float>(out_h));
     glUniform1f(p.u_alpha, alpha / 255.0f);
     SetLayoutUniforms(p, view, no_cut);
+    float inv_x = 1.0f / static_cast<float>(view.buffer_width), inv_y = 1.0f / static_cast<float>(view.buffer_height);
     if (cut_picture) {  // (the cut picture's texels: its own size, the upright one)
-        glUniform2f(p.u_inv, 1.0f / static_cast<float>(g_precut[slot].width), 1.0f / static_cast<float>(g_precut[slot].height));
+        inv_x = 1.0f / static_cast<float>(g_precut[slot].width);
+        inv_y = 1.0f / static_cast<float>(g_precut[slot].height);
+        glUniform2f(p.u_inv, inv_x, inv_y);
     }
-    if (colour) SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
+    if (colour) {
+        SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
+        // (1.3.2) the glow's neighbour taps: one upright texel in the target's coordinates. The target's own
+        // u_inv counts its texels; the layout's scale (u_map.x) says how many of them an upright texel spans.
+        // The cut picture's texels ARE the upright ones: its u_inv is the step whole (scale 1).
+        const float step_x = cut_picture ? inv_x : view.target_layout.scale * inv_x;
+        const float step_y = cut_picture ? inv_y : view.target_layout.scale * inv_y;
+        if (g_glow > 0.001f && p.u_glow_step >= 0) glUniform2f(p.u_glow_step, step_x, step_y);
+    }
     if (ps1 == 2) glUniform1f(p.u_ps1f, phase);
     // (SDL keeps its colour and texture coordinate arrays enabled: off for this draw, the colour one on again after)
     glDisableVertexAttribArray(1);
@@ -1617,6 +1633,13 @@ bool DrawTextureFiltered(const SharedScreenView& view, const SDL_FRect& dst, int
                 (view.source.y + view.source.h) / th);
     glUniform1f(p.u_alpha, alpha / 255.0f);
     SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
+    if (g_glow > 0.001f && p.u_glow_step >= 0) {
+        // (1.3.2) the glow's step: one upright texel in the texture's uv - the screen's texels of the
+        // texture (source.w of its width), then one of them (1/width, 1/height in uv)
+        const float kx = view.source.w / std::max(1.0f, static_cast<float>(view.width));
+        const float ky = view.source.h / std::max(1.0f, static_cast<float>(view.height));
+        glUniform2f(p.u_glow_step, kx / tw, ky / th);
+    }
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(2);
     glBindBuffer(GL_ARRAY_BUFFER, g_corners);
@@ -1672,7 +1695,14 @@ bool DrawTexturePs1(const SharedScreenView& view, const SDL_FRect& dst, int out_
     glUniform4f(p.u_ps1, tw, th, view.source.h / 240.0f, 0.0f);
     glUniform4f(p.u_ps1b, view.source.x, view.source.y, dst.w / view.source.w, dst.h / view.source.h);
     if (mode == 2) glUniform1f(p.u_ps1f, phase);
-    if (colour) SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
+    if (colour) {
+        SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
+        if (g_glow > 0.001f && p.u_glow_step >= 0) {  // (1.3.2 the glow's step, as DrawTextureFiltered's)
+            const float kx = view.source.w / std::max(1.0f, static_cast<float>(view.width));
+            const float ky = view.source.h / std::max(1.0f, static_cast<float>(view.height));
+            glUniform2f(p.u_glow_step, kx / tw, ky / th);
+        }
+    }
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(2);
     glBindBuffer(GL_ARRAY_BUFFER, g_corners);
@@ -1731,14 +1761,10 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
     g_ps1_mode = mode;
 }
 
-// The grade a name says ([Graphics] ColourGrade = off|aces|vibrant|punch|realism|hdr, as kFilterCode's u_grade numbers it)
+// The grade a name says ([Graphics] ColourGrade = off|hd, as kFilterCode's u_grade numbers it; 1.3.2: the
+// five colour-shifting grades are one HD grade - every old name maps to it, so a saved ini just turns HD on)
 static float GradeOf(const char* grade) {
-    return !strcasecmp(grade, "aces") ? 1.0f
-           : !strcasecmp(grade, "vibrant") ? 2.0f
-           : !strcasecmp(grade, "punch")   ? 3.0f
-           : !strcasecmp(grade, "realism") ? 4.0f
-           : !strcasecmp(grade, "hdr")     ? 5.0f
-                                           : 0.0f;
+    return strcasecmp(grade, "off") ? 1.0f : 0.0f;
 }
 
 void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
@@ -1755,12 +1781,24 @@ void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
     if (!std::memcmp(&colour, &g_colour, sizeof colour) && want == g_grade) return;
     if (want != g_grade) {
         g_grade = want;
-        std::fprintf(stderr, "[Info] App: the colour grade %s\n", want > 4.5f ? "hdr" : want > 3.5f ? "realism"
-                                       : want > 2.5f ? "punch" : want > 1.5f ? "vibrant" : want > 0.5f ? "aces" : "off");
+        std::fprintf(stderr, "[Info] App: the colour grade %s\n", want > 0.5f ? "hd (luma contrast only, no colour shift)" : "off");
     }
     g_colour = colour;
-    g_colour_on = !colour_neutral(&colour) || g_grade > 0.5f;
+    // (1.3.2) the glow turns the filter's programs on too: a glow with a neutral colour matrix and no grade
+    // still needs them (the rows stay neutral - only the glow's taps do anything)
+    g_colour_on = !colour_neutral(&colour) || g_grade > 0.5f || g_glow > 0.001f;
     if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
+}
+
+// (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, the player's "decrease the threshold
+// a bit like 40% less": the strength of the app's own glow pass (kFilterCode's u_glow), 0 off. Called when
+// the game's Bloom row changes (the glow rides the row: on with it, off without it) and from the settings
+// panel's own row when one exists. The engine's own bloom keeps drawing under it whatever this says.
+void shared_screens_set_glow(float strength) {
+    const float want = std::clamp(strength, 0.0f, 2.0f);
+    if (want == g_glow) return;
+    g_glow = want;
+    std::fprintf(stderr, "[Info] App: the low-threshold glow %s\n", want > 0.001f ? "on (the knee 40% below the engine's own)" : "off");
 }
 
 void shared_screens_draw_upright(SharedScreenView& view, int w, int h) {

@@ -78,6 +78,9 @@ void shared_screens_set_colour(const ColourAdjust& colour, const char* grade = n
 // PS1's shimmer, after the colour filter; `sharp` alone (Low-end mode's Brick) its pixels sharp. Both false: the screens are
 // drawn as before.
 void shared_screens_set_ps1(bool filter, bool sharp);
+// (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow (0 off, 1 the strength the Bloom row
+// gives it): kFilterCode's u_glow - a 3x3 bright-pass ring added in the screens' own draw, no pass of its own
+void shared_screens_set_glow(float strength);
 // FastTopScreen ([Graphics], off as the app comes): a top screen the window shows at another size than its picture's is
 // scaled by the GPU's own filter from a picture cut once (shared_screens.cpp kPrecutLinearFragment): much lighter on a
 // weak GPU (2x on a 720-line screen), its colours by 1 or 2 off in places. Off: as 1.0.1.1.

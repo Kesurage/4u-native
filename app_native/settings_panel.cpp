@@ -227,7 +227,7 @@ struct Draft {
     std::string number_size = "medium", number_colour = "white";  // ([Graphics] DamageNumberSize / DamageNumberColour)
     std::string number_style = "wilds";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; wilds, 1.1: the default)
     std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
-    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|aces|vibrant|punch|realism|hdr, 1.1: shared_screens.cpp)
+    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|hd; 1.3.2: one grade, the old names map to it)
     // (1.2.4) the engine's bloom rows are gone (the tone never reached the picture, the drawn-by chain never drew):
     // the Bloom switch alone remains, mh4u.ini's own bloom row
     // mh4u-app.ini (app_settings.h)
@@ -3850,12 +3850,17 @@ void rows_graphics_35(std::vector<Row>& r) {
         "aplica al momento. El renderizador dibuja la cadena del motor a la resolución propia de la "
         "3DS - los búferes del resplandor una escala interna arriba de la de la consola - así que su "
         "costo es una fracción del que era; apagado sigue siendo más nítido y más rápido.");
-    static const char* const GRADE_KEYS[] = {"off", "aces", "vibrant", "punch", "realism", "hdr"};
-    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"), index_of(GRADE_KEYS, 6, c.colour_grade),
-               {tr("Off"), "ACES", en_es("Vibrant", "Vibrante"), en_es("Punch", "Impacto"), en_es("Realism", "Realismo"), "HDR"},
+    // (1.3.2) the five colour-shifting grades are ONE HD grade: the player's word on them - "it is just
+    // extra colors we don't want that, we want a more hd look". HD touches the luma alone (a modern
+    // panel's contrast); no hue, no saturation, no white point ever moves. A saved ini's old grade name
+    // (aces, vibrant, punch, realism, hdr) turns HD on, so nobody's setting breaks.
+    static const char* const GRADE_KEYS[] = {"off", "hd"};
+    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"),
+               strcasecmp(c.colour_grade.c_str(), "off") && !c.colour_grade.empty() ? 1 : 0,
+               {tr("Off"), en_es("HD", "HD")},
                [](int v) { s.draft.colour_grade = GRADE_KEYS[v]; }, "ColourGrade");
-    r.back().help = en_es("A colour grade over the game's two screens, as a film would grade them: ACES, the filmic tone curve (softer highlights, richer shadows); Vibrant, the colours stronger without the whites shifting; Punch, both; Realism, a natural film's look - a gentle contrast curve, the shadows lifted a touch, the colours a hair calmer; HDR, the HDR look - the exposure up and the highlights compressed with their detail kept (this phone's panel is SDR, so an HDR picture cannot leave it as it is: the look is the tone map). It applies at once, over the colour sliders below when they are on.",
-                          "Un etalonaje sobre las dos pantallas del juego, como lo haría una película: ACES, la curva de tono fílmica (luces más suaves, sombras más ricas); Vibrante, los colores más fuertes sin que se muevan los blancos; Impacto, ambos; Realismo, el aspecto de una película natural - una curva de contraste suave, las sombras un poco levantadas, los colores un pelo más calmados; HDR, el aspecto HDR - la exposición arriba y las luces comprimidas conservando su detalle (el panel de este teléfono es SDR, así que una imagen HDR no puede salir de él tal cual: el aspecto es el mapa de tono). Se aplica al momento, sobre los deslizadores de color de abajo cuando están encendidos.");
+    r.back().help = en_es("HD: contrast only - a modern panel's look, the shadows pressed and the highlights held, the colour untouched (no hue shift, no saturation change, no tint). The old grades (ACES, Vibrant, Punch, Realism, HDR) each shifted colour in their own way; this one adds depth and nothing else. It applies at once. Note: the Colour sliders below (Brightness, Contrast, Saturation...) also shift colour - for the plain HD look the game draws, set them to their middle (0).",
+                          "HD: solo contraste - el aspecto de un panel moderno, las sombras apretadas y las luces conservadas, el color sin tocar (sin cambio de tono, ni de saturación, ni tinte). Los etalonajes viejos (ACES, Vibrante, Impacto, Realismo, HDR) cambiaban el color cada uno a su manera; este añade profundidad y nada más. Se aplica al momento. Nota: los deslizadores de color de abajo (Brillo, Contraste, Saturación...) también cambian el color - para el aspecto HD puro que dibuja el juego, ponlos en su punto medio (0).");
     if (c.fsr1) {
         // (1.1.4) capped at 95: the player's 100 (the row's old top) is RCAS at its full strength, and the
         // over-sharpening rings - a bright and a dark line along every wall's edge, their "line shadows"
@@ -7728,6 +7733,11 @@ void settings_panel(bool* open) {
 #ifndef __ANDROID__
     pc_hdr_preview((*open ? s.draft : s.saved).pc.hdr_brightness, (*open ? s.draft : s.saved).pc.hdr_highlights);
 #endif
+    {  // (1.3.2) the low-threshold glow follows the Bloom row at once (the draft's while the panel is open,
+        // the saved one after): the glow rides the row - on with it, off without it
+        const Draft& now = *open ? s.draft : s.saved;
+        shared_screens_set_glow(is_on(now.bloom) ? 1.0f : 0.0f);
+    }
     {  // (PS1 style on the top screen: the PS1 filter and Brick's sharp pixels, the same)
         const Draft& now = *open ? s.draft : s.saved;
         shared_screens_set_ps1(now.ps1_filter, now.low_end == LOW_END_BRICK);

@@ -2,6 +2,44 @@
 
 [Español más abajo](#español)
 
+## 1.3.2-g100
+
+Four things, each from your words.
+
+- **The calculation - fixed at the counter's root.** The game books each
+  frame's hits in per-region counters and CLEARS them when the frame is done;
+  1.2.12 read them as a running total (a diff against the last frame), which
+  is only right while the previous frame was zero. Two hits on the same part
+  in consecutive frames - Wyvern's Fire's four blasts, a lance's pokes, a
+  dual blade's spam - showed the DIFFERENCE between bookings, or nothing when
+  two equal hits cancelled. That was your "calculation is a bit off". The
+  read now runs per GAME frame (the game's own frame counter owns it, so
+  frame generation never double-shows a hit) and takes the fresh values; the
+  health cross-check stays as the arbiter, so nothing can invent a number.
+- **The numbers - more reactive.** The pop is bigger and quicker: 1.6x over
+  0.10 s with a cubic ease-out (was 1.45x over 0.12 s, quadratic) - most of
+  the motion lands inside the first 40 ms, which is what reads as snap. The
+  fade holds full longer then leaves sharp (squared tail from 78% of its
+  life), and the crit brackets close in the same beat (0.12 s, was 0.15).
+  Rise, stack and size ladder unchanged.
+- **Bloom - the threshold 40% lower, our own glow.** The engine's bright-pass
+  knee lives inside the game's own draw at addresses this project does not
+  guess, so the glow is the app's own, drawn in the same pass as the screens'
+  final present (no extra pass, nine taps a fragment): a 3x3 ring of
+  neighbours, each soft-thresholded at a knee 40% BELOW the engine's own,
+  added back gently. The mid brights - a weapon's edge, a torch-lit wall -
+  now glow where the engine's knee left them dark. It rides the game's Bloom
+  row: on with it, off without it, live in the settings menu.
+- **Colour grade - one HD grade, nothing that shifts colour.** Your word on
+  the old list: "it is just extra colors we don't want that, we want a more
+  hd look". ACES bleached saturation, Vibrant/Punch pumped chroma, Realism
+  paled the dyes, HDR lifted exposure - all gone. HD is a luma-only S-curve
+  (a modern panel's contrast) with the colour carried round the new luma, so
+  no hue, no saturation, no white point ever moves. Old saved grades map to
+  HD, so nothing breaks. NOTE: your [Colour] rows (Saturation 16, Contrast
+  14) also shift colour - for the plain HD look, set them to 0 in Graphics &
+  Audio > Colour.
+
 ## 1.3.1-g100
 
 Your spec, drawn exactly as you wrote it - and the PNGs are gone.
@@ -1446,6 +1484,50 @@ MH4U for Android is free. Only the links khorne-hub gives are official: if you g
 came with ads, it isn't the official one. Check the APK's SHA-256 against the release's `.sha256` file.
 
 ## Español
+
+## 1.3.2-g100
+
+Cuatro cosas, cada una de tus palabras.
+
+- **El cálculo - arreglado en la raíz del contador.** El juego anota los
+  golpes de cada fotograma en contadores por región y los LIMPIA cuando el
+  fotograma termina; 1.2.12 los leía como un total acumulado (una diferencia
+  contra el fotograma anterior), lo cual solo es correcto mientras el
+  fotograma anterior era cero. Dos golpes a la misma parte en fotogramas
+  consecutivos - las cuatro ráfagas del Fuego de Wyvern, los empujones de la
+  lanza, el spam de espadas dobles - mostraban la DIFERENCIA entre anotaciones,
+  o nada cuando dos golpes iguales se cancelaban. Eso era tu "el cálculo está
+  un poco mal". La lectura ahora corre por fotograma DEL JUEGO (el contador de
+  fotogramas del propio juego la controla, así que la generación de imágenes
+  nunca muestra un golpe dos veces) y toma los valores frescos; la
+  verificación contra la salud sigue como árbitro, así que nada puede inventar
+  un número.
+- **Los números - más reactivos.** El pop es más grande y más rápido: 1.6x en
+  0,10 s con ease-out cúbico (antes 1.45x en 0,12 s, cuadrático) - la mayor
+  parte del movimiento cae en los primeros 40 ms, que es lo que se lee como
+  chispa. El desvanecido se mantiene lleno más tiempo y se va cortante (cola
+  cuadrada desde el 78% de su vida), y los corchetes del crítico cierran en
+  el mismo pulso (0,12 s, antes 0,15). Subida, pila y escalera de tamaños sin
+  cambios.
+- **Bloom - el umbral 40% más bajo, nuestro propio resplandor.** El umbral
+  del motor vive dentro del propio dibujo del juego, en direcciones que este
+  proyecto no adivina, así que el resplandor es de la app, dibujado en el
+  mismo pase que la presentación final de las pantallas (sin pase extra, nueve
+  tomas por fragmento): un anillo 3x3 de vecinos, cada uno con un umbral
+  suave 40% POR DEBAJO del del motor, añadido con suavidad. Los brillos
+  medios - el filo de un arma, una pared a la luz de una antorcha - ahora
+  resplandecen donde el umbral del motor los dejaba oscuros. Va con la fila
+  Bloom del juego: encendido con ella, apagado sin ella, en vivo en el menú.
+- **Etalonaje de color - un solo etalonaje HD, nada que desplace el color.**
+  Tu palabra sobre la lista vieja: "solo son colores extra que no queremos,
+  queremos un aspecto más HD". ACES lavaba la saturación, Vibrante/Impacto
+  bombeaba el croma, Realismo palidecía los tintes, HDR subía la exposición -
+  todo fuera. HD es una curva S solo en la luma (el contraste de un panel
+  moderno) con el color llevado alrededor de la nueva luma, así que ningún
+  tono, ninguna saturación, ningún punto blanco se mueve. Los etalonajes
+  viejos guardados se mapean a HD, así que nada se rompe. NOTA: tus filas de
+  [Colour] (Saturación 16, Contraste 14) también desplazan color - para el
+  aspecto HD puro, ponlas en 0 en Gráficos y audio > Color.
 
 ## 1.3.1-g100
 
