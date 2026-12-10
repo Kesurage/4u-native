@@ -837,8 +837,23 @@ void Frame(RCtx* ctx) {
             if (d.number.crit >= -1 && d.number.crit <= 1) ++crit_counts[d.number.crit + 1];
             if (run != nullptr) {
                 run->number.value += d.number.value, run->number.hits++, run->number.last_ns = now;
-                run->number.kind = d.number.kind, run->number.scale = d.number.scale;  // (1.1.2: the run's last hit says)
-                run->number.crit = d.number.crit;  // (1.1.3: the run's last hit's crit too - the star rides the number)
+                // (1.3.11) the run's colour is its STRONGEST hit so far, not its last: 1.1.2 let every
+                // new hit repaint the whole merged number, so a gold weak-spot run snapped WHITE the
+                // moment one plain body hit joined it - mid-flight, on the phone, the number read as
+                // "wrong in color" and "visual glitches". The kinds rank: the game's own step says its
+                // word always, shelling orange and a weak part's gold say theirs when any hit of the
+                // run had them, and a plain hit never DEMOTES what the run already said. The crit
+                // mark keeps its own rule (the LAST hit's roll - a roll is one hit's, and the mark
+                // rides the number's edge, not its body).
+                auto rank = [](u8 k) {
+                    if (k == kHitStatus) return 4;   // the game's own step: its word always wins
+                    if (k == kHitFixed) return 3;     // shelling: orange says what the run is
+                    if (k == kHitWeak) return 2;      // a weak part: gold
+                    return k == kHitHard ? 0 : 1;    // plain white over hard-part grey
+                };
+                if (rank(d.number.kind) > rank(run->number.kind)) run->number.kind = d.number.kind;
+                run->number.scale = std::max(run->number.scale, d.number.scale);  // (the biggest hit sizes it)
+                run->number.crit = d.number.crit;  // (1.1.3: the last hit's roll rides the number)
             } else if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(d.world[0] + d.world[1] + d.world[2])) {
                 if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());
                 dealt.push_back(d);

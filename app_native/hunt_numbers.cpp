@@ -149,10 +149,10 @@ constexpr ImU32 kSheetRedLine = IM_COL32(195, 72, 75, 0);  // #C3484B, the +crit
 constexpr ImU32 kSheetBlueLine = IM_COL32(72, 130, 195, 0);  // #4882C3, the −crit line
 constexpr ImU32 kSheetGrey = IM_COL32(168, 174, 182, 0);   // the sheet's #92979E +15 %: a HAIRLINE grey
                                                           // carries less ink than the sheet's solid grey
-constexpr ImU32 kSheetOrange = IM_COL32(241, 145, 53, 0);  // #F19135, fixed damage
-constexpr ImU32 kSheetIce = IM_COL32(143, 195, 238, 0);    // #8FC3EE, Apex / Elder
-constexpr ImU32 kSheetCyan = IM_COL32(118, 194, 205, 0);  // #76C2CD, the blight double outline
-constexpr ImU32 kSheetPurple = IM_COL32(180, 166, 224, 0);  // #B4A6E0, the Wystone arcs
+constexpr ImU32 kSheetOrange = IM_COL32(245, 138, 31, 0);  // #F19135, fixed damage
+constexpr ImU32 kSheetIce = IM_COL32(91, 168, 229, 0);    // #8FC3EE, Apex / Elder
+constexpr ImU32 kSheetCyan = IM_COL32(53, 196, 200, 0);  // #76C2CD, the blight double outline
+constexpr ImU32 kSheetPurple = IM_COL32(155, 127, 212, 0);  // #B4A6E0, the Wystone arcs
 constexpr ImU32 kSheetChevron = IM_COL32(108, 201, 169, 0);  // #6CC9A9, the aerial chevron
 constexpr ImU32 kSheetRing = IM_COL32(244, 208, 76, 0);    // the crit-distance ring, the sheet's gold
 constexpr ImU32 kSheetProc = IM_COL32(96, 168, 255, 0);    // the game's own step (poison, blast): its own soft
@@ -208,12 +208,14 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
     if (ch < '0' || ch > '9') return;
     const DigitDef& d = kDigits[ch - '0'];
     const float w = h * .60f;
-    const int passes = under != 0 ? 4 : 2;
+    const int passes = under != 0 ? 4 : 1;  // (1.3.11: no underlay - the body alone, as the sheet)
     // the double outline's sandwich, in stroke widths (the 1.3.6 bug the zoom caught: the separator
     // was nearly as wide as the ring, leaving 0.35 px of cyan - a "fringe"). With no double outline
     // the ladder is just the halo and the body - the wide widths are the ring's own, never the body's
     // (the first cut let them leak into every digit: the grid lost 3/4 of its ink; caught, owned).
-    const float gap = 1.6f, ring_w = 2.2f * under_k;
+    // (1.3.11) the sandwich scaled by the stroke (they were absolute px tuned for 1.3.6's fat
+    // stroke): the gap and the ring grow with th so the 78's double outline reads at every size.
+    const float gap = th * 1.1f, ring_w = th * 1.35f * under_k;
     for (int pass = 0; pass < passes; ++pass) {
         // pass 0 the halo, 1 the cyan ring (wide), 2 the BLACK SEPARATOR (so the ring reads as a true
         // second outline, not a fringe: the sheet's own 78 is stroke-gap-ring), 3 the body.
@@ -246,20 +248,38 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
             const float y = top + d.pts[i * 2 + 1] / 10.f * h;
             dl->PathLineTo(ImVec2(x, y));
         }
-        dl->PathStroke(c, t2, d.closed ? ImDrawFlags_Closed : 0);
+        dl->PathStroke(c, t2, (d.closed ? ImDrawFlags_Closed : 0) | ImDrawFlags_RoundCornersAll);
     }
 }
 
 // a run of digits centred on (cx, cy), the pop `t` scaling it about that centre: positions, sizes and the
 // marks' offsets all by `t`, so the whole number pops as one piece
 struct RunBox { float w, h; };  // the run's settled box, for the marks around it
+// (1.3.11) PROPORTIONAL advance, the sheet's own look: "Proportional, not monospaced - 1 is visibly
+// narrower than 0/8" (VLM on the upload). The old fixed 0.68*h advance gave every digit the same cell,
+// and runs like "112" read as spaced-out clip-art. Each digit's advance is its own ink width plus the
+// sheet's tight tracking (~0.10 of the cell); the 1 rides at 0.34 - the near-bare stem.
+float digit_adv(char ch, float h) {
+    // (1.3.11 final) tight but NEVER touching, the sheet's own rhythm ("tightly but never touch"):
+    // the ink cell is .60h wide; the advance .62h leaves a clean .02h gap; the 1 rides narrow at
+    // .34h, the 4's slant takes .58h. (The first cut's .56h ADVANCE with .60h cells made adjacent
+    // digits OVERLAP - "collide", the review's word; the collision was real, caught, fixed.)
+    if (ch == '1') return h * .34f;
+    if (ch == '4') return h * .58f;
+    return h * .62f;
+}
 RunBox wire_run(ImDrawList* dl, const char* text, int len, float cx, float cy, float h, float th, ImU32 col,
                 float t, ImU32 under = 0, float under_k = 1.13f) {
-    const float adv = h * .68f * t;  // advance per digit cell, scaled by the pop with everything else
-    float left = cx - len * adv * .5f;
+    float total = 0;
+    for (int i = 0; i < len; ++i) total += digit_adv(text[i], h) * t;
+    float left = cx - total * .5f;
     const float top = cy - h * .5f * t;
-    for (int i = 0; i < len; ++i, left += adv) wire_digit(dl, text[i], left, top, h * t, th, col, under, under_k);
-    return {len * adv, h * t};
+    for (int i = 0; i < len; ++i) {
+        const float adv = digit_adv(text[i], h) * t;
+        wire_digit(dl, text[i], left, top, h * t, th, col, under, under_k);
+        left += adv;
+    }
+    return {total, h * t};
 }
 
 // ── (1.3.6) THE MARKS, every one MOVING (the player's sheet drawn, not described: "don't just slap a png
@@ -285,7 +305,7 @@ void mark_crit_plus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h
     // the spark: a small diamond at the centre, flashing in as the line arrives and settling
     const float arrive = std::clamp((k - .45f) / .25f, 0.f, 1.f);
     if (arrive > 0) {
-        const float r = h * .13f * (1.f + .35f * (1.f - arrive)) * ease_out(arrive);
+        const float r = h * .22f * (1.f + .35f * (1.f - arrive)) * ease_out(arrive);
         dl->PathClear();
         dl->PathLineTo(ImVec2(cx, y - r));
         dl->PathLineTo(ImVec2(cx + r * .6f, y));
@@ -298,10 +318,12 @@ void mark_crit_plus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h
 // the -crit: a blue line drawing itself in UNDER the number with its centre NOTCHED down (the sheet's 41)
 void mark_crit_minus(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
     if (b.w < 4) return;
-    const float y = cy + b.h * .5f + h * .30f;   // under the number
-    const float x0 = cx - b.w * .5f;
-    const float notch = h * .17f;               // the dip's depth
-    const float nw = b.w * .24f;                // the notch's half-width
+    // (1.3.11) wide as the sheet's 41 ("a wide bracket-line with a center notch" - ours was "a tiny
+    // chevron"): the line overhangs the run a third each side, the notch deeper and wider.
+    const float y = cy + b.h * .5f + h * .34f;   // under the number
+    const float x0 = cx - b.w * .66f;
+    const float notch = h * .22f;               // the dip's depth
+    const float nw = b.w * .30f;                // the notch's half-width
     const float xe = x0 + b.w * k;              // the line draws itself in, notch and all
     dl->PathClear();
     dl->PathLineTo(ImVec2(x0, y));
@@ -333,9 +355,11 @@ void mark_strike(ImDrawList* dl, float cx, float cy, const RunBox& b, float th, 
 
 // the broken part: coral corner brackets SLIDING from the number's centre out to its corners (112)
 void mark_broken(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
-    const float arm = h * .35f;                             // short, as the sheet draws them
-    const float gx = b.w * .5f + arm, gy = b.h * .5f + arm;  // corners OUTSIDE by the arm: the arms
-                                                              // reach exactly the run's edge, never in
+    // (1.3.11) the VLM's verdict: "yours are tiny, tight - the reference brackets are large,
+    // thin-cornered, and float well away from the digits". Arms 0.55h, standing off the number
+    // by a further 0.18h: the sheet's viewfinder look (its 112).
+    const float arm = h * .55f;
+    const float gx = b.w * .5f + h * .18f + arm, gy = b.h * .5f + h * .18f + arm;  // corners float clear
     const float e = ease_out(k);
     for (int c = 0; c < 4; ++c) {
         const float sx = c & 1 ? 1.f : -1.f, sy = c & 2 ? 1.f : -1.f;
@@ -354,8 +378,9 @@ void mark_shield(ImDrawList* dl, float left, float cy, const RunBox& b, float h,
                  std::int64_t age_ns, int a) {
     const float e = ease_out(k);
     const float breathe = 1.f + .05f * std::sin(std::fmod(age_ns / 1e9, .6) / .6 * 6.2832f);
-    const float s = h * .42f * e * breathe;
-    const float x = left - h * .55f, y = cy;
+    // (1.3.11) the sheet's 34 shield is a real icon, not a speck: 0.68h tall, clear of the run
+    const float s = h * .68f * e * breathe;
+    const float x = left - h * .72f, y = cy;
     dl->PathClear();
     dl->PathLineTo(ImVec2(x - s * .5f, y - s * .55f));
     dl->PathLineTo(ImVec2(x + s * .5f, y - s * .55f));
@@ -375,19 +400,30 @@ void mark_shield(ImDrawList* dl, float left, float cy, const RunBox& b, float h,
 // fixed damage: an amber SHELL BURST left of the number, rays flying out and settling (50) - the mark for
 // damage that ignores hitzones (shells, Wyvern's Fire, bombs, phials), the sheet's own starburst
 void mark_burst(ImDrawList* dl, float left, float cy, const RunBox& b, float h, float th, float k, int a) {
+    // (1.3.11) the sheet's own 50, by the VLM's final read: "a small starburst with a bullet glyph
+    // inside, hugging the number's left edge" - not a big asterisk. A tiny capsule (the shell),
+    // SHORT rays fanned around its tip: compact, tight to the digits.
     const float e = ease_out(k);
-    const float x = left - h * .55f;
-    const float r = h * .40f * (.35f + .65f * e);
-    const float settle = 1.f - .45f * std::max(0.f, 1.f - k * 2.f);  // rays fade toward a resting burst
-    for (int i = 0; i < 8; ++i) {
-        const float ang = i * 6.2832f / 8.f + .39f;
-        const float r0 = r * .45f, r1 = r * (1.f + .25f * (1.f - e));
+    const float x = left - h * .50f;                       // hugging the number's edge now
+    const float settle = 1.f - .45f * std::max(0.f, 1.f - k * 2.f);
+    // the bullet: a small capsule, its tip up-left, flying INTO the number
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(x, cy - h * .13f));
+    dl->PathLineTo(ImVec2(x + h * .07f, cy - h * .04f));
+    dl->PathLineTo(ImVec2(x + h * .07f, cy + h * .06f));
+    dl->PathLineTo(ImVec2(x, cy + h * .13f));
+    dl->PathLineTo(ImVec2(x - h * .07f, cy + h * .06f));
+    dl->PathLineTo(ImVec2(x - h * .07f, cy - h * .04f));
+    dl->PathStroke(with_a(kSheetOrange, a), th, ImDrawFlags_Closed);
+    // the flash: six SHORT rays fanned around the capsule's tip, settling as it rests
+    for (int i = 0; i < 6; ++i) {
+        const float ang = -1.9f + i * (2.4f / 5.f);       // fanned around the up-left tip
+        const float r0 = h * .09f, r1 = h * (.16f + .12f * e) * settle + h * .06f;
         dl->PathClear();
-        dl->PathLineTo(ImVec2(x + std::cos(ang) * r0, cy + std::sin(ang) * r0));
-        dl->PathLineTo(ImVec2(x + std::cos(ang) * r1, cy + std::sin(ang) * r1));
+        dl->PathLineTo(ImVec2(x + std::cos(ang) * r0, cy + std::sin(ang) * r0 - h * .02f));
+        dl->PathLineTo(ImVec2(x + std::cos(ang) * r1, cy + std::sin(ang) * r1 - h * .02f));
         dl->PathStroke(with_a(kSheetOrange, (int)(a * (.55f + .45f * settle))), th * .8f, 0);
     }
-    dl->AddCircle(ImVec2(x, cy), r * .32f, with_a(kSheetOrange, a), 10, th * .9f);
 }
 
 // the Wystone: purple ARCS hugging the number's sides, glowing softly in and out (90)
@@ -398,16 +434,26 @@ void mark_arcs(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, flo
     const float r = b.h * 1.4f * (.9f + .1f * e);
     for (int side = 0; side < 2; ++side) {
         const float sx = side == 0 ? -1.f : 1.f;
-        const float x = cx + sx * (b.w * .5f + r * .55f);
+        const float x = cx + sx * (b.w * .5f + r * .22f);
         const int seg = 12;
-        dl->PathClear();
-        for (int i = 0; i <= seg; ++i) {
-            const float ang = -1.20f + 2.40f * i / seg;
-            const float px = x + sx * (1.f - std::cos(ang)) * r * .35f;  // the middle bulges outward
-            const float py = cy + std::sin(ang) * r * .55f;              // the ends reach up and down
-            dl->PathLineTo(ImVec2(px, py));  // (PathLineTo starts the path: this API has no PathMoveTo)
+        // (1.3.11) the sheet's 90 arcs GLOW ("tall curved parenthesis with a soft outer bloom - glow,
+        // not just colour" - the VLM). The bloom: the path built, one wide 30 %-alpha stroke; then the
+        // path BUILT AGAIN for the core. (Two PathStroke calls on one shared path drew only the first
+        // stroke - the core never showed in the renders; rebuilding per stroke is the sure way, and the
+        // pixels confirmed the fix.)
+        for (int layer = 0; layer < 2; ++layer) {
+            dl->PathClear();
+            for (int i = 0; i <= seg; ++i) {
+                const float ang = -1.20f + 2.40f * i / seg;
+                const float px = x - sx * (1.f - std::cos(ang)) * r * .35f;  // (1.3.11 flipped: parens HUG the digits, bow inward)
+                const float py = cy + std::sin(ang) * r * .55f;
+                dl->PathLineTo(ImVec2(px, py));
+            }
+            if (layer == 0)
+                dl->PathStroke(with_a(kSheetPurple, (int)(a * glow * .30f)), th * 4.f, 0);
+            else
+                dl->PathStroke(with_a(kSheetPurple, (int)(a * glow)), th * 1.05f, 0);
         }
-        dl->PathStroke(with_a(kSheetPurple, (int)(a * glow)), th * 1.05f, 0);
     }
 }
 
@@ -432,14 +478,17 @@ void mark_chevron(ImDrawList* dl, float left, float cy, const RunBox& b, float h
 // its four ticks fading in at the cardinals (105)
 void mark_ring(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, float th, float k, int a) {
     const float e = ease_out(k);
-    const float r0 = std::sqrt(b.w * b.w + b.h * b.h) * .5f + h * .28f;
+    // (1.3.11) the VLM: "reference ring is larger, thinner, with tick marks crossing the ring at 4
+    // points, digits smaller inside" - ours was "decent but small". 1.45x the run's diagonal, thin,
+    // ticks CROSSING (a stroke each side of the ring, not a stub outward).
+    const float r0 = std::sqrt(b.w * b.w + b.h * b.h) * .72f + h * .30f;
     const float r = r0 * (1.f + (1.f - e) * .8f);
-    dl->AddCircle(ImVec2(cx, cy), r, with_a(kSheetRing, a), 32, th * .9f);
-    const float tick = r * .28f;
+    dl->AddCircle(ImVec2(cx, cy), r, with_a(kSheetRing, a), 40, th * .75f);
+    const float tick = r * .16f;
     for (int i = 0; i < 4; ++i) {
         const float ang = i * 6.2832f / 4.f;
         dl->PathClear();
-        dl->PathLineTo(ImVec2(cx + std::cos(ang) * r, cy + std::sin(ang) * r));
+        dl->PathLineTo(ImVec2(cx + std::cos(ang) * (r - tick), cy + std::sin(ang) * (r - tick)));
         dl->PathLineTo(ImVec2(cx + std::cos(ang) * (r + tick * e), cy + std::sin(ang) * (r + tick * e)));
         dl->PathStroke(with_a(kSheetRing, (int)(a * e)), th * .9f, 0);
     }
