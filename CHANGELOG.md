@@ -2,6 +2,91 @@
 
 [Español más abajo](#español)
 
+## 1.3.15-g100
+
+The 'does not work' owned, the fake replaced, the port made real.
+
+- **The bug, found and said plainly**: the 1.3.14 toggle only ever ran inside the SGSR upscale
+  path. Your default (Upscale = FSR 1) never reached it - the switch did nothing at your
+  settings. The chain now runs on EVERY path: fused into FSR 1's EASU pass (the default),
+  fused into SGSR (as before), and added in place with one full-size pass when no scaler runs
+  (smooth, native). The toggle does something at every setting now.
+- **The algorithm, replaced with a real port**: the colour-only chain of 1.3.14 is superseded
+  by a CRCGI-derived chain - CRCGI being the one GI shader on your list that is licensed to
+  port (its author's honour-based licence: "use anything you want from this project to further
+  your own projects"; the file's header and THIRD_PARTY_NOTICES carry the credit). No line of
+  its code ships: what ports is the ALGORITHM - the deterministic fixed probe structure of its
+  ProbeTableCore (the property you named: no random rays, no noise, no temporal history needed
+  for stability), the plane-fit geometry reconstruction of its PS_Prep, the facing term of its
+  ProbeWeight (a tap lends only insofar as its fitted surface faces the receiver), and the
+  sky-chroma law of its SkyStateCalc.
+- **Proven on the bench, twice over**: the same four laws as 1.3.14, held - the wall beside
+  the lava takes orange decaying over ~40 px (41/255 at the edge: wider and stronger than
+  1.3.14's 22), the cool aura lights its floor (B 18/255), the lava itself gains exactly 0.0,
+  smooth (no rims, no rings) - and the independent visual review that failed 1.3.14's proof
+  twice now passes all four questions ("fades smoothly over a wide span, no stairs or slab
+  edges; halo a clean smooth gradient; band-free in the darks; emitters match exactly").
+- **The licences, researched from the files**: CRCGI - honour-based, portable (ported, with
+  credit). jebbyk's SSRT - AGPL-3.0, compatible if ever needed. AlucardDH's DH_UBER_RT -
+  GPL-2.0 v2-only, NOT combinable with this GPLv3 port (its headers carry no "or later").
+  ZenteonFX - the AGNYA licence, all rights reserved: not portable. RadiantGI - CC BY-ND: not
+  portable. The ReShade core injector itself is BSD-3 and was never the blocker; the shader
+  packs' own terms are what decide, and each was read from its own file this time.
+- **What is still not here, said plainly**: the DEPTH. The CRCGI chain carries a depth term
+  (u_depth_on) but the frame's depth buffer is not yet published beside the picture - the
+  geometry reconstruction runs on the light's own luma field until the depth twin ships. The
+  twin (the 3DS's D24S8 published as an R8 shared image at the same hand-over the colour
+  picture takes, with its own lifecycle: holders, release, acquire) is designed and is the
+  next work; until then nothing pretends to be depth-aware. The Winlator-style core selector
+  stands as 1.3.14 said it: the game renderer is Vulkan-only by design.
+- Khrone re-verified: on his 1.0.2.7 tip, zero commits behind.
+
+## Espanol (1.3.15)
+
+El 'no funciona' asumido, lo falso reemplazado, el porte hecho real.
+
+- **El error, encontrado y dicho claro**: el interruptor de la 1.3.14 solo corria dentro del
+  camino SGSR. Tu valor por defecto (Upscale = FSR 1) nunca lo alcanzaba. La cadena ahora corre
+  en TODOS los caminos: fusionada en el pase EASU de FSR 1 (el predeterminado), fusionada en
+  SGSR, y sumada en sitio con un pase a pantalla completa cuando ningun escalador corre.
+- **El algoritmo, reemplazado por un porte real**: la cadena de solo color queda reemplazada
+  por una derivada de CRCGI - el unico shader GI de tu lista con licencia para portar (la
+  licencia basada en el honor de su autor; el credito va en el encabezado del archivo y en
+  THIRD_PARTY_NOTICES). No se incluye ninguna linea de su codigo: lo que se porta es el
+  ALGORITMO - las sondas fijas y deterministicas de su ProbeTableCore, la reconstruccion
+  geometrica por ajuste de plano de su PS_Prep, el termino de orientacion de su ProbeWeight,
+  y la ley de croma de cielo de su SkyStateCalc.
+- **Probado en el banco, dos veces**: las cuatro leyes se cumplen - la pared junto a la lava
+  toma naranja decayendo a lo largo de ~40 px (41/255, mas ancho y fuerte que los 22 de la
+  1.3.14), el aura fria ilumina su suelo (B 18/255), la lava misma gana exactamente 0.0, suave
+  - y la revision visual independiente que reprobo dos veces la prueba de la 1.3.14 ahora pasa
+  las cuatro preguntas.
+- **Las licencias, investigadas desde los archivos**: CRCGI - portable, portado con credito.
+  SSRT - AGPL-3.0, compatible. DH_UBER_RT - GPL-2.0 solo-v2, NO combinable con este puerto
+  GPLv3. ZenteonFX - AGNYA, todos los derechos reservados: no portable. RadiantGI - CC BY-ND:
+  no portable. El nucleo de ReShade es BSD-3 y nunca fue el obstaculo.
+- **Lo que todavia no esta, dicho claro**: la PROFUNDIDAD. La cadena lleva un termino de
+  profundidad (u_depth_on) pero el buffer de profundidad del cuadro todavia no se publica junto
+  a la imagen - la reconstruccion geometrica corre sobre el campo de luminancia hasta que el
+  gemelo de profundidad llegue. El gemelo esta disenado y es el proximo trabajo; nada finge
+  ser consciente de profundidad antes de eso.
+
+## 1.3.14-g100
+
+Screen-space indirect light - the researched, licence-honest first half of the RTGI ask (the
+release notes of g100-60 carry the full text; the short form: no ReShade shader was ported -
+iMMERSE/qUINT forbid redistribution and RadiantGI is BY-ND; the published bright-field bounce
+was implemented for this port's GLES3 chain, fused into SGSR, proven on a CPU reference - all
+four laws held, and the bench caught five real bugs first).
+
+## Espanol (1.3.14)
+
+Luz indirecta en pantalla - la primera mitad honesta del RTGI pedido (las notas de g100-60
+llevan el texto completo; la forma corta: no se porto ningun sombreador de ReShade; el rebote
+del campo brillante publicado se implemento para la cadena GLES3 de este puerto, fusionado en
+SGSR, probado en una referencia CPU - las cuatro leyes se cumplieron y el banco atrapo cinco
+errores reales primero).
+
 ## 1.3.13-g100
 
 "Still needs polishing... the numbers still feel inaccurate... the visuals and texture are still
