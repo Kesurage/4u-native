@@ -2,6 +2,68 @@
 
 [Español más abajo](#español)
 
+## 1.3.9-g100
+
+Two things you asked for, both done.
+
+- **The original dev's 1.0.2.7 merged in.** All of it: the
+  online small-monster crash fix, the hidden touch screen's
+  frames drawn (the choppiness in single-screen), the FPS
+  counter's "shown" count, the Adreno 618/610 3x floor, the
+  PowerVR and Maleoon fixes, hubs over mobile data, the
+  pipeline cache kept per driver, PC on Proton/Wine - the
+  whole of their release, on top of ours. **No rebuild
+  needed: the code library is unchanged.**
+- **The damage numbers' texture bugs found by finally
+  READING the digits as pixels.** A new audit strokes every
+  digit through ImGui's own path and checks the ink, the
+  bounding box and the hole topology of each. It caught two
+  real shape bugs 1.3.6 shipped: the **1 leaned bare** (a
+  flag and a stem with the whole left column empty - "10"
+  read lopsided; now a centred stem with its flag), and the
+  **4's crossbar met its diagonal**, so the pocket between
+  them closed and filled - the wedge under the bar read as
+  garbage; the tip now stops short and the pocket stays
+  open. All ten digits pass; the audit ships in the repo
+  (scripts/audit_digits_139.cpp + the log).
+- **The proofs are machine-read now, not eyeballed.** The
+  12-type sheet at your window (1594x700) asserts every
+  cell: right place, right colour family (white/gold/coral/
+  grey/amber/ice), ink present, digit heights healthy -
+  12/12 PASS. The booking's 14 assertions still pass on the
+  merged tree.
+
+## 1.3.9-g100
+
+Dos cosas que pediste, ambas hechas.
+
+- **El 1.0.2.7 del desarrollador original, fusionado.**
+  Todo: el arreglo del crash en línea con monstruos chicos,
+  los cuadros de la pantalla táctil oculta (el tirón en
+  pantalla única), el contador de FPS con los cuadros
+  mostrados, el suelo 3x para Adreno 618/610, los arreglos
+  de PowerVR y Maleoon, hubs por datos móviles, la caché
+  de pipelines por driver, PC en Proton/Wine - todo su
+  release sobre el nuestro. **No hay que reconstruir: la
+  librería de código no cambia.**
+- **Los bugs de textura de los números, encontrados al fin
+  LEYENDO los dígitos como píxeles.** Una auditoría nueva
+  traza cada dígito por el propio camino de ImGui y revisa
+  la tinta, la caja y la topología de agujeros de cada uno.
+  Encontró dos bugs reales del 1.3.6: el **1 se inclinaba
+  pelado** (bandera y tallo, toda la columna izquierda
+  vacía - un "10" leía chueco; ahora un tallo centrado con
+  su bandera), y la **barra del 4 tocaba su diagonal**, así
+  el bolsón entre ellas se cerraba y se llenaba - la cuña
+  bajo la barra leía como basura; la punta ahora se queda
+  corta y el bolsón queda abierto. Los diez dígitos pasan;
+  la auditoría va en el repo.
+- **Las pruebas ahora las lee la máquina, no el ojo.** La
+  hoja de 12 tipos en tu ventana (1594x700) afirma cada
+  celda: lugar correcto, familia de color correcta, tinta
+  presente, alturas sanas - 12/12 PASS. Las 14 afirmaciones
+  de la anotación siguen pasando en el árbol fusionado.
+
 ## 1.3.8-g100
 
 You called the last build's proofs a show, and you were right: the
