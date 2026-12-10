@@ -45,3 +45,19 @@ bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int
                         int* out_h, float* out_gain);
 // The GL context was lost (SDL_EVENT_RENDER_DEVICE_RESET): every program and picture made again when needed
 void topfx_reset();
+
+// ---- Screen-space indirect (1.3.14, topfx_gi.cpp) ----
+// One bounce of screen-space indirect light, colour only: the picture's bright things (a weapon's
+// element glow, lava, a torch) lend their colour to the dark pixels around them. Bunnell's disk
+// law (GPU Gems 2 ch.14) written for this port's GLES3 chain from the published math - no ReShade
+// shader is ported (iMMERSE/qUINT forbid redistribution, RadiantGI is BY-ND: topfx_gi.cpp's own
+// header comment says why). [Graphics] IndirectLight (on/off), GiStrength (0..100), GiRadius
+// (0..100). Read again with the settings, as topfx_set is.
+void topfx_gi_set();
+// The context was lost: the chain's programs and pictures again when needed
+void topfx_gi_reset();
+// The bounce of the upright picture, half size, denoised - for the SGSR scale pass to add beside
+// the bloom's gain (topfx_draw's fuse). Takes the picture's GL name, its size, and the renderer
+// (the bounce's own textures are SDL ones, made through it). Run inside the caller's taken
+// GLSave. 0 (add nothing) if off, uncompiled, or the size refused.
+unsigned int topfx_gi_bounce(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer);

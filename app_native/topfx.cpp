@@ -49,6 +49,11 @@ uniform mediump sampler2D ps0;
 // (1.1.3) the bloom's half-size result and its gain (topfx_draw's fuse: the two full-size combine and copy-back
 // passes gone from this path too, as from FSR 1's in 1.1.2 - the player's phone runs this path and felt them)
 uniform mediump sampler2D t_bloom;
+// (1.3.14) the screen-space indirect's bounce, fused the same way as the bloom (the GI adds after
+// the sharpening: its light lays over the result, not scaled by it). A colour-only bounce today -
+// the depth export is the chain's next step, and this slot is where its visibility term lands.
+uniform mediump sampler2D t_gi;
+uniform float u_gi_gain;
 uniform mediump float u_gain;
 
 layout(location=0) in highp vec4 in_TEXCOORD0;
@@ -164,6 +169,11 @@ void main()
 	if (u_gain > 0.0) {
 		vec3 glow = texture(t_bloom, in_TEXCOORD0.xy).rgb * u_gain;
 		color.xyz = min(color.xyz + glow, vec3(1.0));
+	}
+	// (1.3.14) the bounce adds unweighted by the scale (the GI chain already carried the strength)
+	if (u_gi_gain > 0.0) {
+		vec3 bounce = texture(t_gi, in_TEXCOORD0.xy).rgb * u_gi_gain;
+		color.xyz = min(color.xyz + bounce, vec3(1.0));
 	}
 	out_Target0.xyzw = color;
 }
@@ -284,6 +294,7 @@ struct State {
     GLint sgsr_vp = -1, sgsr_t = -1, down_px = -1, down_t = -1, db_px = -1, db_thr = -1, db_t = -1, up_px = -1,
           up_t = -1, cb_t = -1, cb_b = -1, cb_gain = -1, copy_t = -1;
     GLint sgsr_bloom = -1, sgsr_gain = -1;  // (1.1.3: the SGSR pass's fused bloom)
+    GLint sgsr_gi = -1, sgsr_gi_gain = -1;  // (1.3.14: the fused indirect bounce)
     Tex up, out, b0, b1, b2, comb;
     unsigned said_drawn = 0;
 } g;
@@ -347,6 +358,8 @@ bool Setup() {
                 // (1.1.3) the bloom's own uniform locations (the fuse below; -1 when the driver dropped the dead
                 // sampler, gain 0: never read, the add off - and that is fine)
                 g.sgsr_bloom = glGetUniformLocation(g.sgsr, "t_bloom");
+                g.sgsr_gi = glGetUniformLocation(g.sgsr, "t_gi");
+                g.sgsr_gi_gain = glGetUniformLocation(g.sgsr, "u_gi_gain");
                 g.sgsr_gain = glGetUniformLocation(g.sgsr, "u_gain");
                 g.sgsr_ok = g.sgsr_vp >= 0 && g.sgsr_t >= 0;
                 if (!g.sgsr_ok) std::fprintf(stderr, "[Warning] App: SGSR 1's uniforms not found: the top screen scales bilinearly\n");
@@ -490,6 +503,7 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 }  // namespace
 
 void topfx_set() {
+    topfx_gi_set();  // (1.3.14) the indirect chain reads its rows with the same call
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
     // (1.1.9) the tuned bloom is gone for good, per the player's word ("remove the bloom tuned and fix
@@ -540,6 +554,15 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     // passes at the picture's full size, are gone from this path too (the player's phone runs it: "turning on bloom
     // just tanks fps"). Gain 0: no chain at all. SGSR unavailable (a driver without ES 3.1, or the shader failed -
     // the Mali case 1.1.3 fixes): the in-place chain stands in, as FSR 1 unavailable did before.
+    // (1.3.14) the indirect bounce, made before the scale (the SGSR pass adds it fused): half
+    // size, denoised, the chain's own two passes. Off/uncompiled: 0, nothing added, no cost.
+    GLuint gi_tex = 0;
+    {
+        GLSave s;
+        s.Take();
+        gi_tex = topfx_gi_bounce(g.up.name, pw, ph, renderer);
+        s.Give();
+    }
     const bool fused = g.mode == 1 && g.sgsr_ok && g.bloom && g.gain > 0.0f;
     GLuint bloom_tex = 0;
     if (g.bloom && g.gain > 0.0f) {
@@ -564,12 +587,19 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         glUniform4f(g.sgsr_vp, 1.0f / pw, 1.0f / ph, static_cast<float>(pw), static_cast<float>(ph));
         // (1.1.3) the bloom's tap bound in with the picture, its gain told (0: the add off, the sampler unread)
         if (g.sgsr_gain >= 0) glUniform1f(g.sgsr_gain, fused && bloom_tex != 0 ? g.gain : 0.0f);
-        if (fused && bloom_tex != 0 && g.sgsr_bloom >= 0) {
+        // (1.3.14) the bounce's sampler and its gain (1.0: the chain carried the strength; 0 with
+        // no bounce leaves the guarded branch dark and the sampler unread)
+        if (g.sgsr_gi_gain >= 0) glUniform1f(g.sgsr_gi_gain, gi_tex != 0 ? 1.0f : 0.0f);
+        if (g.sgsr_gi >= 0) glUniform1i(g.sgsr_gi, 2);
+        const bool fused_gi = gi_tex != 0 && g.sgsr_gi >= 0;
+        if ((fused && bloom_tex != 0 && g.sgsr_bloom >= 0) || fused_gi) {
             glUniform1i(g.sgsr_bloom, 1);
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, g.up.name);
             glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, bloom_tex);
+            glBindTexture(GL_TEXTURE_2D, fused && bloom_tex != 0 ? bloom_tex : g.up.name);
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, gi_tex != 0 ? gi_tex : g.up.name);
             glActiveTexture(GL_TEXTURE0);
             glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.out.name, 0);
@@ -580,6 +610,10 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         }
         if (bloom_tex != 0) {  // (the bloom's sampler off unit 1: the state back as it was)
             glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        if (gi_tex != 0) {  // (1.3.14: the bounce's sampler off unit 2, the same)
+            glActiveTexture(GL_TEXTURE2);
             glBindTexture(GL_TEXTURE_2D, 0);
         }
         s.Give();
@@ -642,6 +676,7 @@ bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int
 }
 
 void topfx_reset() {
+    topfx_gi_reset();  // (1.3.14) the indirect chain's programs and pictures with ours
     g.up = g.out = g.b0 = g.b1 = g.b2 = g.comb = Tex{};  // (the textures went with the context: SDL makes its own again)
     g.sgsr = g.down = g.down_bright = g.p_up = g.combine = g.copy = g.fbo = 0;
     g.tried = 0;
