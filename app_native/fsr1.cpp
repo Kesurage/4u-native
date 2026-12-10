@@ -1,7 +1,8 @@
 // FSR 1 for the top screen (fsr1.h).
 #include "fsr1.h"
 
-#include "topfx.h"  // (1.3.15) topfx_gi_bounce: the fused indirect bounce
+#include "topfx.h"  // topfx_draw: the screen draw when FSR declines
+#include "reshade_fx.h"  // (2.0.0) Enhance: the fx chain on the internal picture
 
 #include <GLES3/gl3.h>
 
@@ -29,11 +30,6 @@ precision highp int;
 uniform highp sampler2D t;
 uniform highp sampler2D t_bloom;  // (1.1.2) the bloom's half-size result, or none (u_gain 0)
 uniform float u_gain;             // (1.1.2) the bloom's strength, 0: the sampler not read
-// (1.3.15) the indirect bounce, quarter size, fused the same way - the CRCGI-derived chain's
-// result added beside the bloom (this is the DEFAULT upscale path: the 1.3.14 toggle never
-// reached it, the 'does not work' bug). u_gi 0: the sampler not read.
-uniform mediump sampler2D t_gi;
-uniform float u_gi;
 uniform vec4 u_con0;  // FsrEasuCon's first: the picture's size over the target's, and half of it less a half
 out vec4 o;
 float rcp_lo(float a) { return uintBitsToFloat(0x7ef07ebbu - floatBitsToUint(a)); }
@@ -134,9 +130,6 @@ void main() {
     // (floor of it above), the same place the 12 taps read; the bloom is sampled from its half-size copy of the same
     // picture, so the halo lands where its bright part is.
     if (u_gain > 0.0) res = min(res + bloom(ivec2(fp)), vec3(1.0));
-    // (1.3.15) the bounce: quarter-res LINEAR upsample at the same place (the chain carried
-    // the strength and the receiver's law; 1.0 here - u_gi only gates the read)
-    if (u_gi > 0.0) res = min(res + texture(t_gi, pp).rgb, vec3(1.0));
     o = vec4(res, 1.0);
 }
 )";
@@ -181,7 +174,6 @@ struct State {
     // gain, so the combine and the copy-back passes of the old chain (two full-size passes, the bloom's cost the
     // player felt: "turning on bloom from the main side just tanks fps") are gone - EASU adds the bloom as it scales.
     GLint easu_bloom = -1, easu_gain = -1;
-    GLint easu_gi = -1, easu_gi_gain = -1;  // (1.3.15) the fused indirect bounce
     Tex bloom;  // (null: none - the bloom off, or its chain could not be made)
     Tex up, mid, out;
     unsigned drawn = 0;
@@ -242,7 +234,6 @@ bool Setup() {
     }
     g.easu_con0 = glGetUniformLocation(g.easu, "u_con0"), g.easu_t = glGetUniformLocation(g.easu, "t");
     g.easu_bloom = glGetUniformLocation(g.easu, "t_bloom"), g.easu_gain = glGetUniformLocation(g.easu, "u_gain");
-    g.easu_gi = glGetUniformLocation(g.easu, "t_gi"), g.easu_gi_gain = glGetUniformLocation(g.easu, "u_gi");
     g.rcas_sharp = glGetUniformLocation(g.rcas, "u_sharp"), g.rcas_t = glGetUniformLocation(g.rcas, "t");
     glGenFramebuffers(1, &g.fbo);
     g.tried = 1;
@@ -304,6 +295,15 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
+    // (2.0.0) ReShade FX on the INTERNAL picture, before the scale: the fx files' techniques
+    // (reshade_fx.h - a separate option, off as it comes). Enhance draws into its own
+    // pictures and hands back the enhanced texture; 0 draws as before. The gate inside
+    // keys on the picture, so the framegen present of the same game frame costs nothing.
+    GLuint fx_src = g.up.name;
+    {
+        const GLuint fx = reshade_fx::Enhance(g.up.name, pw, ph);
+        if (fx != 0) fx_src = fx;
+    }
     // (1.1.2) the bloom's half-size result, for EASU to add as it scales: the old path ran the whole chain back into the
     // upright picture first (a combine and a copy-back pass, both the picture's full size, on top of the quarter-res
     // chain - the fps the player lost turning the bloom on). Gain 0 or the bloom off: none made, nothing added.
@@ -311,22 +311,6 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     // engine inside the picture (mh4u.ini's bloom, the Engine bloom rows); EASU adds nothing.
     GLuint bloom_tex = 0;
     float bloom_gain = 0.0f;
-    // (1.3.15) the indirect bounce of the upright picture, quarter size (the CRCGI-derived
-    // chain, topfx_gi.cpp), for EASU to add fused: THIS is the default upscale path, the one
-    // the 1.3.14 toggle never reached. Off/uncompiled: 0, nothing added, no cost.
-    GLuint gi_tex = 0;
-    if (topfx_gi_on() && g.up.name != 0) {
-        GLint fbo_was = 0, prog_was = 0, active_was = 0, vp_was[4] = {};
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_was);
-        glGetIntegerv(GL_CURRENT_PROGRAM, &prog_was);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &active_was);
-        glGetIntegerv(GL_VIEWPORT, vp_was);
-        gi_tex = topfx_gi_bounce(g.up.name, pw, ph, renderer);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo_was);
-        glUseProgram(prog_was);
-        glActiveTexture(active_was);
-        glViewport(vp_was[0], vp_was[1], vp_was[2], vp_was[3]);
-    }
     // (the GL state SDL's renderer leaves, put back after the passes: SDL keeps its own copy of it)
     GLint fbo = 0, prog = 0, active = 0, vp[4] = {}, tex0 = 0, buf = 0, attr[3] = {};
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
@@ -349,22 +333,14 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     glUniform1i(g.easu_t, 0);
     glUniform1f(g.easu_gain, bloom_tex != 0 ? bloom_gain : 0.0f);
     if (bloom_tex != 0) glUniform1i(g.easu_bloom, 1);  // (unit 1: bound below; unit 0 in Pass)
-    // (1.3.15) the bounce: gain 1.0 (the chain carried the strength), unit 2, bound below
-    glUniform1f(g.easu_gi_gain, gi_tex != 0 ? 1.0f : 0.0f);
-    if (gi_tex != 0) glUniform1i(g.easu_gi, 2);
     glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.mid.name, 0);
     glViewport(0, 0, g.mid.w, g.mid.h);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, g.up.name);
+    glBindTexture(GL_TEXTURE_2D, fx_src);   // (2.0.0) the FX-enhanced picture when the chain ran
     if (bloom_tex != 0) {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, bloom_tex);
-        glActiveTexture(GL_TEXTURE0);
-    }
-    if (gi_tex != 0) {
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, gi_tex);
         glActiveTexture(GL_TEXTURE0);
     }
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -373,10 +349,6 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     Pass(g.rcas, g.rcas_t, g.mid, g.out);
     if (bloom_tex != 0) {  // (1.1.2: the bloom's sampler off unit 1 - the state back as it was)
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, 0);
-    }
-    if (gi_tex != 0) {  // (1.3.15: the bounce's sampler off unit 2, the same)
-        glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     glActiveTexture(GL_TEXTURE0);

@@ -12,6 +12,7 @@
 #include "app_settings.h"
 #include "game_options.h"
 #include "shared_screens.h"
+#include "reshade_fx.h"  // (2.0.0) Enhance: the fx chain on the internal picture
 
 namespace {
 
@@ -52,8 +53,6 @@ uniform mediump sampler2D t_bloom;
 // (1.3.14) the screen-space indirect's bounce, fused the same way as the bloom (the GI adds after
 // the sharpening: its light lays over the result, not scaled by it). A colour-only bounce today -
 // the depth export is the chain's next step, and this slot is where its visibility term lands.
-uniform mediump sampler2D t_gi;
-uniform float u_gi_gain;
 uniform mediump float u_gain;
 
 layout(location=0) in highp vec4 in_TEXCOORD0;
@@ -169,11 +168,6 @@ void main()
 	if (u_gain > 0.0) {
 		vec3 glow = texture(t_bloom, in_TEXCOORD0.xy).rgb * u_gain;
 		color.xyz = min(color.xyz + glow, vec3(1.0));
-	}
-	// (1.3.14) the bounce adds unweighted by the scale (the GI chain already carried the strength)
-	if (u_gi_gain > 0.0) {
-		vec3 bounce = texture(t_gi, in_TEXCOORD0.xy).rgb * u_gi_gain;
-		color.xyz = min(color.xyz + bounce, vec3(1.0));
 	}
 	out_Target0.xyzw = color;
 }
@@ -294,7 +288,6 @@ struct State {
     GLint sgsr_vp = -1, sgsr_t = -1, down_px = -1, down_t = -1, db_px = -1, db_thr = -1, db_t = -1, up_px = -1,
           up_t = -1, cb_t = -1, cb_b = -1, cb_gain = -1, copy_t = -1;
     GLint sgsr_bloom = -1, sgsr_gain = -1;  // (1.1.3: the SGSR pass's fused bloom)
-    GLint sgsr_gi = -1, sgsr_gi_gain = -1;  // (1.3.14: the fused indirect bounce)
     Tex up, out, b0, b1, b2, comb;
     unsigned said_drawn = 0;
 } g;
@@ -358,8 +351,6 @@ bool Setup() {
                 // (1.1.3) the bloom's own uniform locations (the fuse below; -1 when the driver dropped the dead
                 // sampler, gain 0: never read, the add off - and that is fine)
                 g.sgsr_bloom = glGetUniformLocation(g.sgsr, "t_bloom");
-                g.sgsr_gi = glGetUniformLocation(g.sgsr, "t_gi");
-                g.sgsr_gi_gain = glGetUniformLocation(g.sgsr, "u_gi_gain");
                 g.sgsr_gain = glGetUniformLocation(g.sgsr, "u_gain");
                 g.sgsr_ok = g.sgsr_vp >= 0 && g.sgsr_t >= 0;
                 if (!g.sgsr_ok) std::fprintf(stderr, "[Warning] App: SGSR 1's uniforms not found: the top screen scales bilinearly\n");
@@ -503,7 +494,6 @@ void BloomChain(const Tex& base, SDL_Renderer* renderer) {
 }  // namespace
 
 void topfx_set() {
-    topfx_gi_set();  // (1.3.14) the indirect chain reads its rows with the same call
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
     // (1.1.9) the tuned bloom is gone for good, per the player's word ("remove the bloom tuned and fix
@@ -531,13 +521,11 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     // (1.1.2) the bloom with no strength asks for no work: the chain would run and add nothing
     // (1.3.15: the 'does not work' bug, owned) this early return kept the indirect bounce from
     // EVER running unless bloom or SGSR was on - the player's default (Upscale = fsr1, bloom off)
-    // left the toggle dead. The chain now runs on every path: the bounce is computed whenever it
-    // is on, and with no scaler to fuse it (fsr1, native, smooth) it is added back in place by
-    // one pass at the end (topfx_gi_add).
-    const bool gi_wanted = topfx_gi_on() && !g.ps1;
+    // left the toggle dead. (2.0.0) the GI chain itself is gone - ReShade FX owns post now -
+    // so the gate is the bloom's alone.
     if (g.ps1 || (g.tried < 0) ||
-        (!g.bloom && g.mode == 0 && !gi_wanted) ||
-        (g.bloom && g.gain <= 0.0f && g.mode != 1 && !gi_wanted) ||
+        (!g.bloom) ||
+        (g.bloom && g.gain <= 0.0f && g.mode != 1) ||
         (view.texture == nullptr && !view.target))
         return false;
     const int pw = view.width, ph = view.height;
@@ -557,20 +545,19 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
+    // (2.0.0) ReShade FX on the INTERNAL picture, before the SGSR scale (reshade_fx.h, a
+    // separate option, off as it comes). The gate inside keys on the picture: a redraw of
+    // the same game frame - the framegen present, the 120 Hz double-show - costs nothing.
+    GLuint fx_src = g.up.name;
+    {
+        const GLuint fx = reshade_fx::Enhance(g.up.name, pw, ph);
+        if (fx != 0) fx_src = fx;
+    }
     // 1. + 2. the bloom and the scale, fused where they can be. (1.1.3) the SGSR pass adds the bloom itself (as FSR
     // 1's EASU has since 1.1.2): the chain runs to its half-size result alone - the combine and the copy-back, two
     // passes at the picture's full size, are gone from this path too (the player's phone runs it: "turning on bloom
     // just tanks fps"). Gain 0: no chain at all. SGSR unavailable (a driver without ES 3.1, or the shader failed -
     // the Mali case 1.1.3 fixes): the in-place chain stands in, as FSR 1 unavailable did before.
-    // (1.3.14) the indirect bounce, made before the scale (the SGSR pass adds it fused): half
-    // size, denoised, the chain's own two passes. Off/uncompiled: 0, nothing added, no cost.
-    GLuint gi_tex = 0;
-    {
-        GLSave s;
-        s.Take();
-        gi_tex = topfx_gi_bounce(g.up.name, pw, ph, renderer);
-        s.Give();
-    }
     const bool fused = g.mode == 1 && g.sgsr_ok && g.bloom && g.gain > 0.0f;
     GLuint bloom_tex = 0;
     if (g.bloom && g.gain > 0.0f) {
@@ -595,47 +582,34 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         glUniform4f(g.sgsr_vp, 1.0f / pw, 1.0f / ph, static_cast<float>(pw), static_cast<float>(ph));
         // (1.1.3) the bloom's tap bound in with the picture, its gain told (0: the add off, the sampler unread)
         if (g.sgsr_gain >= 0) glUniform1f(g.sgsr_gain, fused && bloom_tex != 0 ? g.gain : 0.0f);
-        // (1.3.14) the bounce's sampler and its gain (1.0: the chain carried the strength; 0 with
-        // no bounce leaves the guarded branch dark and the sampler unread)
-        if (g.sgsr_gi_gain >= 0) glUniform1f(g.sgsr_gi_gain, gi_tex != 0 ? 1.0f : 0.0f);
-        if (g.sgsr_gi >= 0) glUniform1i(g.sgsr_gi, 2);
-        const bool fused_gi = gi_tex != 0 && g.sgsr_gi >= 0;
-        if ((fused && bloom_tex != 0 && g.sgsr_bloom >= 0) || fused_gi) {
+        if ((fused && bloom_tex != 0 && g.sgsr_bloom >= 0)) {
             glUniform1i(g.sgsr_bloom, 1);
             glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, g.up.name);
+            glBindTexture(GL_TEXTURE_2D, fx_src);   // (2.0.0) the FX-enhanced picture when the chain ran
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, fused && bloom_tex != 0 ? bloom_tex : g.up.name);
-            glActiveTexture(GL_TEXTURE2);
-            glBindTexture(GL_TEXTURE_2D, gi_tex != 0 ? gi_tex : g.up.name);
             glActiveTexture(GL_TEXTURE0);
             glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.out.name, 0);
             glViewport(0, 0, g.out.w, g.out.h);
             glDrawArrays(GL_TRIANGLES, 0, 3);
         } else {
+            if (fx_src != g.up.name) {
+            const GLuint save_up = g.up.name;   // (2.0.0) the FX twin in for the one pass)
+            g.up.name = fx_src;
             Pass(g.sgsr, g.sgsr_t, g.up, g.out, g.fbo);
+            g.up.name = save_up;
+        } else {
+            Pass(g.sgsr, g.sgsr_t, g.up, g.out, g.fbo);
+        }
         }
         if (bloom_tex != 0) {  // (the bloom's sampler off unit 1: the state back as it was)
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, 0);
         }
-        if (gi_tex != 0) {  // (1.3.14: the bounce's sampler off unit 2, the same)
-            glActiveTexture(GL_TEXTURE2);
-            glBindTexture(GL_TEXTURE_2D, 0);
-        }
         s.Give();
         SDL_FlushRenderer(renderer);
         shown = g.out.sdl, sw = dw, sh = dh;
-    } else if (gi_tex != 0) {
-        // (1.3.15: the 'does not work' fix) no scaler ran to fuse the bounce (Upscale = fsr1,
-        // smooth, or native - the default fsr1 was the dead path): add it in place, one
-        // full-size pass, and show the twin.
-        GLSave s;
-        s.Take();
-        const bool added = topfx_gi_add(g.up.name, pw, ph, renderer, gi_tex);
-        s.Give();
-        if (added && topfx_gi_added() != nullptr) shown = topfx_gi_added();
     }
     // 3. drawn as a screen SDL would draw, at its size: the colour filter (and the grade) goes on it as on the game's own
     SharedScreenView out;
@@ -645,9 +619,8 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     out.width = sw, out.height = sh;
     shared_screens_draw(out, dst, win_w, win_h);
     if (g.said_drawn++ == 0)
-        std::fprintf(stderr, "[Info] App: topfx: the top screen %dx%d shown at %dx%d%s%s\n", pw, ph, dw, dh,
-                     g.mode == 1 && g.sgsr_ok ? ", SGSR 1" : g.bloom ? ", bloom" : "",
-                     gi_tex != 0 ? ", indirect" : "");
+        std::fprintf(stderr, "[Info] App: topfx: the top screen %dx%d shown at %dx%d%s\n", pw, ph, dw, dh,
+                     g.mode == 1 && g.sgsr_ok ? ", SGSR 1" : g.bloom ? ", bloom" : "");
     return true;
 }
 
@@ -659,28 +632,6 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
 // work', their word). This form uses the same machinery topfx_draw itself uses: the view
 // drawn upright into topfx's own picture (g.up), the bounce computed from and added to THAT
 // (plain GL textures only), the twin handed back for the caller's plain-texture draw. Null:
-// draw the view as before (off, uncompiled, or the picture could not be made).
-SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SharedScreenView& view) {
-    if (!topfx_gi_on() || view.width <= 0 || view.height <= 0) return nullptr;
-    SDL_FlushRenderer(renderer);
-    if (!Setup()) return nullptr;
-    if (!Sized(renderer, g.up, view.width, view.height)) {
-        std::fprintf(stderr, "[Warning] App: topfx's picture (%dx%d) could not be made: drawn as before\n",
-                     view.width, view.height);
-        Free(g.up);
-        g.tried = -1;
-        return nullptr;
-    }
-    // the view upright, at its own size, into topfx's own picture (topfx_draw's own step 0)
-    SDL_Texture* before = SDL_GetRenderTarget(renderer);
-    SDL_SetRenderTarget(renderer, g.up.sdl);
-    shared_screens_draw_upright(view, view.width, view.height);
-    SDL_SetRenderTarget(renderer, before);
-    SDL_FlushRenderer(renderer);
-    // the bounce of that picture, added in place into the twin (all plain GL textures)
-    if (!topfx_gi_add(g.up.name, view.width, view.height, renderer)) return nullptr;
-    return topfx_gi_added();
-}
 
 bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
     if (!g.bloom || g.tried < 0 || g.gain <= 0.0f || picture == nullptr || w <= 0 || h <= 0) return false;
@@ -725,7 +676,6 @@ bool topfx_bloom_result(SDL_Renderer* renderer, SDL_Texture* picture, int w, int
 }
 
 void topfx_reset() {
-    topfx_gi_reset();  // (1.3.14) the indirect chain's programs and pictures with ours
     g.up = g.out = g.b0 = g.b1 = g.b2 = g.comb = Tex{};  // (the textures went with the context: SDL makes its own again)
     g.sgsr = g.down = g.down_bright = g.p_up = g.combine = g.copy = g.fbo = 0;
     g.tried = 0;

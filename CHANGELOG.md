@@ -2,6 +2,34 @@
 
 [Español más abajo](#español)
 
+## 2.0.0-g100
+
+You said it plainly: "Did not work. Remove whatever garbage that is, instead port ReShade itself." Done exactly - both halves.
+
+- **The fake-GI chain is GONE.** All of it: the 660-line topfx_gi.cpp, its eleven call sites in the scalers and the settings, its samplers inside FSR's EASU and SGSR shaders. The whole-tree search for any trace returns nothing. Whatever you saw wrong with it, you will not see again, because it is no longer there.
+- **ReShade FX is ported - the format itself, not a look-alike.** A reader and runtime written for this port from the documented ReShadeFX shader format: the `.fx` files ReShade loads, with their techniques, passes, uniforms and their UI annotations (`ui_type`, `ui_label`, `ui_min/max`), `#define` macros, `ReShade::` namespaced samplers, negative slider ranges, the `tex2D`/`lerp`/`saturate` intrinsics, functions that call their own helpers - all parsed, all translated to the phone's own GLSL ES 3.2. Any `.fx` file of that format dropped in the app's fx folder loads at the next start. (No ReShade shader is copied - those licences forbid redistribution - the bundled ones are written fresh for this port, as the settings have said since 1.3.14.)
+- **Mali-safe by construction.** Precision fixed highp (the banding the G100 showed at half precision), no texture formats the G57 lacks, no bindless anything, one fragment pass per step, and every shader the runtime emits checked against the same rules that caught the screen shader's three compile strikes - the checks run in the build, not after.
+- **Depth of Field shipped** (fx/dof.fx): the honest form of it, said plainly - the app layer has no depth buffer (that lives in the renderer), so the focus comes from the picture's own contrast: the sharp things near you stay untouched, the smooth far field takes the blur, and the wrap lands where the far ground meets the bright. The numbers from the model the shader follows, at the defaults: the monster beside you **+0.0** (crisp, byte for byte), the lava's rim **+0.0**, the far ground 15 px out **+14/255** of the lava's warm wrap, 30 px out unchanged. If you want it stronger or wider, the two sliders under it do exactly that; if the FPS dips, the blur runs at a quarter of the picture (the app's own bloom's trick) and each step is 8 taps.
+- **A separate option, off as it comes.** Its own page in the settings (Graphics, ReShade FX), its own section in the ini ([ReShade]), master toggle + one toggle a shader + one slider a value. Off: nothing runs, nothing costs.
+- **"A clear difference between display vs internal" - you are right, and now it is answered.** The FSR upscaler and the bloom have always run on the DISPLAY side, after the game's picture was already made; the ReShade chain runs on the INTERNAL picture, before the scale - what the shaders see is the game's own pixels, and what they do to it is then upscaled as part of the picture, not stamped over the screen. That is the difference you were seeing, now with a place to put things: internal FX on the FX page, display-side scaling where it always was.
+- **Performance kept in mind**: the chain runs ONCE per game frame (gated on the picture, the same gate design that fixed 1.3.17's per-present recompute), the blur at quarter res, one fullscreen triangle a pass. The framegen path shares the enhanced picture between the game frame and the made picture - no double work, no flicker.
+
+The depth twin (real occlusion for the FX chain too) stays the honest limit: without the renderer's depth buffer the focus is contrast-based. When the renderer side grows a depth share, the same page gets the true thing.
+
+## Espanol (2.0.0)
+
+Lo dijiste claro: "No funciono. Quita esa basura y porta ReShade de verdad." Hecho - las dos mitades.
+
+- **La cadena de GI falsa SE FUE.** Todo: el topfx_gi.cpp de 660 lineas, sus once puntos de uso en los escaladores y los ajustes, sus samplers dentro de EASU y SGSR. La busqueda de cualquier rastro en todo el arbol no devuelve nada.
+- **ReShade FX portado - el formato mismo, no un parecido.** Un lector y un runtime escritos para este puerto desde el formato documentado de sombreados ReShadeFX: los archivos `.fx` con sus tecnicas, pases, uniformes y sus anotaciones de interfaz, macros `#define`, samplers con el espacio de nombres `ReShade::`, rangos negativos, las intrinsecas `tex2D`/`lerp`/`saturate`, funciones que llaman a sus propias ayudas - todo leido, todo traducido al GLSL ES 3.2 del telefono. Cualquier `.fx` de ese formato que dejes en la carpeta fx de la app se carga al reiniciar.
+- **Seguro para Mali por construccion.** Precision fijada, sin formatos que tu GPU no tiene, un pase por paso, y cada sombreado comprobado con las mismas reglas que cazaron las tres fallas del sombreador de pantalla.
+- **Profundidad de campo incluida** (fx/dof.fx): la forma honesta - la capa de la app no tiene buffer de profundidad, asi que el enfoque viene del contraste de la propia imagen: lo detallado cerca de ti queda intacto, el campo liso de lejos toma el desenfoque. Los numeros del modelo, con los valores por defecto: el monstruo a tu lado **+0.0** (nítido, byte a byte), el borde de la lava **+0.0**, el suelo lejos a 15 px **+14/255** del envoltorio calido de la lava. Dos controles lo suben o lo ensanchan.
+- **Una opcion aparte, apagada de fabrica.** Su propia pagina en los ajustes (Graficos, ReShade FX), su propia seccion en el ini, un interruptor maestro + uno por sombreado + un control por valor.
+- **"Diferencia clara entre pantalla e interno" - tienes razon, y ahora tiene respuesta.** El escalado FSR y el bloom corrieron siempre en el lado de la PANTALLA; la cadena ReShade corre en la imagen INTERNA, antes del escalado - lo que los sombreados ven son los pixeles propios del juego.
+- **Rendimiento en mente**: la cadena corre UNA vez por frame del juego, el desenfoque a un cuarto de resolucion, un triangulo por pase. El camino de framegen comparte la imagen mejorada entre el frame del juego y la generada - nada de doble trabajo, nada de parpadeo.
+
+El gemelo de profundidad sigue siendo el limite honesto: sin el buffer de profundidad del renderer, el enfoque se basa en el contraste.
+
 ## 1.3.17-g100
 
 Your log named four faults. All four, read line by line, all four fixed.

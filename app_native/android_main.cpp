@@ -69,6 +69,7 @@
 #include "second_screen.h"
 #include "shared_screens.h"
 #include "topfx.h"
+#include "reshade_fx.h"  // (2.0.0) the FX chain: a separate option
 #include "town.h"
 #include "verify_files.h"
 #include "ui.h"
@@ -721,6 +722,31 @@ int main(int argc, char* argv[]) {
             eat_fast = content_take_port_cheats(std::string(static_cast<const char*>(data), size));
             SDL_free(data);
         }
+    }
+    // (2.0.0) ReShade FX: the bundled shaders ship as the APK's assets and land in <user>/fx
+    // (the player can drop any .fx of the same format in there and it loads at the next
+    // start; the bundled ones are only written when missing, so the player's edits stay).
+    // The chain itself is a separate option, off as it comes (the [ReShade] rows).
+    {
+        const std::string fx_dir = user + "/fx";
+        std::error_code ec;
+        std::filesystem::create_directories(fx_dir, ec);
+        for (const char* name : {"dof.fx", "tone_vignette.fx"}) {
+            const std::string path = fx_dir + "/" + name;
+            if (!FileExists(path)) {
+                size_t size = 0;
+                if (void* data = SDL_LoadFile((std::string("fx/") + name).c_str(), &size)) {
+                    if (FILE* f = fopen(path.c_str(), "wb")) {
+                        fwrite(data, 1, size, f);
+                        fclose(f);
+                    }
+                    SDL_free(data);
+                }
+            }
+        }
+        // the files loaded; the settings applied (the [ReShade] rows' values, live)
+        (void)reshade_fx::Load(fx_dir.c_str());
+        reshade_fx::ApplyFromSettings(reshade_fx::kSection);
     }
     // the port's options (the hooks read <user>/mh4u.ini): the first start writes this phone's (first_run.h: a weak
     // phone in Low-end mode at 30 FPS, the others at 60; the picture as wide as the screen); afterwards the player's own
@@ -1653,7 +1679,6 @@ int main(int argc, char* argv[]) {
             }
         }
         shared_screens_frame_begin();
-        topfx_gi_new_picture();   // (1.3.17) the bounce once per presented frame, not per draw
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         // (a render target's picture is turned upright as it is drawn: shared_screens.h)
@@ -1667,21 +1692,7 @@ int main(int argc, char* argv[]) {
             }
             if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h)) {
                 // (1.3.16) the native-res fallback, on the upright machinery now: the view's
-                // own upright picture, the bounce added in place, the twin drawn as a plain
-                // texture (the 1.3.15 form fed the imported image to the chain and drew the
-                // twin through a stale view: the bounce never showed, the player's 'still
-                // does not work')
-                const SDL_Texture* twin = topfx_gi_enhance(renderer, top_view);
-                if (twin != nullptr) {
-                    SharedScreenView v;
-                    v.texture = const_cast<SDL_Texture*>(twin);
-                    v.source = SDL_FRect{0, 0, static_cast<float>(top_view.width), static_cast<float>(top_view.height)};
-                    v.width = top_view.width, v.height = top_view.height;
-                    v.top = true;
-                    shared_screens_draw(v, top, win_w, win_h);
-                } else {
-                    shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
-                }
+                shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
             }
         }
         shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());

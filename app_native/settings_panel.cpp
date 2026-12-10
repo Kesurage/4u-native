@@ -25,7 +25,8 @@
 // view of keys in its style, which a controller works too), on a physical keyboard, or on the phone's if asked for.
 #include "display_vsync.h"
 #include "settings_panel.h"
-#include "topfx.h"  // (1.3.14) topfx_set: the indirect chain re-reads its rows live
+#include "topfx.h"  // topfx_set: the scalers re-read their rows live
+#include "reshade_fx.h"  // (2.0.0) the [ReShade] rows: the chain's own settings
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -242,11 +243,15 @@ struct Draft {
     bool hd_half = false;  // Texture packs > Pack texture size: half ([Graphics] HdPackSize = half; MH4N_HD_SCALE, 1.0.1)
     bool frame_gen = false;  // [Graphics] FrameGen: a made-up picture between each two of the game's (frame_gen.h)
     bool ps1_filter = false;  // (1.0.1.1) [Graphics] Ps1Filter: the PS1 filter (settings_ps1.inc), off as the app comes
-    // (1.3.14) [Graphics] the screen-space indirect: one bounce of colour light, Bunnell's disk law
-    // (topfx_gi.cpp) - the picture's bright things lend their colour to the dark pixels near them
-    bool indirect = false;
-    int gi_strength = 60;   // 0..100
-    int gi_radius = 40;     // 0..100 (the disk's reach as a share of the picture's height)
+    // (2.0.0) [ReShade] the ReShade FX chain (reshade_fx.h, the graphics/reshade rows):
+    // the master toggle, a toggle a loaded technique, a slider/check a loaded uniform.
+    // (the caps: sixteen techniques, thirty-two values - the bundled files use three
+    // techniques' worth at most; a folder with more shows the first sixteen)
+    static constexpr int kFxTechniquesMax = 16, kFxValuesMax = 32;
+    bool fx_on = false;
+    bool fx_tech[kFxTechniquesMax] = {};
+    int fx_val[kFxValuesMax] = {};
+    bool fx_check[kFxValuesMax] = {};
     // (1.0.2, S6) [Graphics] Upscale = smooth|fsr1 (fsr1.h: the top screen scaled up by FSR 1 where it is shown larger
     // than its picture; 1.0.3: fsr1 as it comes) and Fsr1Sharpness = 0..100 (%, 80 as it comes)
     bool fsr1 = true;
@@ -968,9 +973,24 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
-    d.indirect = app_setting_bool("Graphics", "IndirectLight", false);
-    d.gi_strength = std::clamp(app_setting_int("Graphics", "GiStrength", 40), 0, 100);
-    d.gi_radius = std::clamp(app_setting_int("Graphics", "GiRadius", 50), 0, 100);
+    d.fx_on = app_setting_bool(reshade_fx::kSection, "On", false);
+    for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
+        d.fx_tech[i] = app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false);
+    {
+        // the uniform values in the model's order: Val_<i> in hundredths (the fx files'
+        // own defaults when the ini has none)
+        int vi = 0;
+        for (const auto& u : reshade_fx::Uniforms()) {
+            if (vi >= Draft::kFxValuesMax) break;
+            if (u.ui == "slider")
+                d.fx_val[vi] = app_setting_int(reshade_fx::kSection, ("Val_" + std::to_string(vi)).c_str(),
+                                               static_cast<int>(u.f[0] * 100));
+            else if (u.ui == "check")
+                d.fx_check[vi] = app_setting_bool(reshade_fx::kSection, ("Val_" + std::to_string(vi)).c_str(),
+                                                 u.f[0] > 0.5f);
+            ++vi;
+        }
+    }
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
@@ -1210,9 +1230,16 @@ bool save() {
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
-    if (d.indirect != o.indirect) app_setting_set("Graphics", "IndirectLight", d.indirect ? "on" : "off");
-    if (d.gi_strength != o.gi_strength) app_setting_set_int("Graphics", "GiStrength", d.gi_strength);
-    if (d.gi_radius != o.gi_radius) app_setting_set_int("Graphics", "GiRadius", d.gi_radius);
+    if (d.fx_on != o.fx_on) app_setting_set(reshade_fx::kSection, "On", d.fx_on ? "on" : "off");
+    for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
+        if (d.fx_tech[i] != o.fx_tech[i])
+            app_setting_set(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), d.fx_tech[i] ? "on" : "off");
+    for (int i = 0; i < Draft::kFxValuesMax; ++i) {
+        if (d.fx_val[i] != o.fx_val[i])
+            app_setting_set_int(reshade_fx::kSection, ("Val_" + std::to_string(i)).c_str(), d.fx_val[i]);
+        if (d.fx_check[i] != o.fx_check[i])
+            app_setting_set(reshade_fx::kSection, ("Val_" + std::to_string(i)).c_str(), d.fx_check[i] ? "on" : "off");
+    }
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
@@ -1324,8 +1351,12 @@ bool save() {
     if (d.mipmaps != o.mipmaps) app_live_mipmaps(d.mipmaps);
     if (d.ps1_filter != o.ps1_filter || (d.low_end == LOW_END_BRICK) != (o.low_end == LOW_END_BRICK))
         app_live_ps1(d.ps1_filter, d.low_end == LOW_END_BRICK);  // (the renderer's part: the textures and the geometry)
-    if (d.indirect != o.indirect || d.gi_strength != o.gi_strength || d.gi_radius != o.gi_radius)
-        topfx_set();  // (1.3.14) the indirect chain re-reads its rows with the settings, live
+    // (2.0.0) the FX chain re-reads the [ReShade] rows live: the draft's fx_* fields went to
+    // the ini above (save), and ApplyFromSettings reads the ini back - the one route, so the
+    // panel and the startup apply the same values
+    if (d.fx_on != o.fx_on || memcmp(d.fx_tech, o.fx_tech, sizeof d.fx_tech) != 0 ||
+        memcmp(d.fx_val, o.fx_val, sizeof d.fx_val) != 0 || memcmp(d.fx_check, o.fx_check, sizeof d.fx_check) != 0)
+        reshade_fx::ApplyFromSettings(reshade_fx::kSection);
     if (d.frame_gen != o.frame_gen) frame_gen_set_enabled(d.frame_gen), frame_gen_to_activity(d.frame_gen);
     if (d.text_outline != o.text_outline) app_live_text_outline(d.text_outline);
     if (d.anisotropy != o.anisotropy) app_live_anisotropy(d.anisotropy);
@@ -3474,6 +3505,7 @@ MENU_PAGE("controls/keys", "Keyboard and mouse", "controls", 100);
 MENU_PAGE("graphics/picture", "Picture and sound", "graphics", 80);
 MENU_PAGE("graphics/screen", "Screen and HUD", "graphics", 90);
 MENU_PAGE("graphics/advanced", "Advanced", "graphics", 100);
+MENU_PAGE("graphics/reshade", "ReShade FX", "graphics", 110);  // (2.0.0) the post-processing chain: its own page
 MENU_PAGE("gameplay/comforts", "Comforts", "gameplay", 90, {}, [](Row& r) {
     r.help = say("Ideas from jM5557's MH4U QOL mods, done by the app: no mod and no new code library. Off unless you turn them on.",
                  "Ideas de los mods MH4U QOL de jM5557, hechas por la app: sin mods y sin hacer otra librería de código. Apagadas salvo que las actives.");
@@ -3944,49 +3976,79 @@ MENU_ENTRY("graphics", 41, rows_graphics_41, reset_graphics_41);
 void rows_graphics_60(std::vector<Row>& r) { add_number(r, "volume", "Volume", &s.draft.volume, 0, 100, 1, "%d%%", "Volume"); }
 void reset_graphics_60() { s.draft.volume = defaults().volume; }
 MENU_ENTRY("graphics", 60, rows_graphics_60, reset_graphics_60);
-// (1.3.14) Screen-space indirect light (topfx_gi.cpp): the picture's bright things - a weapon's element
-// glow, lava, a torch - lend their colour to the dark pixels around them. Bunnell's disk law written for
-// this port from the published math (no ReShade shader is ported: iMMERSE/qUINT forbid it, RadiantGI is
-// BY-ND): the bounce half size, two passes, fused into the scale the top screen already runs.
-void rows_graphics_65(std::vector<Row>& r) {
-    Draft& c = s.draft;
-    add_bool(r, "indirect", en_es("Screen-space indirect light", "Luz indirecta en pantalla"), &c.indirect,
-             "IndirectLight");
-    r.back().help = en_es(
-        "One bounce of light from the game's own picture: bright things (an element weapon's glow, lava, a torch) lend "
-        "their colour to the darker pixels around them, as light really does. The look of the modern Monster Hunters' "
-        "RTGI mods, written for this port from the published papers (Bunnell's GPU Gems 2 chapter on dynamic ambient "
-        "occlusion and indirect): no ReShade shader is copied - those licences forbid it - the algorithm is ours from "
-        "the same math. Two half-size passes, fused into the upscaling that the top screen runs anyway: the frame cost "
-        "sits below the bloom it replaces. Off as it comes.",
-        "Un rebote de luz de la propia imagen del juego: lo brillante (el resplandor de un arma elemental, la lava, una "
-        "antorcha) presta su color a los píxeles más oscuros de alrededor, como la luz de verdad. El aspecto de los mods "
-        "RTGI de los Monster Hunter modernos, escrito para este puerto desde los artículos publicados (el capítulo de "
-        "Bunnell en GPU Gems 2): no se copia ningún sombreador de ReShade - sus licencias lo prohíben - el algoritmo "
-        "es nuestro de la misma matemática. Dos pases a medio tamaño, fusionados en el escalado que la pantalla "
-        "superior ya hace: el coste queda por debajo del resplandor que reemplaza. Desactivado de fábrica.");
-    add_number(r, "gi.strength", en_es("Indirect strength", "Fuerza indirecta"), &c.gi_strength, 0, 100, 5, "%d%%",
-               "GiStrength");
-    r.back().help = en_es(
-        "How much of the borrowed light lands: 0 % none, 100 % a dark wall beside lava takes about half the lava's "
-        "colour. 60 % as it comes - a clear glow without the game's own shadows washing out.",
-        "Cuánta luz prestada llega: 0 % nada, 100 % una pared oscura junto a la lava toma como la mitad del color de "
-        "la lava. 60 % de fábrica - un resplandor claro sin que se laven las sombras propias del juego.");
-    add_number(r, "gi.radius", en_es("Indirect reach", "Alcance indirecto"), &c.gi_radius, 0, 100, 5, "%d%%",
-               "GiRadius");
-    r.back().help = en_es(
-        "How far the light reaches across the picture: 0 % a whisper beside the glow, 100 % across a cave. The higher "
-        "it is, the softer and wider the bounce. 40 % as it comes.",
-        "Hasta dónde llega la luz en la imagen: 0 % un susurro junto al resplandor, 100 % a través de una cueva. Cuanto "
-        "más alto, más suave y ancho el rebote. 40 % de fábrica.");
-}
-void reset_graphics_65() {
-    s.draft.indirect = defaults().indirect;
-    s.draft.gi_strength = defaults().gi_strength;
-    s.draft.gi_radius = defaults().gi_radius;
-}
-MENU_ENTRY("graphics", 65, rows_graphics_65, reset_graphics_65);  // (indirect light: after the volume)
 void rows_graphics_screen_85(std::vector<Row>& r) { add_bool(r, "stats", "FPS counter", &s.draft.stats, "FpsCounter"); }
+
+// (2.0.0) The ReShade FX page (graphics/reshade): the master toggle, a toggle a loaded
+// technique, a slider a uniform (the fx files' own ui annotations name them and their
+// ranges). The values ride mh4u-app.ini's [ReShade] (On, Tech_<i>, Val_<i> in hundredths),
+// applied live by ApplyFromSettings - the same one-line shape the scalers use.
+void rows_graphics_reshade(std::vector<Row>& r) {
+    Draft& c = s.draft;
+    add_bool(r, "fx", en_es("ReShade FX", "ReShade FX").c_str(), &c.fx_on);
+    r.back().help = en_es(
+        "A real ReShade FX chain, ported for this emulator: the .fx shader files ReShade "
+        "itself loads (the format: techniques, passes, uniforms with their sliders), "
+        "compiled to the phone's own GLSL and run on the game's picture before the upscaling "
+        "chain - the internal picture, not the screen, so what you see is what the shader "
+        "did. The bundled files (Depth of Field, Tone and Vignette) land in the app's fx "
+        "folder; any .fx of the same format dropped there loads at the next start. The "
+        "Mali-safe form: no formats your GPU lacks, precision fixed, every shader this "
+        "runtime emits checked against the same rules that caught the screen shader's three "
+        "compile failures. Off as it comes, and free when off. Performance: one pass a "
+        "technique's step, at the picture's own size, once a game frame - the Depth of "
+        "Field's blur runs at a quarter of the picture, the same trick the app's own bloom "
+        "uses. If the FPS drops more than you like, turn a technique off; none of them is "
+        "needed to play.",
+        "Una cadena ReShade FX de verdad, portada para este emulador: los archivos de "
+        "sombreado .fx que ReShade carga (el formato: tecnicas, pases, uniformes con sus "
+        "controles), compilados al GLSL del telefono y ejecutados en la imagen del juego "
+        "antes del escalado - la imagen interna, no la pantalla, asi que lo que ves es lo "
+        "que el sombreador hizo. Los archivos incluidos (Profundidad de campo, Tono y "
+        "vineta) quedan en la carpeta fx de la app; cualquier .fx del mismo formato que "
+        "dejes ahi se carga al reiniciar. La forma segura para Mali: sin formatos que tu "
+        "GPU no tiene, la precision fijada, cada sombreado comprobado con las mismas reglas "
+        "que cazaron las tres fallas de compilacion del sombreador de pantalla. Apagado de "
+        "fabrica y gratis apagado. Rendimiento: un pase por paso de tecnica, al tamano de "
+        "la imagen, una vez por frame del juego; el desenfoque corre a un cuarto de la "
+        "imagen, el mismo truco que el bloom propio de la app. Si el FPS baja mas de lo que "
+        "quieres, apaga una tecnica; ninguna hace falta para jugar.");
+    const auto& techs = reshade_fx::Techniques();
+    const auto& unis = reshade_fx::Uniforms();
+    int val_i = 0;
+    for (std::size_t ti = 0; ti < techs.size() && ti < kFxTechniquesMax; ++ti) {
+        add_bool(r, ("fx_tech_" + std::to_string(ti)).c_str(),
+                 en_es(techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str(),
+                       techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str()).c_str(),
+                 &c.fx_tech[ti]);
+        for (const auto& u : unis) {
+            if (u.technique != static_cast<int>(ti)) continue;
+            if (u.ui == "slider" && val_i < kFxValuesMax) {
+                add_number(r, ("fx_val_" + std::to_string(val_i)).c_str(),
+                           en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
+                                 u.label.empty() ? u.name.c_str() : u.label.c_str()).c_str(),
+                           &c.fx_val[val_i], static_cast<int>(u.minv * 100),
+                           static_cast<int>(u.maxv * 100),
+                           std::max(1, static_cast<int>(u.step * 100)), "%.2f");
+            } else if (u.ui == "check" && val_i < kFxValuesMax) {
+                add_bool(r, ("fx_val_" + std::to_string(val_i)).c_str(),
+                         en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
+                               u.label.empty() ? u.name.c_str() : u.label.c_str()).c_str(),
+                         &c.fx_check[val_i]);
+            }
+            ++val_i;
+        }
+    }
+}
+void reset_graphics_reshade() {
+    s.draft.fx_on = defaults().fx_on;
+    for (int i = 0; i < kFxTechniquesMax; ++i) s.draft.fx_tech[i] = defaults().fx_tech[i];
+    for (int i = 0; i < kFxValuesMax; ++i) {
+        s.draft.fx_val[i] = defaults().fx_val[i];
+        s.draft.fx_check[i] = defaults().fx_check[i];
+    }
+}
+MENU_ENTRY("graphics/reshade", 10, rows_graphics_reshade, reset_graphics_reshade);
+
 void reset_graphics_screen_85() { s.draft.stats = defaults().stats; }
 #ifdef __ANDROID__  // (the PC's: Show FPS and PC stats, pc/settings_pc.inc)
 MENU_ENTRY("graphics/screen", 85, rows_graphics_screen_85, reset_graphics_screen_85);
