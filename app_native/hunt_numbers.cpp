@@ -36,10 +36,14 @@ constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "stil
 // the base, a 120 tail at 1.45, a 400 Wyvern's Fire at the 1.9 top - small hits read small.
 // (1.3.8) the sizes are the GAME's own units now, not the window's: a digit of N units of the
 // game's 240-unit screen, N/240 of top.h (the player's word: "it's in-game" - the number lives in
-// the game's picture, so its size travels with the picture, whatever the window). Small 5.5,
-// Medium 7, Large 9 game units: 16 / 20 / 26 px on their 700-px window, scaled 0.9-1.9 by the
-// hit's own damage as every number's scale does.
-constexpr float kMh4sdSizes[] = {5.5f / 240.f, 7.f / 240.f, 9.f / 240.f};
+// the game's picture, so its size travels with the picture, whatever the window), scaled 0.9-1.9
+// by the hit's own damage as every number's scale does.
+// (1.3.11) the size, MEASURED off the pixels of the player's own upload (the VLM wavered, the
+// pixels don't): its digits stand 157 px on a 1024 canvas - 15 % of the height. The 1.3.8 ladder
+// (5.5/7/9 of the 240-unit screen = 2.3/2.9/3.75 % of the window) was a quarter of the sheet's
+// presence. A HUD that matches the sheet needs Small 10 %, Medium 13 %, Large 16 % of the top
+// screen's height. The damage scale still rides on top: small hits read small.
+constexpr float kMh4sdSizes[] = {.10f, .13f, .16f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -172,25 +176,25 @@ struct DigitDef { const float* pts; int n; bool closed; };
 template <int N> constexpr DigitDef make_digit(const float (&p)[N][2], bool closed = false) {
     return {&p[0][0], N, closed};
 }
-constexpr float D0[][2] = {{1,9},{1,1},{3.4,0},{4.6,0},{5,1},{5,9},{4.6,10},{3.4,10},{1,9}};
-constexpr float D1[][2] = {{2.6,1.8},{3.2,0},{3.2,10},{2.3,10},{4.1,10}};
+constexpr float D0[][2] = {{3,0.1},{3.41,0.19},{3.8,0.47},{4.17,0.93},{4.48,1.54},{4.75,2.28},{4.94,3.12},{5.06,4.04},{5.1,5},{5.06,5.96},{4.94,6.88},{4.75,7.72},{4.48,8.46},{4.17,9.07},{3.8,9.53},{3.41,9.81},{3,9.9},{3,9.9},{2.65,9.81},{2.31,9.53},{2,9.07},{1.73,8.46},{1.5,7.72},{1.34,6.88},{1.23,5.96},{1.2,5},{1.23,4.04},{1.34,3.12},{1.5,2.28},{1.73,1.54},{2,0.93},{2.31,0.47},{2.65,0.19},{3,0.1}};
+constexpr float D1[][2] = {{2.9,1.7},{3.45,0},{3.45,10}};
 // (1.3.9) the audit's pixel-read caught two shape bugs 1.3.6 shipped: the 1 leaned bare (a flag and a
 // stem, the whole left column empty - "10" read lopsided) and the 4's crossbar TIP met its diagonal
 // exactly, so the pocket between them closed and rastered as a filled wedge under the bar. The fixes:
 // the 1 gets its left edge (a stem standing at the cell's optical centre, the flag kept); the 4's
 // crossbar now stops short of the diagonal - the pocket stays open, as an open hairline 4 reads.
 constexpr float D1V2[][2] = {{3.9,10},{3.9,0},{2.2,1.6},{3.9,1.0}};
-constexpr float D2[][2] = {{1,2.4},{1.5,1},{2.8,0},{4,0},{5,1},{5,2.4},{4.2,3.8},{1,9},{1,10},{5,10}};
-constexpr float D3[][2] = {{1,1.2},{1,1},{2.2,0},{3.9,0},{5,1.1},{5,2.7},{4.2,4},{3.4,4.2},{4.5,4.9},{5,6},{5,8.9},{3.9,10},{2.1,10},{1,9},{1,8.8}};
+constexpr float D2[][2] = {{2.61,4.97},{1.82,4.7},{1.16,4.2},{0.71,3.5},{0.51,2.7},{0.58,1.87},{0.92,1.11},{1.49,0.51},{2.23,0.12},{3.05,0},{3.87,0.15},{4.59,0.57},{5.13,1.19},{5.44,1.96},{5.48,2.79},{5.25,3.59},{4.77,4.27},{4.27,4.85},{3.8,5.43},{3.36,6},{2.94,6.57},{2.56,7.13},{2.2,7.69},{1.87,8.23},{1.57,8.78},{1.29,9.32},{1.05,9.85},{1.05,10},{5.2,10}};
+constexpr float D3[][2] = {{3,0},{3.52,0.08},{4,0.32},{4.41,0.7},{4.73,1.2},{4.93,1.78},{5,2.4},{4.93,3.02},{4.73,3.6},{4.41,4.1},{4,4.48},{3.52,4.72},{3,4.8},{4.95,5},{3,4.8},{3.45,4.87},{3.87,5.06},{4.25,5.37},{4.56,5.78},{4.8,6.27},{4.95,6.82},{5,7.4},{4.95,7.98},{4.8,8.53},{4.56,9.02},{4.25,9.43},{3.87,9.74},{3.45,9.93},{3,10},{1,9.4}};
 constexpr float D4[][2] = {{5,10},{5,0},{2.2,5.8},{5,5.8}};  // (1.3.9) the crossbar's left tip stops SHORT of
                                                               // the diagonal: the pocket between them stays
                                                               // OPEN (1.3.6's {0.8} met it and rastered a
                                                               // filled wedge - the audit's pixel-read caught it)
-constexpr float D5[][2] = {{4.7,0},{1,0},{1,4.6},{3.9,3.9},{4.6,4.4},{5,6},{5,8.9},{3.9,10},{2.1,10},{1,9},{1,8.8}};
-constexpr float D6[][2] = {{4.8,1.6},{4.8,1},{3.9,0},{2.2,0},{1.2,1},{1,2.2},{1,8.8},{2.1,10},{3.9,10},{4.9,8.9},{5,7.5},{4.8,6.2},{3.9,5.2},{2,5.2},{1,5.9}};
-constexpr float D7[][2] = {{0.7,0},{5,0},{2.6,10},{1.8,10}};
-constexpr float D8[][2] = {{1,1.4},{1.7,.3},{3.9,.3},{4.9,1.5},{4.8,3},{1.4,6.6},{1,8.5},{1.8,9.8},{3.9,9.8},{5,8.6},{4.9,6.9},{1.3,3.2},{1,1.4}};
-constexpr float D9[][2] = {{5,4.1},{4,4.8},{2.1,4.8},{1.2,3.8},{1,2.5},{1.1,1.1},{2.1,0},{3.9,0},{5,1.2},{5,7.8},{4.8,9},{3.8,10},{2.1,10},{1.2,9},{1.2,8.4}};
+constexpr float D5[][2] = {{4.6,0},{1.2,0},{1.2,4.4},{3.6,4.15},{4.35,4.7},{4.8,5.6},{4.9,7.9},{4.83,8.26},{4.72,8.61},{4.58,8.93},{4.41,9.23},{4.21,9.48},{3.99,9.69},{3.75,9.86},{3.5,9.97},{3.24,10.04},{2.97,10.05},{2.71,10.01},{2.46,9.91},{2.21,9.77},{1.98,9.57},{1.77,9.34},{1.59,9.06},{1.44,8.75},{1.31,8.42},{1.22,8.06},{1.17,7.68},{1.15,7.3}};
+constexpr float D6[][2] = {{4.8,1.2},{4,0},{2.4,0},{1.2,1},{1,2.4},{1.02,4.2},{1.05,7.2},{1.11,6.53},{1.28,5.9},{1.55,5.34},{1.91,4.9},{2.34,4.58},{2.81,4.42},{3.29,4.42},{3.76,4.58},{4.19,4.9},{4.55,5.34},{4.82,5.9},{4.99,6.53},{5.05,7.2},{4.99,7.87},{4.82,8.5},{4.55,9.06},{4.19,9.5},{3.76,9.82},{3.29,9.98},{2.81,9.98},{2.34,9.82},{1.91,9.5},{1.55,9.06},{1.28,8.5},{1.11,7.87},{1.05,7.2}};
+constexpr float D7[][2] = {{0.4,0},{5.6,0},{2.2,10},{1.3,10}};
+constexpr float D8[][2] = {{5.35,2.45},{5.23,3.18},{4.9,3.83},{4.38,4.35},{3.73,4.68},{3,4.8},{2.27,4.68},{1.62,4.35},{1.1,3.83},{0.77,3.18},{0.65,2.45},{0.77,1.72},{1.1,1.07},{1.62,0.55},{2.27,0.22},{3,0.1},{3.73,0.22},{4.38,0.55},{4.9,1.07},{5.23,1.72},{5.35,2.45},{5.95,6.95},{5.83,7.78},{5.48,8.54},{4.93,9.18},{4.23,9.63},{3.42,9.87},{2.58,9.87},{1.77,9.63},{1.07,9.18},{0.52,8.54},{0.17,7.78},{0.05,6.95},{0.17,6.12},{0.52,5.36},{1.07,4.72},{1.77,4.27},{2.58,4.03},{3.42,4.03},{4.23,4.27},{4.93,4.72},{5.48,5.36},{5.83,6.12},{5.95,6.95}};
+constexpr float D9[][2] = {{5.75,3.05},{5.66,3.76},{5.38,4.42},{4.94,4.99},{4.38,5.43},{3.71,5.71},{3,5.8},{2.29,5.71},{1.63,5.43},{1.06,4.99},{0.62,4.42},{0.34,3.76},{0.25,3.05},{0.34,2.34},{0.62,1.68},{1.06,1.11},{1.62,0.67},{2.29,0.39},{3,0.3},{3.71,0.39},{4.38,0.67},{4.94,1.11},{5.38,1.67},{5.66,2.34},{5.75,3.05},{5.75,4.5},{5.75,10}};
 constexpr DigitDef kDigits[] = {
     make_digit(D0), make_digit(D1V2), make_digit(D2), make_digit(D3), make_digit(D4),
     make_digit(D5), make_digit(D6), make_digit(D7), make_digit(D8), make_digit(D9),
@@ -235,12 +239,15 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
                 : pass == 2 ? (col & 0xFF000000u)  // black at the number's own alpha
                             : col;
         } else {
-            // (1.3.10) the halo reads now: 1.3.7's th+0.7 at 45 % black (115/255) was a whisper on
-            // snow and lava - "the texture still not good". A wider ring, th+1.1, at 70 % black
-            // (178/255): every hairline keeps a true dark edge, and the colour stroke still owns
-            // its centre (the 1.3.6 lesson: never let the halo swallow the body).
-            t2 = pass == 0 ? th + 1.1f : th;  // the halo ring, the body
-            c = pass == 0 ? ((col >> 24) * 178 / 255) << 24 : col;
+            // (1.3.11) BARE HAIRLINES, the sheet's own truth: "no halo, no border, no shadow - bare
+            // hairline strokes on black" (the VLM of the player's upload, and every 1:1 pixel check
+            // of it). Every underlay this file tried since 1.3.6 (65 % halo, 70 % ring, 55 % band)
+            // read as a grey penumbra hugging each stroke - the "sandblasted", "generic", "texture
+            // not good" of every report. The digits carry themselves: pure colour on whatever the
+            // game draws under them, as the sheet does on black. (With passes == 1 this branch runs
+            // for the body alone; it stays so any future second pass is explicit.)
+            t2 = th;
+            c = col;
         }
         dl->PathClear();
         for (int i = 0; i < d.n; ++i) {
@@ -636,7 +643,12 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         }
         // ── mh4sd, the wireframe look ──
         const float h = std::max(10.f, std::floor(d.size + .5f));  // the digit cell height, whole pixels
-        const float th = std::clamp(h * .10f, 1.4f, 3.4f);        // the stroke: a hairline that still carries its colour
+        // (1.3.11) the TRUE hairline, measured off the player's new sheet: its strokes are 1/24 of
+        // the digit's height (157-px digits, 5-8-px strokes, measured). Ours was 1/10 - three times
+        // the sheet's, and that fat line was the "generic" look. h/26 with a 1.6-px floor: the
+        // sheet's ratio at game scale, and (the first cut's 0.86-px ghost proved it) never thinner
+        // than AA can carry.
+        const float th = std::clamp(h * .038f, 1.6f, 3.0f);       // the hairline, sheet-weight at game scale
         const float mark_t = std::clamp(d.pop, .7f, 1.35f);
         // the body's colour by what the hit was (the booking's kinds), the blueprint's layering rule:
         // the BODY is the hitzone's word - gold a weak part, coral a broken part, ice-blue an Apex wall,
