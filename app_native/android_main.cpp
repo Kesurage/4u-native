@@ -84,6 +84,7 @@
 #include "mh4n/rooms.h"
 #include "mh4n/runtime.h"
 
+extern std::atomic<uint64_t> g_pictures_presented;  // (perfstats.cpp, fix1208: the game's pictures the window presented)
 namespace {
 
 using mh4n::s16;
@@ -1007,6 +1008,31 @@ int main(int argc, char* argv[]) {
             Logf("PowerVR: %s", how);
             // (in log.txt too: what a shared log has to show, 4u-native #31)
             std::fprintf(stderr, "[Info] App: PowerVR (%s): %s\n", first_run_gpu_name().c_str(), how);
+            // A PowerVR GM9446 (Helio P90, P95) played on with the screen black: no Vulkan error, the renderer drawing and
+            // the shared buffers made and shown, with nothing on them (Discord: an Oppo Reno4 F on driver 1.13@5776728 and
+            // an Oppo Reno 3, MH4U 1.0 and 1.0.1). It gets the screens as pixels read back and uploaded, as every phone did
+            // before the shared buffers (the renderer asks WantsSharedPictures later, when it starts).
+            // MH4U_PRESENT_CPU=0: the shared buffers there too (a test aid; =1 the pixels on any GPU).
+            const char* cpu = std::getenv("MH4U_PRESENT_CPU");
+            if (g_want_shared && first_run_gpu_name().find("GM9446") != std::string::npos && !(cpu != nullptr && *cpu == '0')) {
+                g_want_shared = false;
+                Logf("screens: pixels read back and uploaded (a PowerVR GM9446: its shared buffers showed black)");
+                std::fprintf(stderr, "[Info] App: screens: pixels read back and uploaded (%s: its shared buffers showed black)\n",
+                             first_run_gpu_name().c_str());
+            }
+        }
+        // A Huawei Maleoon's compiler closed the game while three workers built pipelines at once (a Maleoon 910 on driver
+        // B236: a SIGSEGV in libbishenggpucompiler at 0:46 and at 3:44 into two sessions; Discord, MH4U 1.0.2.5): the saved
+        // list on one worker, and every driver compile, the renderer's own too, one at a time (mh4n's OneCompileAtATime
+        // takes a Maleoon as well). MH4U_MALEOON_WORKERS=<n>: n workers there (a test aid; launch.txt's env=).
+        if (first_run_gpu_name().find("Maleoon") != std::string::npos) {
+            const char* w = std::getenv("MH4U_MALEOON_WORKERS");
+            const std::string workers = w != nullptr && std::atoi(w) > 0 ? std::to_string(std::atoi(w)) : "1";
+            args.push_back("--pipeline-workers");
+            args.push_back(workers);
+            Logf("Maleoon: the saved list on %s worker(s), one driver compile at a time", workers.c_str());
+            std::fprintf(stderr, "[Info] App: Maleoon (%s): the saved list on %s worker(s), one driver compile at a time\n",
+                         first_run_gpu_name().c_str(), workers.c_str());
         }
         // the renderer's thread joins the performance-hint session as the game's does (it carries the frame as much;
         // PERF_SUBMIT would join only after reporting frame after frame)
@@ -1495,6 +1521,7 @@ int main(int argc, char* argv[]) {
             state.menu = game.menu;
             state.weapon_drawn = game.weapon_drawn;
             state.ranged = game.ranged;
+            state.weapon = game.weapon;  // (fix1208: the slide from R, touch.cpp)
             state.bow_type = game.bow_type;
             state.item_bar_shown = game.item_bar_shown;
             state.top_width = game.top_width;
@@ -1686,7 +1713,7 @@ int main(int argc, char* argv[]) {
             const u64 start = SDL_GetTicksNS();
             shared_screens_frame_end();
             present_pacing_before_present(new_frame, perfstats_fps_cap());
-            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown();
+            if (new_frame) last_frame_present_ms = SDL_GetTicks(), thread_place_shown(), g_pictures_presented.fetch_add(1, std::memory_order_relaxed);
             new_frame = false;
             mh4n::pacing::Mark(mh4n::pacing::kAppPresentIn);
             SDL_RenderPresent(renderer);
