@@ -16,8 +16,8 @@ android {
         applicationId "com.mh4u.native"
         minSdk 28
         targetSdk 35
-        versionCode 52
-        versionName "1.3.9-g100"
+        versionCode 53
+        versionName "1.3.10-g100"
         ndk {
             abiFilters 'arm64-v8a'
         }

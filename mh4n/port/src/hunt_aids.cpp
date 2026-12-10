@@ -307,6 +307,29 @@ bool in_quest = false;
 // baseline is the pre-roll damage the roll multiplies, so 1.2/0.8 with a one-hit margin is the honest
 // read; the roll is not in memory at any address this project knows, so a true crit can still read
 // normal when the part's own baseline is still settling - the trace says which.
+// (1.3.10) the crit on a YOUNG part, honestly: the part's baseline lags one hit behind (Learn runs
+// after Classify), so the old test (1.2/0.8 of the part's own EMA) could not fire before the third
+// hit - and the player saw early crits read plain white ("accuracy issues with the numbers"). The
+// young-part test uses what IS known at hit 2: the part's EMA (the first hit) and the window's own
+// min/max. On a one-value window any deviation IS the roll - 1.2/0.8 of that single value; from the
+// window's second value the 1.18/0.82 of its mean is honest (shells book identical integers, so a
+// true flat run never trips it). The run's first hit stays unjudgeable and says so in the trace.
+int CritOf(double v, u8 region, const Seen* s) {
+    const double part = s->region_ema[region];
+    if (part <= 0) return 0;  // the part's first hit: no baseline, no honest word
+    const double window_min = s->region_min[region] > 0 ? s->region_min[region] : part;
+    const double window_max = s->region_max[region] > 0 ? s->region_max[region] : part;
+    if (window_min == window_max) {  // one value in the window so far (the first hit's)
+        if (v > part * 1.20) return 1;
+        if (v < part * 0.80) return -1;
+        return 0;
+    }
+    const double mean = (window_min + window_max) * 0.5;
+    if (v > mean * 1.18) return 1;
+    if (v < mean * 0.82) return -1;
+    return 0;
+}
+
 u8 Classify(double v, u8 region, Seen* s, bool* weak, bool* hard) {
     const double part = s->region_ema[region] > 0 ? s->region_ema[region] : v;
     const bool part_ready = s->region_hits[region] >= 2, run_ready = s->hits >= 2;
@@ -732,10 +755,7 @@ void Frame(RCtx* ctx) {
                         const u8 region = static_cast<u8>(r);  // (the game's own counter index: the part)
                         bool weak = false, hard = false;
                         e.number.kind = Classify(ev, region, s, &weak, &hard);
-                        if (s->region_ema[region] > 0) {
-                            if (ev > s->region_ema[region] * 1.2) e.number.crit = 1;
-                            else if (ev < s->region_ema[region] * 0.8) e.number.crit = -1;
-                        }
+                        e.number.crit = CritOf(ev, region, s);  // (1.3.10: the young-part crit, above)
                         Learn(ev, region, s);
                     }
                     const double ev2 = e.number.value;
@@ -793,10 +813,7 @@ void Frame(RCtx* ctx) {
                     const u8 region = best >= 0 ? static_cast<u8>(best) : 0;
                     bool weak = false, hard = false;
                     d.number.kind = Classify(v, region, s, &weak, &hard);
-                    if (s->region_ema[region] > 0) {
-                        if (v > s->region_ema[region] * 1.2) d.number.crit = 1;
-                        else if (v < s->region_ema[region] * 0.8) d.number.crit = -1;
-                    }
+                    d.number.crit = CritOf(v, region, s);  // (1.3.10: the young-part crit, above)
                     Learn(v, region, s);
                 }
                 // (1.1.5) the size by the damage itself, ABSOLUTE, as Wilds sizes them: 0.9..1.9 of the base

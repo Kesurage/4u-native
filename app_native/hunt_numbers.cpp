@@ -90,10 +90,15 @@ constexpr std::int64_t kJumpNs = 120000000;  // (Outlined and Burst: a number la
 // a pen at the wrong corner). What the player said, owned: "why is this so generic - any difference
 // between ordinary damage numbers and this garbage" was the solid menu font doing the drawing. The body
 // colour by what the hit was (the booking's kinds), the MARKS by the rolls - and every mark MOVES.
-constexpr double kMh4sdSeconds = .7;         // a number's life: 650-750 ms of the spec
-constexpr float kMh4sdRise = 27.f / 1080.f;  // the rise, of the screen's height (the spec's 24-30 px at 1080p)
-constexpr float kMh4sdFadeFrom = .70f;       // full to 70 % of its life, then a smooth ease to gone
-constexpr double kMh4sdZeroSeconds = .4;      // a zero's own life: 400 ms, no bounce, a quiet fade
+// (1.3.10) the feel, by the player's own words: "it disappears almost instantly" (0.7 s with a
+// squared fade-out was a blink - full ink for 0.49 s, then gone in a snap), "the numbers aren't
+// satisfying" (a short pop, a thin stroke, a small rise). The life is now a full second and a
+// tenth - long enough to READ a hit - and the fade holds to 80 % of it: what leaves is a drift,
+// not a cut. The rise floats farther off the hit. The zero keeps its quiet character, half a second.
+constexpr double kMh4sdSeconds = 1.1;         // a number's life: read the value, watch the mark land
+constexpr float kMh4sdRise = 38.f / 1080.f;   // the rise: farther, so the number FLOATS off the hit
+constexpr float kMh4sdFadeFrom = .80f;       // full to 80 % of its life, then a smooth ease to gone
+constexpr double kMh4sdZeroSeconds = .5;      // a zero's own life: still quiet, no longer a blink
 
 // the pops, per state (the spec's own keyframes) on a time-based cubic ease-out (never a frame count):
 // a number is born at `from`, swells to `over`, and settles at `rest` - a crit holds 1.05 a beat on the
@@ -103,13 +108,14 @@ struct Pop {
     std::int64_t ns;
 };
 constexpr Pop kMh4sdPops[] = {
-    // (1.3.7) louder and quicker: the 1.3.6 pop (0.70 -> 1.12 over 160 ms) read as nothing moving on
-    // the phone ("animations does not work"). From smaller, over higher, in less time - a hit you SEE.
-    {.from = .55f, .over = 1.18f, .rest = 1.0f, .ns = 110000000},  // normal: 0.55 -> 1.18 -> 1.0, 110 ms
-    {.from = .50f, .over = 1.32f, .rest = 1.0f, .ns = 140000000},  // crit: 0.50 -> 1.32 -> 1.06 -> 1.0
-    {.from = .60f, .over = 1.20f, .rest = 1.0f, .ns = 110000000},  // weak point: 0.60 -> 1.20 -> 1.0
+    // (1.3.10) the landing: 1.3.7's quick swell read fine, but the player wants SATISFYING - the
+    // swell now carries further past 1.0 and settles on a slow tail (a hit that lands with weight
+    // and stays put, not a twitch). Crits overshoot harder, the zero stays gentle on purpose.
+    {.from = .50f, .over = 1.28f, .rest = 1.0f, .ns = 130000000},  // normal: 0.50 -> 1.28 -> 1.0, 130 ms
+    {.from = .45f, .over = 1.45f, .rest = 1.0f, .ns = 160000000},  // crit: 0.45 -> 1.45 -> 1.06 -> 1.0
+    {.from = .55f, .over = 1.30f, .rest = 1.0f, .ns = 130000000},  // weak point: 0.55 -> 1.30 -> 1.0
     {.from = .85f, .over = .95f, .rest = .95f, .ns = 250000000},   // zero: 0.85 -> 0.95, no bounce
-    {.from = .55f, .over = 1.18f, .rest = 1.0f, .ns = 110000000},  // fixed and the game's steps: the normal pop
+    {.from = .50f, .over = 1.28f, .rest = 1.0f, .ns = 130000000},  // fixed and the game's steps: the normal pop
 };
 
 // (1.3.4) the swell over the pop's window: cubic ease-out over the whole window, then the
@@ -227,8 +233,12 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
                 : pass == 2 ? (col & 0xFF000000u)  // black at the number's own alpha
                             : col;
         } else {
-            t2 = pass == 0 ? th + .7f : th;  // the halo ring, the body
-            c = pass == 0 ? ((col >> 24) * 115 / 255) << 24 : col;
+            // (1.3.10) the halo reads now: 1.3.7's th+0.7 at 45 % black (115/255) was a whisper on
+            // snow and lava - "the texture still not good". A wider ring, th+1.1, at 70 % black
+            // (178/255): every hairline keeps a true dark edge, and the colour stroke still owns
+            // its centre (the 1.3.6 lesson: never let the halo swallow the body).
+            t2 = pass == 0 ? th + 1.1f : th;  // the halo ring, the body
+            c = pass == 0 ? ((col >> 24) * 178 / 255) << 24 : col;
         }
         dl->PathClear();
         for (int i = 0; i < d.n; ++i) {

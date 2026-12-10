@@ -221,6 +221,15 @@ int main() {
     ns = play({{2, 30, true}}, false);   // -25% under it
     check(!ns.empty() && ns.back().crit == -1, "a -25% roll books crit=-1 (the blue mark)");
 
+    printf("3b) the young part: a crit on its SECOND hit reads now (1.3.10):\n");
+    fresh_boot();
+    play({{2, 40, true}}, false);   // the part's first hit (the Seen swallows the very first)
+    play({{2, 40, true}}, false);   // hit 2: the window holds one settled value
+    ns = play({{2, 50, true}}, false);   // hit 3 of the part but only its 2nd in the window:
+    check(!ns.empty() && ns.back().crit == 1, "a +25% roll on a young part books crit=1 (was: plain white until hit 3+)");
+    ns = play({{2, 30, true}}, false);
+    check(!ns.empty() && ns.back().crit == -1, "a -25% roll on a young part books crit=-1");
+
     printf("4) shelling (flat damage, no hitzone) turns red on its third hit:\n");
     fresh_boot();
     play({{2, 30, true}}, false);   // the run settles on real hits (the first is swallowed)

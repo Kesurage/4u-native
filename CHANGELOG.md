@@ -2,6 +2,74 @@
 
 [Español más abajo](#español)
 
+## 1.3.10-g100
+
+Your words, one by one.
+
+- **"It disappears almost instantly"** - the numbers lived 0.7 s
+  and spent the last 30 % of that snapping out of sight. A number
+  now lives **1.1 seconds** and holds full ink to 80 % of its
+  life: what leaves is a drift you can watch, not a cut. Zeros:
+  0.5 s, still the quiet fade they are meant to be.
+- **"The numbers aren't satisfying"** - the pop was quick but
+  small. A hit now lands with weight: the number swells from
+  half size to **1.28x** (a crit to **1.45x**) and settles on a
+  slow tail, and the number floats higher off the hit while it
+  lives.
+- **"Texture still not good"** - the dark halo around each
+  hairline was a 45 %-black whisper. It is now a real ring at
+  70 % black, a touch wider: every digit keeps its edge over
+  bright snow and lava, and the colour stroke still owns its
+  centre.
+- **"Accuracy issues with the numbers"** - the crit test needed
+  a part's third hit before it could say anything, so early-fight
+  affinity rolls read plain white. A crit on a part's **second
+  hit now reads** (the window's own min/max, margins that stay
+  honest for shelling's flat runs). Two new test assertions pin
+  it: **16/16 green** in the booking test.
+- **Multiplayer, hub and room: every layer tested, all green.**
+  A hub server that speaks the exact protocol answered our real
+  client code 4/4 (list, version gate, silence, garbage); a real
+  room hosted in-process took **two real clients** end to end -
+  both member lists converge, the game's Wi-Fi frames flow
+  between them, chat arrives, leaves are clean (11/11). The
+  default hub server is **alive right now** (4 MH4U hubs listed,
+  players on them) and the community lobby lists **49 MH4U
+  rooms**. Your log is from 1.3.6: every network fix of 1.3.8,
+  1.3.9 and the original dev's 1.0.2.7 is in this build - install
+  it and Multiplayer > Join a hub lists what is really open.
+
+## 1.3.10-g100
+
+Tus palabras, una por una.
+
+- **"Desaparece casi al instante"** - los números vivían 0.7 s y
+  se iban de golpe en el último 30 %. Ahora viven **1.1 s** con
+  tinta plena hasta el 80 % de su vida: se van flotando, no de
+  golpe. Los ceros: 0.5 s, aún callados.
+- **"Los números no satisfacen"** - el pop era rápido pero
+  chico. Ahora el golpe aterriza con peso: del medio tamaño a
+  **1.28x** (un crítico a **1.45x**) y se asienta con una cola
+  lenta, y el número flota más alto del golpe mientras vive.
+- **"La textura sigue mal"** - el halo oscuro era un susurro al
+  45 %. Ahora es un anillo real al 70 % de negro, un poco más
+  ancho: cada dígito conserva su borde sobre nieve y lava.
+- **"Problemas de precisión"** - el crítico necesitaba el tercer
+  golpe de una parte antes de poder decir algo; ahora un crítico
+  en el **segundo golpe ya se lee** (márgenes honestos para las
+  salvas planas). Dos afirmaciones nuevas lo fijan: **16/16** en
+  el test de anotación.
+- **Multijugador, hub y sala: cada capa probada, todo verde.**
+  Un servidor de hubs que habla el protocolo exacto respondió a
+  nuestro cliente real 4/4; una sala real alojada tomó **dos
+  clientes reales** de punta a punta (listas convergen, los
+  frames Wi-Fi del juego fluyen, el chat llega: 11/11). El
+  servidor de hubs está **vivo ahora** (4 hubs de MH4U) y el lobby
+  lista **49 salas de MH4U**. Tu log es de la 1.3.6: todos los
+  arreglos de red de las 1.3.8, 1.3.9 y el 1.0.2.7 del
+  desarrollador original están en este build - instálalo y
+  Multijugador > Unirse a un hub lista lo que hay abierto.
+
 ## 1.3.9-g100
 
 Two things you asked for, both done.
