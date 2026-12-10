@@ -49,6 +49,10 @@ constexpr double kNumberSeconds = 1.0;
 /// The damage numbers to draw now (those dealt in the last kNumberSeconds), as the last game frame placed them.
 /// Empty with damage_numbers off. Safe from any thread.
 std::vector<Number> Numbers();
+/// The same list, written into `out` WITHOUT a fresh allocation per call: the draw side owns the
+/// vector and its capacity survives the frames (1.3.12: the old by-value return allocated every
+/// frame - the only per-frame cost our fork's own code added beyond upstream).
+void NumbersInto(std::vector<Number>& out);
 
 /// One large monster's health for the app's bar (monster_health_bar): health and its maximum as the game keeps them,
 /// whether it is in the hunter's area of the map, its row of the game's monster table, and a number of its own (its

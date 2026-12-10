@@ -38,12 +38,14 @@ constexpr float kSizes[] = {.04f, kTextHeight, .1f};  // (Small was 5.5 %: "stil
 // game's 240-unit screen, N/240 of top.h (the player's word: "it's in-game" - the number lives in
 // the game's picture, so its size travels with the picture, whatever the window), scaled 0.9-1.9
 // by the hit's own damage as every number's scale does.
-// (1.3.11) the size, MEASURED off the pixels of the player's own upload (the VLM wavered, the
-// pixels don't): its digits stand 157 px on a 1024 canvas - 15 % of the height. The 1.3.8 ladder
-// (5.5/7/9 of the 240-unit screen = 2.3/2.9/3.75 % of the window) was a quarter of the sheet's
-// presence. A HUD that matches the sheet needs Small 10 %, Medium 13 %, Large 16 % of the top
-// screen's height. The damage scale still rides on top: small hits read small.
-constexpr float kMh4sdSizes[] = {.10f, .13f, .16f};
+// (1.3.12) HUGE, owned: 1.3.11 set the ladder from the reference sheet's own pixels (15 % of its
+// height) - but the sheet is a STYLE sheet drawn large on black, and its numbers say nothing about
+// the HUD's size. On the phone the 10/13/16 % ladder stood at 70-112 px BEFORE the damage scale,
+// up to 210 px with it - "the damage numbers are huge". The size is the game's own units, exactly
+// the 1.3.8 ladder the player had accepted ("it's in-game"): Small 5.5, Medium 7, Large 9 of the
+// 240-unit screen = 16 / 20 / 26 px on their 700-px window, scaled 0.9-1.9 by the hit's damage.
+// The sheet governs the STYLE (stroke, marks, colours); the game governs the size.
+constexpr float kMh4sdSizes[] = {5.5f / 240.f, 7.f / 240.f, 9.f / 240.f};
 constexpr ImU32 kColours[] = {IM_COL32(255, 255, 255, 0), IM_COL32(255, 214, 40, 0), IM_COL32(255, 80, 64, 0),
                               IM_COL32(110, 200, 255, 0), IM_COL32(110, 230, 110, 0)};
 struct Style {
@@ -530,7 +532,9 @@ void classic_number(ImDrawList* dl, ImFont* font, const HuntNumberDrawn& d, floa
 }  // namespace
 
 std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int64_t now_ns, float text_height, int style) {
-    std::vector<HuntNumberDrawn> out;
+    // (1.3.12) reused across frames: the draw runs on one thread, the capacity survives
+    static std::vector<HuntNumberDrawn> out;
+    out.clear();
     if (top.w <= 0 || top.h <= 0) return out;
     const float base = std::max(8.f, std::floor(text_height * top.h + .5f));
     auto step = [&](float k) { return std::max(8.f, std::floor(base * k + .5f)); };
@@ -544,7 +548,9 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
     const float rise_k = style == kStyleCompact ? .5f : style == kStyleOutlined ? .8f : style == kStyleBurst ? .15f
                         : style == kStyleMh4sd ? kMh4sdRise / kRise
                                                : 1.f;
-    const std::vector<Port::HuntAids::Number> all = Port::HuntAids::Numbers();
+    // (1.3.12) the buffer is owned here and reused: no allocation on a steady frame
+    static std::vector<Port::HuntAids::Number> all;
+    Port::HuntAids::NumbersInto(all);
     for (const Port::HuntAids::Number& n : all) {
         if (!n.shown) continue;
         // (1.3.3) a zero has its own short life (the spec's 400 ms); everything else the style's own
@@ -643,12 +649,12 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         }
         // ── mh4sd, the wireframe look ──
         const float h = std::max(10.f, std::floor(d.size + .5f));  // the digit cell height, whole pixels
-        // (1.3.11) the TRUE hairline, measured off the player's new sheet: its strokes are 1/24 of
-        // the digit's height (157-px digits, 5-8-px strokes, measured). Ours was 1/10 - three times
-        // the sheet's, and that fat line was the "generic" look. h/26 with a 1.6-px floor: the
-        // sheet's ratio at game scale, and (the first cut's 0.86-px ghost proved it) never thinner
-        // than AA can carry.
-        const float th = std::clamp(h * .038f, 1.6f, 3.0f);       // the hairline, sheet-weight at game scale
+        // (1.3.12) the hairline at GAME scale: the sheet's 1/24 ratio is drawn on 157-px digits and
+        // cannot survive on 16-26-px ones (h/26 of 20 px is 0.77 px - sub-pixel mush, the first
+        // 1.3.11 cut's own ghost, 46 % of the ink gone). At game size the FLOOR carries: 1.8 px at
+        // the 16-20-px digits, 2.8 px at a crit's 38-px - thin as the window allows, never a ghost,
+        // and half of 1.3.10's fat 2.0-3.4.
+        const float th = std::clamp(h * .055f, 1.8f, 2.8f);       // the hairline, readable at game scale
         const float mark_t = std::clamp(d.pop, .7f, 1.35f);
         // the body's colour by what the hit was (the booking's kinds), the blueprint's layering rule:
         // the BODY is the hitzone's word - gold a weak part, coral a broken part, ice-blue an Apex wall,

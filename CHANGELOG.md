@@ -2,6 +2,50 @@
 
 [Español más abajo](#español)
 
+## 1.3.12-g100
+
+"The damage numbers are huge and inaccurate" - owned. 1.3.11 set their size from the reference
+sheet's own pixels, but the sheet is a STYLE sheet drawn large on black: it says nothing about
+the HUD's size. On the phone the numbers stood at 70-112 px before the damage scale, up to
+210 px with it. **1.3.12 restores exactly the size ladder you had accepted in 1.3.8** - the
+game's own units: Small 5.5, Medium 7, Large 9 of the 240-unit screen (16 / 20 / 26 px on your
+window, scaled 0.9-1.9 by the hit's damage, so a poke reads small and a Wyvern's Fire reads
+big). The sheet keeps governing the STYLE: the hairline strokes, the marks, the colours.
+
+- **The stroke at game size**: the sheet's 1/24 ratio is drawn on 157-px digits and cannot
+  survive on 16-26-px ones (that ratio at 20 px is 0.77 px - sub-pixel mush, the "broken
+  texture"). The floor now carries: 1.8 px on small digits, 2.8 px on a crit - half of 1.3.10's
+  fat stroke, never a ghost, verified clean and legible in the render.
+- **Khrone's update is already in**: this fork is built on his 1.0.2.7 tip (published today),
+  0 commits behind upstream - his 1.0.2.5 performance work (the game's vertices and the pull
+  draws' lists copied once and reused, less work for the phone in every frame), 1.0.2.6 and the
+  1.0.2.7 bug fixes are all in this build. Nothing of his was missing.
+- **Performance on top of his**: our own damage-number code was the only per-frame cost our fork
+  added beyond upstream, and it allocated every frame (two vectors rebuilt per draw). Both are
+  reused buffers now - a steady frame allocates nothing in the numbers' path.
+- **Accuracy at size**: the marks (brackets, crit lines, shield, burst, arcs, reticle) all scale
+  with the digit, so they hug the number again instead of floating around 200-px digits.
+
+## Español
+
+"Los números son enormes e inexactos" - reconocido. La 1.3.11 tomó el tamaño de los píxeles de
+la hoja de referencia, pero la hoja es una lámina de ESTILO dibujada grande sobre negro: no dice
+nada del tamaño del HUD. **La 1.3.12 restaura la escala exacta que aceptaste en la 1.3.8** -
+las unidades del propio juego: Pequeño 5.5, Mediano 7, Grande 9 de la pantalla de 240 unidades
+(16 / 20 / 26 px en tu ventana, escalado 0.9-1.9 por el daño del golpe). La hoja sigue mandando
+en el ESTILO: trazos finos, marcas y colores.
+
+- **El trazo al tamaño real**: la proporción 1/24 de la hoja está dibujada en dígitos de 157 px
+  y no sobrevive en unos de 16-26 px (0.77 px - fango subpíxel, la "textura rota"). Ahora el
+  mínimo manda: 1.8 px en dígitos pequeños, 2.8 px en un crítico.
+- **La actualización de Khrone ya está dentro**: este fork se construye sobre su 1.0.2.7
+  (publicado hoy), 0 commits por detrás - su trabajo de rendimiento de la 1.0.2.5, la 1.0.2.6 y
+  los arreglos de la 1.0.2.7 están todos en esta build.
+- **Rendimiento además del suyo**: nuestro código de números era el único coste por fotograma
+  que el fork añadía, y asignaba memoria en cada frame (dos vectores). Ahora son buffers
+  reutilizados - un fotograma estable no asigna nada.
+- **Precisión al tamaño**: las marcas escalan con el dígito y vuelven a abrazar el número.
+
 ## 1.3.10-g100
 
 Your words, one by one.

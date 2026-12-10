@@ -438,16 +438,24 @@ void PublishHealths(std::vector<Health>&& list) {
 }  // namespace
 
 std::vector<Number> Numbers() {
+    std::vector<Number> out;
+    NumbersInto(out);
+    return out;
+}
+
+// (1.3.12) the draw side's buffer, reused across frames: clear + push_back under the mutex, the
+// vector's capacity kept, so a steady frame costs no allocation at all.
+void NumbersInto(std::vector<Number>& out) {
+    out.clear();
     if (!any_published.load(std::memory_order_relaxed)) {
-        return {};
+        return;
     }
     std::lock_guard lock(numbers_mutex);
     const std::int64_t now = SteadyNs();
-    std::vector<Number> out;
+    out.reserve(published.size());
     for (const Number& n : published) {  // (a Burst run lasts from its last hit; 1.1.4: the Wilds life is 1.2 s)
         if (now - n.last_ns <= static_cast<std::int64_t>(std::max(kNumberSeconds, 1.2) * 1e9)) out.push_back(n);
     }
-    return out;
 }
 
 std::vector<Health> Healths() {
