@@ -3984,7 +3984,7 @@ void rows_graphics_screen_85(std::vector<Row>& r) { add_bool(r, "stats", "FPS co
 // applied live by ApplyFromSettings - the same one-line shape the scalers use.
 void rows_graphics_reshade(std::vector<Row>& r) {
     Draft& c = s.draft;
-    add_bool(r, "fx", en_es("ReShade FX", "ReShade FX").c_str(), &c.fx_on);
+    add_bool(r, "fx", en_es("ReShade FX", "ReShade FX"), &c.fx_on);
     r.back().help = en_es(
         "A real ReShade FX chain, ported for this emulator: the .fx shader files ReShade "
         "itself loads (the format: techniques, passes, uniforms with their sliders), "
@@ -4015,24 +4015,24 @@ void rows_graphics_reshade(std::vector<Row>& r) {
     const auto& techs = reshade_fx::Techniques();
     const auto& unis = reshade_fx::Uniforms();
     int val_i = 0;
-    for (std::size_t ti = 0; ti < techs.size() && ti < kFxTechniquesMax; ++ti) {
+    for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
         add_bool(r, ("fx_tech_" + std::to_string(ti)).c_str(),
                  en_es(techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str(),
-                       techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str()).c_str(),
+                       techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str()),
                  &c.fx_tech[ti]);
         for (const auto& u : unis) {
             if (u.technique != static_cast<int>(ti)) continue;
-            if (u.ui == "slider" && val_i < kFxValuesMax) {
+            if (u.ui == "slider" && val_i < Draft::kFxValuesMax) {
                 add_number(r, ("fx_val_" + std::to_string(val_i)).c_str(),
                            en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
-                                 u.label.empty() ? u.name.c_str() : u.label.c_str()).c_str(),
+                                 u.label.empty() ? u.name.c_str() : u.label.c_str()),
                            &c.fx_val[val_i], static_cast<int>(u.minv * 100),
                            static_cast<int>(u.maxv * 100),
                            std::max(1, static_cast<int>(u.step * 100)), "%.2f");
-            } else if (u.ui == "check" && val_i < kFxValuesMax) {
+            } else if (u.ui == "check" && val_i < Draft::kFxValuesMax) {
                 add_bool(r, ("fx_val_" + std::to_string(val_i)).c_str(),
                          en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
-                               u.label.empty() ? u.name.c_str() : u.label.c_str()).c_str(),
+                               u.label.empty() ? u.name.c_str() : u.label.c_str()),
                          &c.fx_check[val_i]);
             }
             ++val_i;
@@ -4041,8 +4041,8 @@ void rows_graphics_reshade(std::vector<Row>& r) {
 }
 void reset_graphics_reshade() {
     s.draft.fx_on = defaults().fx_on;
-    for (int i = 0; i < kFxTechniquesMax; ++i) s.draft.fx_tech[i] = defaults().fx_tech[i];
-    for (int i = 0; i < kFxValuesMax; ++i) {
+    for (int i = 0; i < Draft::kFxTechniquesMax; ++i) s.draft.fx_tech[i] = defaults().fx_tech[i];
+    for (int i = 0; i < Draft::kFxValuesMax; ++i) {
         s.draft.fx_val[i] = defaults().fx_val[i];
         s.draft.fx_check[i] = defaults().fx_check[i];
     }
