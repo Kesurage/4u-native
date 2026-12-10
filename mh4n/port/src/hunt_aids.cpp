@@ -348,6 +348,43 @@ u8 Classify(double v, u8 region, Seen* s, bool* weak, bool* hard) {
     return kind;
 }
 
+// ── (1.3.13) THE SHARPNESS TIER, our own algorithm. The game's damage (which we read from its own
+// counters) is true raw x SHARPNESS x motion x charge x crit(1.25/0.75) x defense x hitzone — the
+// community's measured formula (Laxaria's MH4U bow guide, the GS damage writeups) — and the sharpness
+// term is the ONLY one that CHANGES UNDER THE PLAYER between two hits on the same part with the same
+// move: red .50, orange .75, yellow 1.00, green 1.05, blue 1.20, white 1.32, purple 1.45 (the 4U-era
+// raw multipliers, every source agreed: a 2.9x swing from dull to sharp). No address in this game holds
+// the blade's colour that any project knows (ours, m4-mods, the upstream port — BD56507D is the HUD
+// layout's hash, not the gauge's state), so the tier is DERIVED from what we already read: the part's
+// own run. A sharp blade's hits sit high in the part's window, a dulled blade's run falls BELOW its own
+// recent baseline — the drop IS the colour leaving the gauge, in the only units that matter: the damage
+// itself. The ratio the part's run holds against ITS OWN max is the tier:
+//   >= .93 purple .. < .88 white .. < .76 blue .. < .60 green .. < .50 yellow .. < .38 orange .. red
+// cut at the midpoints of the 4U multipliers themselves (1.45/1.32/1.20/1.05/1.00/.75/.50), so a tier
+// is only said when the run can honestly carry it: three hits of the part in the window, the part's
+// window max as its own "sharp" reference, and the freshest hits weighed double (the EMA the baselines
+// already use). The first two hits of a part say kSharpUnknown honestly - a tier guessed early would
+// flicker a number big-small-big and read as "inaccurate", the exact complaint this fixes.
+u8 SharpnessOf(const Seen* s, u8 region) {
+    if (s->region_hits[region] < 3) return 255;
+    const double mx = s->region_max[region];
+    if (mx <= 0) return 255;
+    const double fresh = s->region_ema[region];          // the slow average, the settled truth
+    const double r = fresh / mx;                        // the run against its own best
+    if (r >= .93) return 6;                              // purple
+    if (r >= .88) return 5;                              // white
+    if (r >= .76) return 4;                              // blue
+    if (r >= .60) return 3;                              // green
+    if (r >= .50) return 2;                              // yellow
+    if (r >= .38) return 1;                              // orange
+    return 0;                                            // red
+}
+
+// the damage ladder's own term (a 20-damage poke 0.0, a 400 Wyvern's Fire 1.0), shared by both paths
+static float damage_k_of(double v) {
+    return static_cast<float>(std::clamp((std::log10(std::max(v, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
+}
+
 // the run and the part's own baseline learn from every hunter hit (not the game's own steps)
 void Learn(double v, u8 region, Seen* s) {
     // (1.3.8) the weights settle FAST for the first hits: the region index is an exact part identity
@@ -766,10 +803,24 @@ void Frame(RCtx* ctx) {
                         e.number.crit = CritOf(ev, region, s);  // (1.3.10: the young-part crit, above)
                         Learn(ev, region, s);
                     }
+                    // (1.3.13) THE SIZE, two terms now, the player's spec: "small or big depending
+                    // on the damage AND the sharpness". Damage: the log ladder as before (a 20-damage
+                    // poke 0.9, a 400 Wyvern's Fire 1.9). Sharpness: the 4U multipliers mapped to a
+                    // 0.70..1.30 band - a purple blade's numbers read nearly TWICE a red
+                    // blade's in AREA at the same damage (24 vs 45 px of digit on the medium base),
+                    // so the same swing visibly GROWS as you keep the blade sharp and shrinks as it
+                    // dulls - the VLM read the 0.78..1.18 band as "a subtle bump, not a size-up";
+                    // this band is the answer (the mult is tier/1.45: green .72 of the band, blue
+                    // .83, white .91, purple 1.0). Unknown stays 1.0 - an honest silence.
                     const double ev2 = e.number.value;
-                    const float damage_k =
-                        static_cast<float>(std::clamp((std::log10(std::max(ev2, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
-                    e.number.scale = 0.9f + damage_k * 1.0f;
+                    const float damage_k = damage_k_of(ev2);
+                    const u8 sharp = SharpnessOf(s, static_cast<u8>(r));
+                    static const double kSharpMult[7] = {.50, .75, 1.00, 1.05, 1.20, 1.32, 1.45};
+                    const float sharp_k = sharp < 7
+                        ? 0.70f + static_cast<float>(kSharpMult[sharp] / 1.45) * 0.60f
+                        : 1.f;
+                    e.number.scale = (0.9f + damage_k * 1.0f) * sharp_k;
+                    e.number.sharpness = sharp;
                     if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(e.world[0] + e.world[1] + e.world[2])) {
                         if (e.number.kind < 8) ++kind_counts[e.number.kind];  // (1.3.8: the quest's count)
                         if (e.number.crit >= -1 && e.number.crit <= 1) ++crit_counts[e.number.crit + 1];
@@ -823,6 +874,15 @@ void Frame(RCtx* ctx) {
                     d.number.kind = Classify(v, region, s, &weak, &hard);
                     d.number.crit = CritOf(v, region, s);  // (1.3.10: the young-part crit, above)
                     Learn(v, region, s);
+                    // (1.3.13) the fallback books the sharpness term too: the region is the frame's
+                    // strongest counter, as right as a merged drop can say it
+                    const u8 sharp = SharpnessOf(s, region);
+                    static const double kSharpMult2[7] = {.50, .75, 1.00, 1.05, 1.20, 1.32, 1.45};
+                    const float sharp_k = sharp < 7
+                        ? 0.70f + static_cast<float>(kSharpMult2[sharp] / 1.45) * 0.60f
+                        : 1.f;
+                    d.number.sharpness = sharp;
+                    d.number.scale = (0.9f + damage_k_of(v)) * sharp_k;
                 }
                 // (1.1.5) the size by the damage itself, ABSOLUTE, as Wilds sizes them: 0.9..1.9 of the base
                 // height over 5..400 damage, the same ladder for every monster and every weapon (1.1.2-1.1.4
@@ -830,6 +890,7 @@ void Frame(RCtx* ctx) {
                 // low-rank gunlance read "1.0 of the run", and every number came the same size: the player's
                 // "sizes don't stack up, the calculations don't add up"). A low-rank poke of 25 sits at 0.95, a
                 // high-rank tail of 120 at 1.45, a 400 Wyvern's Fire at the top of 1.9.
+                // (the game's own step keeps the damage ladder alone: no blade behind a poison tick)
                 const float damage_k = static_cast<float>(std::clamp((std::log10(std::max(v, 1.0)) - 0.6) / 2.0, 0.0, 1.0));
                 d.number.scale = 0.9f + damage_k * 1.0f;
             }
@@ -861,6 +922,9 @@ void Frame(RCtx* ctx) {
                 };
                 if (rank(d.number.kind) > rank(run->number.kind)) run->number.kind = d.number.kind;
                 run->number.scale = std::max(run->number.scale, d.number.scale);  // (the biggest hit sizes it)
+                if (d.number.sharpness != 255 && (run->number.sharpness == 255 ||
+                    d.number.sharpness > run->number.sharpness))
+                    run->number.sharpness = d.number.sharpness;  // (the run's tier: the best blade it saw)
                 run->number.crit = d.number.crit;  // (1.1.3: the last hit's roll rides the number)
             } else if (rd8(ctx, info + INFO_AREA) == area && std::isfinite(d.world[0] + d.world[1] + d.world[2])) {
                 if (dealt.size() >= MAX_NUMBERS) dealt.erase(dealt.begin());

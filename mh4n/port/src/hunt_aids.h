@@ -34,6 +34,9 @@ struct Number {
     // ranged shot's distance, a weapon's deflection are all unread). The day one is read, its reader sets
     // its bit here and the mark lights; until then every number draws flags 0 and no flag-mark is drawn.
     std::uint8_t flags = 0;
+    std::uint8_t sharpness = 255;  // (1.3.13) the blade's derived tier 0..6 red..purple (hunt_aids.cpp
+                                  // SharpnessOf: the run against its own best, the 4U multipliers' cut);
+                                  // 255 = not said yet - an honest silence, never a guess
     float scale = 1.0f;       // (1.1.2, the Wilds look) the hit against its monster's own run of hits (1.0: the run
                                // itself), the number's size by it, continuous - set with the kind, both from the hook
     std::int64_t last_ns = 0;

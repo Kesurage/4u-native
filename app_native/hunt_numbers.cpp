@@ -214,7 +214,8 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
     if (ch < '0' || ch > '9') return;
     const DigitDef& d = kDigits[ch - '0'];
     const float w = h * .60f;
-    const int passes = under != 0 ? 4 : 1;  // (1.3.11: no underlay - the body alone, as the sheet)
+    const int passes = under != 0 ? (under_k < 1.0f ? 4 : 2) : 1;
+    // (1.3.13) 4 = the blight's sandwich; 2 = the sharpness underglow; 1 = the bare sheet body
     // the double outline's sandwich, in stroke widths (the 1.3.6 bug the zoom caught: the separator
     // was nearly as wide as the ring, leaving 0.35 px of cyan - a "fringe"). With no double outline
     // the ladder is just the halo and the body - the wide widths are the ring's own, never the body's
@@ -231,7 +232,8 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
         // more ink than the ring around it.
         float t2;
         ImU32 c;
-        if (under != 0) {
+        if (under != 0 && under_k < 1.0f) {
+            // (1.3.13) the BLIGHT's breathing double outline: the 4-pass sandwich, as 1.3.6 built it
             t2 = pass == 0 ? th + 2.f * gap + 2.f * ring_w + 1.6f
                 : pass == 1 ? th + 2.f * gap + 2.f * ring_w
                 : pass == 2 ? th + 2.f * gap
@@ -240,6 +242,12 @@ void wire_digit(ImDrawList* dl, char ch, float left, float top, float h, float t
                 : pass == 1 ? under
                 : pass == 2 ? (col & 0xFF000000u)  // black at the number's own alpha
                             : col;
+        } else if (under != 0) {
+            // (1.3.13) the SHARPNESS UNDERGLOW: a two-pass thin ring, th+1.5 px, at the blade's
+            // colour and a third of the body's alpha - a whisper of the gauge's colour under the
+            // digits, never a border, never a "texture". The body draws on top, untouched.
+            t2 = pass == 0 ? th + 1.5f : th;
+            c = pass == 0 ? under : col;
         } else {
             // (1.3.11) BARE HAIRLINES, the sheet's own truth: "no halo, no border, no shadow - bare
             // hairline strokes on black" (the VLM of the player's upload, and every 1:1 pixel check
@@ -273,7 +281,8 @@ float digit_adv(char ch, float h) {
     // the ink cell is .60h wide; the advance .62h leaves a clean .02h gap; the 1 rides narrow at
     // .34h, the 4's slant takes .58h. (The first cut's .56h ADVANCE with .60h cells made adjacent
     // digits OVERLAP - "collide", the review's word; the collision was real, caught, fixed.)
-    if (ch == '1') return h * .34f;
+    if (ch == '1') return h * .40f;   // (1.3.13) .34 made "112" read as one thick bar (the review: "the two
+                                      // 1s nearly touching"); .40 keeps the 1 narrow but two of them breathe
     if (ch == '4') return h * .58f;
     return h * .62f;
 }
@@ -355,11 +364,17 @@ void mark_crit_minus(ImDrawList* dl, float cx, float cy, const RunBox& b, float 
 // the same mark lights for a deflection the day a reader for it exists.
 void mark_strike(ImDrawList* dl, float cx, float cy, const RunBox& b, float th, float k, int a) {
     if (b.w < 4) return;
+    // (1.3.13) the strike sits UNDER the digits, clear of their waist: 1.3.11 drew it through the middle
+    // and the review read "a heavy solid bar colliding with the digits" - on a 20-px number a 2-px grey
+    // stroke through the waist mushed the 6 and 2 into one shape. The sheet's own strike is a thin line
+    // laid below the number, reading as a label, not a cancellation of the glyphs. th*0.8 keeps it
+    // thinner than any digit stroke, and it wipes in from the left as before.
+    const float y = cy + b.h * .62f;
     const float x0 = cx - b.w * .5f, x1 = x0 + b.w * k;
     dl->PathClear();
-    dl->PathLineTo(ImVec2(x0, cy));
-    dl->PathLineTo(ImVec2(x1, cy));
-    dl->PathStroke(with_a(kSheetGrey, a), th * .95f, 0);
+    dl->PathLineTo(ImVec2(x0, y));
+    dl->PathLineTo(ImVec2(x1, y));
+    dl->PathStroke(with_a(kSheetGrey, a), th * .8f, 0);
 }
 
 // the broken part: coral corner brackets SLIDING from the number's centre out to its corners (112)
@@ -490,10 +505,14 @@ void mark_ring(ImDrawList* dl, float cx, float cy, const RunBox& b, float h, flo
     // (1.3.11) the VLM: "reference ring is larger, thinner, with tick marks crossing the ring at 4
     // points, digits smaller inside" - ours was "decent but small". 1.45x the run's diagonal, thin,
     // ticks CROSSING (a stroke each side of the ring, not a stub outward).
-    const float r0 = std::sqrt(b.w * b.w + b.h * b.h) * .72f + h * .30f;
+    // (1.3.13) the crowding fixed: the ring reads as its OWN layer around the number - 1.62x the
+    // diagonal (the review: "digits small inside it, ticks crowd the glyphs"), the stroke a true
+    // hairline at th*0.6, the ticks crossing at the CARDINALS only and standing off the box by a
+    // quarter-tick so no tick root ever touches a digit's edge at game size.
+    const float r0 = std::sqrt(b.w * b.w + b.h * b.h) * .81f + h * .38f;
     const float r = r0 * (1.f + (1.f - e) * .8f);
-    dl->AddCircle(ImVec2(cx, cy), r, with_a(kSheetRing, a), 40, th * .75f);
-    const float tick = r * .16f;
+    dl->AddCircle(ImVec2(cx, cy), r, with_a(kSheetRing, a), 40, th * .6f);
+    const float tick = r * .18f;
     for (int i = 0; i < 4; ++i) {
         const float ang = i * 6.2832f / 4.f;
         dl->PathClear();
@@ -601,6 +620,7 @@ std::vector<HuntNumberDrawn> hunt_numbers_layout(const SDL_FRect& top, std::int6
         d.hits = n.hits;
         d.kind = n.kind;
         d.scale = n.scale;
+        d.sharpness = n.sharpness;
         d.crit = n.crit;
         d.flags = n.flags;
         d.born_ns = n.born_ns;
@@ -654,12 +674,25 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // 1.3.11 cut's own ghost, 46 % of the ink gone). At game size the FLOOR carries: 1.8 px at
         // the 16-20-px digits, 2.8 px at a crit's 38-px - thin as the window allows, never a ghost,
         // and half of 1.3.10's fat 2.0-3.4.
-        const float th = std::clamp(h * .055f, 1.8f, 2.8f);       // the hairline, readable at game scale
+        // (1.3.13) the floor up one step: the VLM at 3x zoom read the 1.8-px floor as "beaded,
+        // dotted strokes" - AA at 1.8 px breaks a hairline into beads on diagonal runs. 2.1 px
+        // carries a continuous line at the smallest game digits (16-20 px) and stays thin; the
+        // ceiling 3.0 lets a big crit's stroke fill out. Half of 1.3.10's fat stroke, still.
+        const float th = std::clamp(h * .058f, 2.1f, 3.0f);       // the hairline, continuous at game scale
         const float mark_t = std::clamp(d.pop, .7f, 1.35f);
         // the body's colour by what the hit was (the booking's kinds), the blueprint's layering rule:
         // the BODY is the hitzone's word - gold a weak part, coral a broken part, ice-blue an Apex wall,
         // white a hard one, amber the fixed shell, grey a zero, and the game's own step its own blue
         const bool zero = d.value == 0;
+        // (1.3.13) THE SHARPNESS UNDERGLOW: a thin second ring under the digits in the blade's
+        // colour - red dull to purple sharp (the 4U gauge's own order) - the player's spec "small
+        // or big depending on the damage AND the sharpness" made visible, not just felt in the
+        // size. It is THINNER than the body (th*1.5) and only when the tier is known: the digits
+        // stay the sheet's pure hairlines; the underglow is the blade, never a "texture".
+        static const ImU32 kSharpCols[7] = {IM_COL32(255, 82, 82, 0), IM_COL32(255, 138, 66, 0),
+                                            IM_COL32(255, 214, 90, 0), IM_COL32(132, 220, 96, 0),
+                                            IM_COL32(96, 168, 255, 0), IM_COL32(235, 235, 245, 0),
+                                            IM_COL32(196, 150, 255, 0)};
         const ImU32 body = zero || (d.flags & kFlagDeflect) ? kSheetGrey
                         : d.flags & kFlagBroken ? kSheetCoral
                         : d.flags & kFlagApex ? kSheetIce
@@ -671,8 +704,10 @@ void hunt_numbers_draw(const SDL_FRect& top) {
         // the flags' marks (hunt_aids.h: no reader sets a bit yet - the marks light the day one is)
         const bool blight = d.flags & kFlagBlight;
         const float breathe = 1.f + .06f * std::sin(std::fmod((now - d.born_ns) / 1e9, .7) / .7 * 6.2832f);
-        const RunBox box = wire_run(dl, text, len, d.x, d.y, h, th, with_a(body, a), mark_t,
-                                    blight ? with_a(kSheetCyan, a) : 0u, blight ? .8f + .35f * (breathe - 1.f) : 1.f);
+        ImU32 under = blight ? with_a(kSheetCyan, a) : 0u;
+        float under_k = blight ? .8f + .35f * (breathe - 1.f) : 1.f;
+        if (!blight && d.sharpness < 7) under = with_a(kSharpCols[d.sharpness], a * 3 / 8), under_k = 1.13f;
+        const RunBox box = wire_run(dl, text, len, d.x, d.y, h, th, with_a(body, a), mark_t, under, under_k);
         // each mark's own draw window (they open after the number's own pop, then hold till the fade)
         const double age_s = (double)(now - d.born_ns) / 1e9;
         const float line_k = (float)std::clamp(age_s / .22, 0.0, 1.0);   // lines/icons open over 220 ms

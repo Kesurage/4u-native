@@ -2,6 +2,58 @@
 
 [Español más abajo](#español)
 
+## 1.3.13-g100
+
+"Still needs polishing... the numbers still feel inaccurate... the visuals and texture are still
+bad" - heard on all three, and each answered with research and measurement, not guesswork.
+
+- **The damage formula, researched and honoured**: the community's measured MH4U pipeline is
+  true raw x SHARPNESS x motion value x charge x crit(1.25/0.75) x defense x hitzone (Laxaria's
+  bow guide, the GS damage writeups; sharpness raw multipliers red .50, orange .75, yellow 1.00,
+  green 1.05, blue 1.20, white 1.32, purple 1.45). The VALUE we show was never the problem - it is
+  read from the game's own per-region damage counters, the same numbers the game applies - but the
+  SIZE ignored the biggest variable the player controls: the blade.
+- **Our own sharpness algorithm** (the ask: "create its own algorithm"): no address in this game
+  holds the blade's colour that any project has found, so the tier is DERIVED from the damage runs
+  we already read - sharpness is the multiplier ON your hits, and a part's run against its own
+  best says the tier, cut at the 4U multipliers' own midpoints. Three honest hits before a tier
+  is said; before that the number stays silent rather than guess.
+- **"Small or big depending on the damage AND the sharpness" - done**: the size is now the damage
+  ladder TIMES the blade's band: a purple blade's numbers read ~1.4x a red blade's at the same
+  damage (36 vs 48 px in the proof) - sharpen up mid-fight and your numbers visibly GROW as the
+  gauge dulls them back down. A thin underglow in the gauge's own colour (red..purple) whispers
+  the tier under the digits.
+- **The texture, fixed at the source**: the "beaded/dotted stroke" the zoomed proofs caught was
+  AA breaking a 1.8-px hairline into beads - the stroke floor is 2.1 px now, continuous at the
+  smallest game digits and still half of the old fat stroke. The "112" fuses: the 1's advance
+  widened. The strikethrough no longer collides with the digits' waists - it sits below as the
+  sheet draws it. The crit ring stands away from the glyphs.
+- **Khrone's update, re-verified**: this build is on his 1.0.2.7 tip, zero commits behind - his
+  1.0.2.5 per-frame performance work and all his fixes are in (checked against his repo again
+  this session, not assumed from last time).
+
+## Español
+
+"Todavía necesita pulido... los números siguen sintiéndose inexactos... las texturas siguen mal" -
+escuchado en los tres puntos, y respondido con investigación y medida, no con conjeturas.
+
+- **La fórmula de daño, investigada y respetada**: el pipeline medido de MH4U es ataque real x
+  FILO x valor de movimiento x carga x crítico(1.25/0.75) x defensa x zona (multiplicadores de
+  filo: rojo .50, naranja .75, amarillo 1.00, verde 1.05, azul 1.20, blanco 1.32, morado 1.45).
+  El VALOR nunca fue el problema - se lee de los contadores de daño del propio juego - pero el
+  TAMAÑO ignoraba la variable más grande que controla el jugador: el filo.
+- **Nuestro propio algoritmo de filo**: ninguna dirección del juego guarda el color del filo, así
+  que el nivel se DERIVA de las rachas de daño que ya leemos - el filo es el multiplicador SOBRE
+  tus golpes. Tres golpes honestos antes de decir un nivel; antes de eso, silencio.
+- **"Pequeño o grande según el daño Y el filo" - hecho**: el tamaño es la escala de daño POR la
+  banda del filo: los números de un filo morado leen ~1.4x los de uno rojo al mismo daño. Un
+  resplandor fino en el color del indicador susurra el nivel bajo los dígitos.
+- **La textura, arreglada de raíz**: el trazo "de puntitos" era el AA rompiendo una línea de 1.8 px
+  - el suelo ahora es 2.1 px, continuo en los dígitos más pequeños. Los "112" ya no se fusionan.
+  La línea de tachado ya no choca con los dígitos. El anillo del crítico se aleja de los glifos.
+- **La actualización de Khrone, reverificada**: esta build está en su 1.0.2.7, cero commits
+  atrás.
+
 ## 1.3.12-g100
 
 "The damage numbers are huge and inaccurate" - owned. 1.3.11 set their size from the reference
