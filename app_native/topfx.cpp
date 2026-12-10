@@ -529,7 +529,15 @@ void topfx_set_values(bool sgsr, bool bloom, float gain, float thr, bool ps1) {
 
 bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h) {
     // (1.1.2) the bloom with no strength asks for no work: the chain would run and add nothing
-    if (g.ps1 || (!g.bloom && g.mode == 0) || (g.bloom && g.gain <= 0.0f && g.mode != 1) || g.tried < 0 ||
+    // (1.3.15: the 'does not work' bug, owned) this early return kept the indirect bounce from
+    // EVER running unless bloom or SGSR was on - the player's default (Upscale = fsr1, bloom off)
+    // left the toggle dead. The chain now runs on every path: the bounce is computed whenever it
+    // is on, and with no scaler to fuse it (fsr1, native, smooth) it is added back in place by
+    // one pass at the end (topfx_gi_add).
+    const bool gi_wanted = topfx_gi_on() && !g.ps1;
+    if (g.ps1 || (g.tried < 0) ||
+        (!g.bloom && g.mode == 0 && !gi_wanted) ||
+        (g.bloom && g.gain <= 0.0f && g.mode != 1 && !gi_wanted) ||
         (view.texture == nullptr && !view.target))
         return false;
     const int pw = view.width, ph = view.height;
@@ -619,6 +627,15 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         s.Give();
         SDL_FlushRenderer(renderer);
         shown = g.out.sdl, sw = dw, sh = dh;
+    } else if (gi_tex != 0) {
+        // (1.3.15: the 'does not work' fix) no scaler ran to fuse the bounce (Upscale = fsr1,
+        // smooth, or native - the default fsr1 was the dead path): add it in place, one
+        // full-size pass, and show the twin.
+        GLSave s;
+        s.Take();
+        const bool added = topfx_gi_add(g.up.name, pw, ph, renderer);
+        s.Give();
+        if (added && topfx_gi_added() != nullptr) shown = topfx_gi_added();
     }
     // 3. drawn as a screen SDL would draw, at its size: the colour filter (and the grade) goes on it as on the game's own
     SharedScreenView out;
@@ -628,9 +645,22 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     out.width = sw, out.height = sh;
     shared_screens_draw(out, dst, win_w, win_h);
     if (g.said_drawn++ == 0)
-        std::fprintf(stderr, "[Info] App: topfx: the top screen %dx%d shown at %dx%d%s\n", pw, ph, dw, dh,
-                     g.mode == 1 && g.sgsr_ok ? ", SGSR 1" : g.bloom ? ", bloom" : "");
+        std::fprintf(stderr, "[Info] App: topfx: the top screen %dx%d shown at %dx%d%s%s\n", pw, ph, dw, dh,
+                     g.mode == 1 && g.sgsr_ok ? ", SGSR 1" : g.bloom ? ", bloom" : "",
+                     gi_tex != 0 ? ", indirect" : "");
     return true;
+}
+
+// (1.3.15) The native-res path (no scaler runs: the picture shows at its own size, both
+// fsr1_draw and topfx_draw decline): the indirect bounce added in place, the twin shown by
+// the caller. Returns the texture to draw (the twin) or null (nothing to add - draw as before).
+SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
+    if (!topfx_gi_on() || !topfx_gi_add(
+            static_cast<unsigned int>(SDL_GetNumberProperty(SDL_GetTextureProperties(picture),
+                                                            SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER, 0)),
+            w, h, renderer))
+        return nullptr;
+    return topfx_gi_added();
 }
 
 bool topfx_bloom(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {

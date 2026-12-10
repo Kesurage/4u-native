@@ -1664,8 +1664,22 @@ int main(int argc, char* argv[]) {
                 top.y -= row;
                 top.h += row;
             }
-            if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h))
-                shared_screens_draw(top_view, top, win_w, win_h);  // (FSR 1: fsr1.h; SGSR 1: topfx.h, 1.1.9: its bloom dead)
+            if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h)) {
+                // (1.3.15) the native-res fallback: the indirect bounce still runs (the toggle
+                // must do something at every setting): added in place, the twin shown
+                if (top_view.texture != nullptr) {
+                    SDL_Texture* twin = topfx_gi_enhance(renderer, top_view.texture, top_view.width, top_view.height);
+                    if (twin != nullptr) {
+                        SharedScreenView v = top_view;
+                        v.texture = twin;
+                        shared_screens_draw(v, top, win_w, win_h);
+                    } else {
+                        shared_screens_draw(top_view, top, win_w, win_h);
+                    }
+                } else {
+                    shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
+                }
+            }
         }
         shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());
         if (layout.bottom_shown) {

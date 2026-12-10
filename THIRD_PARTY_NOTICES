@@ -176,3 +176,18 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 source: github.com/SnapdragonGameStudios/snapdragon-gsr (sgsr/v1/include/glsl/
 sgsr1_shader_mobile_edge_direction.frag). The name describes the algorithm per
 its licence; Qualcomm does not endorse this port.
+
+CRCGI, Compensated Radiance Cascade SSGI (the indirect-light chain's algorithm source, 1.3.15)
+    Copyright FlibbertigibbetLollygagger and the CRCGI contributors.
+    The author's honour-based licence, reproduced in full in the port's source header
+    (app_native/topfx_gi.cpp) and quoted here: "Do not rip it off as a separate global
+    illumination shader. You are permitted to use the geometry reconstruction code, ideas, etc.
+    [...] Use anything you want from this project to further your own projects. [...] Be
+    honorable."
+    https://github.com/FlibbertigibbetLollygagger/CRCGI-Compensated-Radiance-Cascade-SSGI
+    What ships here is a port of the algorithm's IDEAS (the deterministic probe structure of
+    its ProbeTableCore, the plane-fit geometry reconstruction of its PS_Prep, the facing term
+    of its ProbeWeight, the sky-chroma law of its SkyStateCalc) into this port's own GLES3
+    chain at quarter resolution - not a redistribution of its shader; no line of its code is
+    included. The receiver's take law and the wide spread are this port's own (1.3.14's bench
+    work, kept).
