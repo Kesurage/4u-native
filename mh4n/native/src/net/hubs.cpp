@@ -1756,13 +1756,15 @@ void TunnelThread(std::shared_ptr<JoinSession> s) {
             SetJoinStatus(s.get(), [](JoinStatus& st) { st.udp = false; });
         }
         if (now >= next_resolve) {
-            // (1.2.1) a dynamic name's address can move mid-session: the filter below dropped the server's
-            // datagrams from its new address until the link died; the host side already re-resolves each cycle
+            // (1.2.1, merged with 1.0.2.7's ResolveAll rename) a dynamic name's address can move
+            // mid-session: the filter below dropped the server's datagrams from its new address
+            // until the link died; the host side already re-resolves each cycle
             next_resolve = now + 30000;
             ENetAddress again{};
-            if (Resolve(host, port, &again) && again.host != server.host) {
+            const std::vector<ENetAddress> again_all = ResolveAll(host, port, 8000);
+            if (!again_all.empty() && again_all.front().host != server.host) {
                 MH4N_LOG(Info, kLog, "{}: the hub server's address moved: its datagrams follow it", who);
-                server = again;
+                server = again_all.front();
             }
         }
         if (relay && now >= next_hello) {
