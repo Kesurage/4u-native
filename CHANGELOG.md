@@ -2,6 +2,67 @@
 
 [Español más abajo](#español)
 
+## 1.3.16-g100
+
+Your log, read line by line: two different faults, both named, both fixed.
+
+- **"Game broke" - the shader, dead on your new driver**: your log's lines 48-50 say it flat:
+  `a target picture's shader: 0:45: L0002: Undeclared variable 'v_glow_at'`, twice, then
+  `target pictures' programs: GL_TEXTURE_2D no, GL_TEXTURE_EXTERNAL_OES no`. A 1.3.2-era line
+  assigns the glow's varying unconditionally while declaring it only in the colour-filter
+  variant; your phone's Mali-G57 took a driver update (r32p1) on Dec 9, and the new compiler
+  rejects what the old one let slide - both screen programs died and no screen could draw.
+  Not a 1.3.15 regression, but 1.3.15 was the first version you ran on the new driver, so it
+  was 1.3.15 that broke. The declaration now rides in every one of the four fragment
+  variants; all four compose clean with the assignment after the declaration.
+- **"Still does not work" - your path was the one I never proved on device**: your screen
+  (1594x700) is SMALLER than the picture (1632x720), so your phone runs the native-resolution
+  path - and on that path 1.3.15 fed the imported frame image straight to the indirect chain
+  and then drew the result through a copied view whose GL name still pointed at the ORIGINAL
+  image: the chain ran (your log, line 126: `the indirect chain ran: 1200x720 at quarter
+  300x180`) and its result never reached the screen. The path is rebuilt on the same machinery
+  the scalers use: the view drawn upright into the app's own picture, the bounce computed from
+  and added to THAT, the enhanced picture drawn as a plain texture. No imported image in the
+  chain, no stale views.
+- **A third bug the re-proof caught in my own fix**: the no-dynamic-indexing rewrite of the
+  prep pass (Mali-safety) skipped the centre test in its anchor search - the wrong anchor and
+  slopes in 1,217 of 19,683 windows. Caught by a brute-force cross-check against the CPU
+  proof, fixed to the true scan order, re-proven IDENTICAL over every window; the bench's four
+  laws hold unchanged (orange 41.8/255 decaying ~40 px, the cool aura B 18.2/255, the lava
+  itself +0.0, smooth).
+- The chain also became self-contained (its own GL state saved and restored on every exit, so
+  no path can leak it into SDL's renderer) and the no-scaler path no longer computes the
+  bounce twice (the frame's result is passed through: half the cost).
+
+## Espanol (1.3.16)
+
+Tu registro, leido linea por linea: dos fallas distintas, ambas dichas, ambas arregladas.
+
+- **"El juego se rompio" - el sombreador, muerto en tu controlador nuevo**: las lineas 48-50
+  de tu registro lo dicen plano: `L0002: Undeclared variable 'v_glow_at'`, dos veces, y despues
+  `GL_TEXTURE_2D no, GL_TEXTURE_EXTERNAL_OES no`. Una linea de la 1.3.2 asigna el varying del
+  brillo sin declararlo mas que en la variante del filtro de color; el Mali-G57 de tu telefono
+  tomo una actualizacion del controlador (r32p1) el 9 de diciembre, y el compilador nuevo
+  rechaza lo que el viejo toleraba - los dos programas de pantalla murieron y ninguna pantalla
+  podia dibujarse. No fue una regresion de la 1.3.15, pero la 1.3.15 fue la primera version
+  que corriste con el controlador nuevo. La declaracion ahora va en las cuatro variantes del
+  sombreador, todas compuestos limpios.
+- **"Sigue sin funcionar" - tu camino era el que nunca probe en el telefono**: tu pantalla
+  (1594x700) es MAS PEQUENA que la imagen (1632x720), asi que tu telefono usa el camino de
+  resolucion nativa - y en ese camino la 1.3.15 le dio la imagen importada a la cadena y luego
+  dibujo el resultado por una vista copiada cuyo nombre GL apuntaba a la imagen ORIGINAL: la
+  cadena corrio (tu registro, linea 126) y su resultado nunca llego a la pantalla. El camino
+  esta reconstruido con la misma maquinaria de los escaladores: la vista derecha en la imagen
+  propia, el rebote computado de y sumado a ESA, la imagen mejorada dibujada como textura
+  comun. Sin imagen importada en la cadena, sin vistas viejas.
+- **Un tercer error que la re-prueba atrapo en mi propio arreglo**: la reescritura sin indices
+  dinamicos del pase de preparacion salto la prueba del centro en la busqueda del ancla - el
+  ancla y las pendientes equivocadas en 1.217 de 19.683 ventanas. Atrapado por una
+  verificacion exhaustiva contra la prueba de CPU, corregido al orden de escaneo real,
+  re-probado IDENTICO en todas; las cuatro leyes del banco se cumplen igual.
+- La cadena tambien se volvio autocontenida (su propio estado GL guardado y devuelto en toda
+  salida) y el camino sin escalador ya no computa el rebote dos veces (la mitad del costo).
+
 ## 1.3.15-g100
 
 The 'does not work' owned, the fake replaced, the port made real.

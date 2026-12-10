@@ -633,7 +633,7 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
         // full-size pass, and show the twin.
         GLSave s;
         s.Take();
-        const bool added = topfx_gi_add(g.up.name, pw, ph, renderer);
+        const bool added = topfx_gi_add(g.up.name, pw, ph, renderer, gi_tex);
         s.Give();
         if (added && topfx_gi_added() != nullptr) shown = topfx_gi_added();
     }
@@ -651,15 +651,34 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     return true;
 }
 
-// (1.3.15) The native-res path (no scaler runs: the picture shows at its own size, both
-// fsr1_draw and topfx_draw decline): the indirect bounce added in place, the twin shown by
-// the caller. Returns the texture to draw (the twin) or null (nothing to add - draw as before).
-SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h) {
-    if (!topfx_gi_on() || !topfx_gi_add(
-            static_cast<unsigned int>(SDL_GetNumberProperty(SDL_GetTextureProperties(picture),
-                                                            SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER, 0)),
-            w, h, renderer))
+// (1.3.16) The native-res path (no scaler runs: the picture shows at its own size, both
+// fsr1_draw and topfx_draw decline). The 1.3.15 form fed the VIEW's texture to the chain - a
+// render target's imported EGL image on the player's phone, sampled as if a plain picture,
+// and the twin was then drawn through a copied view whose gl_name still pointed at the
+// ORIGINAL: DrawTarget re-read the old image and the bounce never showed ('still does not
+// work', their word). This form uses the same machinery topfx_draw itself uses: the view
+// drawn upright into topfx's own picture (g.up), the bounce computed from and added to THAT
+// (plain GL textures only), the twin handed back for the caller's plain-texture draw. Null:
+// draw the view as before (off, uncompiled, or the picture could not be made).
+SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SharedScreenView& view) {
+    if (!topfx_gi_on() || view.width <= 0 || view.height <= 0) return nullptr;
+    SDL_FlushRenderer(renderer);
+    if (!Setup()) return nullptr;
+    if (!Sized(renderer, g.up, view.width, view.height)) {
+        std::fprintf(stderr, "[Warning] App: topfx's picture (%dx%d) could not be made: drawn as before\n",
+                     view.width, view.height);
+        Free(g.up);
+        g.tried = -1;
         return nullptr;
+    }
+    // the view upright, at its own size, into topfx's own picture (topfx_draw's own step 0)
+    SDL_Texture* before = SDL_GetRenderTarget(renderer);
+    SDL_SetRenderTarget(renderer, g.up.sdl);
+    shared_screens_draw_upright(view, view.width, view.height);
+    SDL_SetRenderTarget(renderer, before);
+    SDL_FlushRenderer(renderer);
+    // the bounce of that picture, added in place into the twin (all plain GL textures)
+    if (!topfx_gi_add(g.up.name, view.width, view.height, renderer)) return nullptr;
     return topfx_gi_added();
 }
 

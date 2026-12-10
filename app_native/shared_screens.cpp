@@ -223,7 +223,6 @@ uniform float u_grade;
 uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
 uniform sampler2D u_tex;    // the picture the fragment is of (the glow's neighbour taps)
 uniform vec2 u_glow_step;   // one upright texel of the top screen, in the texture's own coordinates
-varying vec2 v_glow_at;     // this fragment's own texture coordinates, for those taps
 vec3 Filter(vec3 c) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
     vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
@@ -274,6 +273,14 @@ void main() {
     v_uv = vec2(mix(u_uv.x, u_uv.z, a_corner.x), mix(u_uv.y, u_uv.w, a_corner.y));
 }
 )";
+// (1.3.16) the glow's varying, declared for EVERY fragment that assigns it: the assignment in
+// kTargetFragment's main() is unconditional (it costs nothing and keeps the mapping in one
+// place), and the declaration must be there before it whatever the variant - Mali's r32p1
+// driver rejects the assignment to an undeclared identifier where the driver before it let it
+// slide, and with both target-picture programs dead the screens never drew (the player's
+// 'game broke', their log's L0002 twice, then GL_TEXTURE_2D no / GL_TEXTURE_EXTERNAL_OES no).
+constexpr const char* kGlowPreamble = "varying vec2 v_glow_at;\n";
+
 // (%s: the sampler's extension line, its type, kFilterCode)
 constexpr const char* kTextureFragment = R"(%s
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -510,7 +517,8 @@ GLuint LinkProgram(const char* vertex, const char* fragment, const char* what) {
 TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0) {
     TargetProgram p;
     char fragment[12288];
-    std::string code = std::string(filter ? kFilterCode : "") + (ps1 ? kPs1SharpCode : "") + (ps1 == 2 ? kPs1Code : "");
+    std::string code = kGlowPreamble + std::string(filter ? kFilterCode : "") +
+                       (ps1 ? kPs1SharpCode : "") + (ps1 == 2 ? kPs1Code : "");
     std::string last = std::string(filter ? "c = Filter(c);\n    " : "") + (ps1 == 2 ? "c = Ps1(c, ps1_cell);\n    " : "");
     std::snprintf(fragment, sizeof(fragment), kTargetFragment,
                   external ? "#extension GL_OES_EGL_image_external : require" : "",
@@ -576,8 +584,13 @@ TextureProgram MakeTextureProgram(bool external) {
     // and the colour filter (the grade rows with it) silently never applied on this path, the screens drawn as
     // without it ("the colour grade realism is broken or not usable"). The template's three %s: the extension
     // line, the sampler's type, the filter's code, in that order.
+    // (1.3.16) the varying's declaration rides before the filter code: this fragment assigns
+    // v_glow_at unconditionally, so it must be declared here whatever the driver thinks of an
+    // assignment to an undeclared identifier (Mali's r32p1 rejects it). A NAMED string, not a
+    // temporary: the pointer must live past the loop below.
+    const std::string filter_code = std::string(kGlowPreamble) + kFilterCode;
     const char* slots[3] = {external ? "#extension GL_OES_EGL_image_external : require" : "",
-                            external ? "samplerExternalOES" : "sampler2D", kFilterCode};
+                            external ? "samplerExternalOES" : "sampler2D", filter_code.c_str()};
     std::string fragment;
     fragment.reserve(4096);
     int slot = 0;
@@ -676,7 +689,8 @@ bool EnsureFilterPrograms() {
 Ps1TextureProgram MakePs1TextureProgram(bool external, bool filter, int mode) {
     Ps1TextureProgram p;
     char fragment[8192];
-    std::string code = std::string(filter ? kFilterCode : "") + kPs1SharpCode + (mode == 2 ? kPs1Code : "");
+    std::string code = kGlowPreamble + std::string(filter ? kFilterCode : "") + kPs1SharpCode +
+                       (mode == 2 ? kPs1Code : "");
     std::string last = std::string(filter ? "c = Filter(c);\n    " : "") +
                        (mode == 2 ? "c = Ps1(c, cell);\n    " : "");
     // (where it samples: the cell's centre for the filter, the sharp pixels' place for Brick)

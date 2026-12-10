@@ -61,13 +61,15 @@ bool topfx_gi_on();
 // (1.3.15) the bounce added back INTO the picture in place (its quarter-res texture, one
 // full-size pass), for the paths with no scaler to fuse it (fsr1, native, smooth) - the
 // 'does not work' bug's fix: the toggle now does something whatever the upscale mode is.
-bool topfx_gi_add(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer);
+bool topfx_gi_add(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer,
+                  unsigned int bounce_made = 0);  // (1.3.16) the bounce already computed this frame, or 0
 // The twin topfx_gi_add wrote (null: no add ran this frame), for the caller to show in the
 // place of the picture
 SDL_Texture* topfx_gi_added();
-// (1.3.15) The native-res path's one-call form (no scaler runs, both draw functions decline):
-// the picture's bounce added in place, returning the twin to show - or null (draw as before).
-SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SDL_Texture* picture, int w, int h);
+// (1.3.16) The native-res path's one-call form (no scaler runs, both draw functions
+// decline): the VIEW drawn upright into topfx's own picture, its bounce added in place, the
+// enhanced twin returned for a plain-texture draw - or null (draw the view as before).
+SDL_Texture* topfx_gi_enhance(SDL_Renderer* renderer, SharedScreenView& view);
 // The bounce of the upright picture, half size, denoised - for the SGSR scale pass to add beside
 // the bloom's gain (topfx_draw's fuse). Takes the picture's GL name, its size, and the renderer
 // (the bounce's own textures are SDL ones, made through it). Run inside the caller's taken

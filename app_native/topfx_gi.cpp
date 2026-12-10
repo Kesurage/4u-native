@@ -141,39 +141,46 @@ float field(vec2 uv) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 void main() {
-    // the 3x3 window, CRCGI's PREP_W=3 core
-    float z[9];
-    float zmin = 1.0e9;
-    for (int k = 0; k < 9; ++k) {
-        int ix = k % 3, iy = k / 3;
-        z[k] = field(v_uv + (vec2(float(ix), float(iy)) - 1.0) * u_px);
-        zmin = min(zmin, z[k]);
-    }
-    // the anchor: the window's minimum, CRCGI's own pick
-    int p0 = 0;
-    for (int k = 0; k < 9; ++k)
-        if (z[k] == zmin) { p0 = k; break; }
-    // the slope estimate on the anchor's row and column (clamped at the window's edge):
-    // CRCGI's z = z0 + a*(x-cx) + b*(y-cy), our a and b by central differences on the anchor
-    int ax = p0 % 3, ay = p0 / 3;
-    float zl = z[max(ax - 1, 0) + ay * 3];
-    float zr = z[min(ax + 1, 2) + ay * 3];
-    float zd = z[ax + max(ay - 1, 0) * 3];
-    float zu = z[ax + min(ay + 1, 2) * 3];
-    vec2 slope = vec2(zr - zl, zu - zd) * 0.5;
+    // (1.3.16) CRCGI's PS_Prep structure on the field we have, rewritten WITHOUT a dynamic
+    // index anywhere: the nine window fetches are named registers, the anchor is an if-chain
+    // over the same rule (the FIRST minimum in the window's scan order - CRCGI's own pick),
+    // the slopes the anchor's clamped central differences. Every array-indexed form of this
+    // (z[k], the k loop) was a compile-and-run risk on the player's Mali: the driver
+    // scalarises such loops and the result was the black screens of their 1.3.15 evening.
+    // Semantically identical to the CPU proof (scripts/gi_proof_1315.py): the same anchor,
+    // the same differences, the same packed bright pass.
+    float z0 = field(v_uv + vec2(-u_px.x, -u_px.y));
+    float z1 = field(v_uv + vec2( 0.0,     -u_px.y));
+    float z2 = field(v_uv + vec2( u_px.x, -u_px.y));
+    float z3 = field(v_uv + vec2(-u_px.x,  0.0));
+    float z4 = field(v_uv);
+    float z5 = field(v_uv + vec2( u_px.x,  0.0));
+    float z6 = field(v_uv + vec2(-u_px.x,  u_px.y));
+    float z7 = field(v_uv + vec2( 0.0,      u_px.y));
+    float z8 = field(v_uv + vec2( u_px.x,  u_px.y));
+    float zmin = min(min(min(z0, z1), min(z2, z3)), min(min(z4, z5), min(z6, min(z7, z8))));
+    // the anchor: the first minimum in scan order (0, 1, 2, 3, 4, 5, 6, 7, 8 - the proof's own
+    // loop, the cross-check's word: a chain that skipped the centre picked a wrong anchor in
+    // 1217 of 19683 windows and the slopes with it; this one tests all nine in order)
+    float za = zmin, zx1 = zmin, zx0 = zmin, zy1 = zmin, zy0 = zmin;
+    if (z0 == zmin) { za = z0; zx0 = z0; zx1 = z1; zy0 = z0; zy1 = z3; }
+    else if (z1 == zmin) { za = z1; zx0 = z0; zx1 = z2; zy0 = z1; zy1 = z4; }
+    else if (z2 == zmin) { za = z2; zx0 = z1; zx1 = z2; zy0 = z2; zy1 = z5; }
+    else if (z3 == zmin) { za = z3; zx0 = z3; zx1 = z5; zy0 = z0; zy1 = z6; }
+    else if (z4 == zmin) { za = z4; zx0 = z3; zx1 = z5; zy0 = z1; zy1 = z7; }
+    else if (z5 == zmin) { za = z5; zx0 = z3; zx1 = z5; zy0 = z2; zy1 = z8; }
+    else if (z6 == zmin) { za = z6; zx0 = z6; zx1 = z7; zy0 = z3; zy1 = z6; }
+    else if (z7 == zmin) { za = z7; zx0 = z6; zx1 = z8; zy0 = z4; zy1 = z7; }
+    else { za = z8; zx0 = z7; zx1 = z8; zy0 = z5; zy1 = z8; }
+    vec2 slope = vec2(zx1 - zx0, zy1 - zy0) * 0.5;
     // the lenders' bright pass, packed: the top channel (saturated colour is what MH4U glows
     // in; luma starved it, measured 3/255 before the top-channel fix)
     vec3 c = texture(t_src, v_uv).rgb;
     float top = max(max(c.r, c.g), c.b);
-    out_Target0 = vec4(slope, z[p0], max(top - 0.45, 0.0) / 0.55);
+    out_Target0 = vec4(slope, za, max(top - 0.45, 0.0) / 0.55);
 }
 )";
 
-// ---- pass 2: the gather (CRCGI's ProbeTableCore, ported to a fixed ring walk) ----
-// CRCGI's probes sit at FIXED positions and merge by normal agreement - the determinism the
-// player asked for ("no random ray sampling... less noise"). Ours: 4 interlocked rings x 3
-// radii, 12 taps, every tap's take weighted by its own brightness (the top channel) and by
-// the facing term (CRCGI's ProbeWeight core: the tap's fitted slope projected on the ray).
 constexpr const char* kGather = R"(#version 310 es
 precision mediump float;
 in highp vec2 v_uv;
@@ -462,10 +469,17 @@ unsigned int topfx_gi_bounce(unsigned int picture_name, int picture_w, int pictu
 // The in-place add, for the paths with no scaler to fuse (fsr1, native, smooth - the paths
 // the 1.3.14 toggle never reached, the 'does not work' bug): the bounce added into a twin
 // the caller shows. False if nothing was added.
-bool topfx_gi_add(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer) {
-    const GLuint bounce = topfx_gi_bounce(picture_name, picture_w, picture_h, renderer);
-    if (bounce == 0) return false;
-    if (!Sized(renderer, gi.up, picture_w, picture_h)) return false;
+bool topfx_gi_add(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer,
+                  unsigned int bounce_made) {
+    GLSave keep;                       // (1.3.16) the chain self-contained: state taken and given
+    keep.Take();                       // back whatever the exit, so the caller (the native-res
+    // (1.3.16) the bounce the caller already made this frame is used, not remade: 1.3.15
+    // computed the whole chain TWICE on the no-scaler path (topfx_draw's fuse test, then
+    // again in here) - half the cost for nothing, on the player's own path.
+    const GLuint bounce = bounce_made != 0 ? bounce_made
+                                           : topfx_gi_bounce(picture_name, picture_w, picture_h, renderer);
+    if (bounce == 0) { keep.Give(); return false; }
+    if (!Sized(renderer, gi.up, picture_w, picture_h)) { keep.Give(); return false; }
     glUseProgram(gi.add);
     glUniform1i(gi.ad_t, 0);
     glUniform1i(gi.ad_g, 1);
@@ -481,6 +495,7 @@ bool topfx_gi_add(unsigned int picture_name, int picture_w, int picture_h, SDL_R
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
+    keep.Give();
     return true;
 }
 

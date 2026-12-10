@@ -1665,17 +1665,19 @@ int main(int argc, char* argv[]) {
                 top.h += row;
             }
             if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h)) {
-                // (1.3.15) the native-res fallback: the indirect bounce still runs (the toggle
-                // must do something at every setting): added in place, the twin shown
-                if (top_view.texture != nullptr) {
-                    SDL_Texture* twin = topfx_gi_enhance(renderer, top_view.texture, top_view.width, top_view.height);
-                    if (twin != nullptr) {
-                        SharedScreenView v = top_view;
-                        v.texture = twin;
-                        shared_screens_draw(v, top, win_w, win_h);
-                    } else {
-                        shared_screens_draw(top_view, top, win_w, win_h);
-                    }
+                // (1.3.16) the native-res fallback, on the upright machinery now: the view's
+                // own upright picture, the bounce added in place, the twin drawn as a plain
+                // texture (the 1.3.15 form fed the imported image to the chain and drew the
+                // twin through a stale view: the bounce never showed, the player's 'still
+                // does not work')
+                const SDL_Texture* twin = topfx_gi_enhance(renderer, top_view);
+                if (twin != nullptr) {
+                    SharedScreenView v;
+                    v.texture = const_cast<SDL_Texture*>(twin);
+                    v.source = SDL_FRect{0, 0, static_cast<float>(top_view.width), static_cast<float>(top_view.height)};
+                    v.width = top_view.width, v.height = top_view.height;
+                    v.top = true;
+                    shared_screens_draw(v, top, win_w, win_h);
                 } else {
                     shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
                 }
