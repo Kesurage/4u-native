@@ -200,7 +200,7 @@ uniform vec4 u_ps1b;  // the picture's corner in the texture (texels), the windo
 varying vec2 v_uv;
 %s
 void main() {
-    v_glow_at = v_uv;
+    vec2 glow_at = v_uv;   // (1.3.17) a local now: a fragment cannot write a varying (S0027)
     vec2 texel = v_uv * u_ps1.xy;
     vec2 cell = (texel - u_ps1b.xy) / u_ps1.z;
     %svec4 t = texture2D(u_tex, at / u_ps1.xy);
@@ -223,7 +223,7 @@ uniform float u_grade;
 uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
 uniform sampler2D u_tex;    // the picture the fragment is of (the glow's neighbour taps)
 uniform vec2 u_glow_step;   // one upright texel of the top screen, in the texture's own coordinates
-vec3 Filter(vec3 c) {
+vec3 Filter(vec3 c, vec2 glow_at) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
     vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
     if (u_glow > 0.001) {
@@ -241,7 +241,7 @@ vec3 Filter(vec3 c) {
         for (int j = -1; j <= 1; j++) {
             for (int i = -1; i <= 1; i++) {
                 float w = (i == 0 && j == 0) ? 4.0 : (i == 0 || j == 0) ? 2.0 : 1.0;
-                vec3 s = texture2D(u_tex, v_glow_at + vec2(float(i), float(j)) * u_glow_step).rgb;
+                vec3 s = texture2D(u_tex, glow_at + vec2(float(i), float(j)) * u_glow_step).rgb;
                 float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
                 float knee = 0.36;
                 float bp = max(l - knee, 0.0) / max(1.0 - knee, 0.001);  // (soft: no hard edge)
@@ -273,14 +273,6 @@ void main() {
     v_uv = vec2(mix(u_uv.x, u_uv.z, a_corner.x), mix(u_uv.y, u_uv.w, a_corner.y));
 }
 )";
-// (1.3.16) the glow's varying, declared for EVERY fragment that assigns it: the assignment in
-// kTargetFragment's main() is unconditional (it costs nothing and keeps the mapping in one
-// place), and the declaration must be there before it whatever the variant - Mali's r32p1
-// driver rejects the assignment to an undeclared identifier where the driver before it let it
-// slide, and with both target-picture programs dead the screens never drew (the player's
-// 'game broke', their log's L0002 twice, then GL_TEXTURE_2D no / GL_TEXTURE_EXTERNAL_OES no).
-constexpr const char* kGlowPreamble = "varying vec2 v_glow_at;\n";
-
 // (%s: the sampler's extension line, its type, kFilterCode)
 constexpr const char* kTextureFragment = R"(%s
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -293,9 +285,8 @@ uniform float u_alpha;
 varying vec2 v_uv;
 %s
 void main() {
-    v_glow_at = v_uv;
     vec4 t = texture2D(u_tex, v_uv);
-    gl_FragColor = vec4(Filter(t.rgb), t.a * u_alpha);
+    gl_FragColor = vec4(Filter(t.rgb, v_uv), t.a * u_alpha);
 }
 )";
 GLuint g_corners = 0;  // a buffer of the quad's corners (0, 0), (1, 0), (0, 1), (1, 1)
@@ -353,7 +344,7 @@ void main() {
     float v = clamp(y * u_affine.z + u_affine.w, 0.5, u_size.y - 0.5);
     // (1.3.2) this fragment's own place in the target, for the glow's neighbour taps: the same turn and
     // flip the sample below takes (the bilinear branch's mapping, the texel branches' centre the same way)
-    v_glow_at = vec2(u_map.y + u_map.x - v, u_flip > 0.5 ? u_map.w - u_map.z + 1.0 + u : u_map.w + 1.0 - u) * u_inv;
+    vec2 glow_at = vec2(u_map.y + u_map.x - v, u_flip > 0.5 ? u_map.w - u_map.z + 1.0 + u : u_map.w + 1.0 - u) * u_inv;
     %sfloat n = u_map.x;
     vec3 c;
     if (v >= n + 0.5) {
@@ -517,9 +508,8 @@ GLuint LinkProgram(const char* vertex, const char* fragment, const char* what) {
 TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0) {
     TargetProgram p;
     char fragment[12288];
-    std::string code = kGlowPreamble + std::string(filter ? kFilterCode : "") +
-                       (ps1 ? kPs1SharpCode : "") + (ps1 == 2 ? kPs1Code : "");
-    std::string last = std::string(filter ? "c = Filter(c);\n    " : "") + (ps1 == 2 ? "c = Ps1(c, ps1_cell);\n    " : "");
+    std::string code = std::string(filter ? kFilterCode : "") + (ps1 ? kPs1SharpCode : "") + (ps1 == 2 ? kPs1Code : "");
+    std::string last = std::string(filter ? "c = Filter(c, glow_at);\n    " : "") + (ps1 == 2 ? "c = Ps1(c, ps1_cell);\n    " : "");
     std::snprintf(fragment, sizeof(fragment), kTargetFragment,
                   external ? "#extension GL_OES_EGL_image_external : require" : "",
                   external ? "samplerExternalOES" : "sampler2D", code.c_str(),
@@ -584,11 +574,12 @@ TextureProgram MakeTextureProgram(bool external) {
     // and the colour filter (the grade rows with it) silently never applied on this path, the screens drawn as
     // without it ("the colour grade realism is broken or not usable"). The template's three %s: the extension
     // line, the sampler's type, the filter's code, in that order.
-    // (1.3.16) the varying's declaration rides before the filter code: this fragment assigns
-    // v_glow_at unconditionally, so it must be declared here whatever the driver thinks of an
-    // assignment to an undeclared identifier (Mali's r32p1 rejects it). A NAMED string, not a
-    // temporary: the pointer must live past the loop below.
-    const std::string filter_code = std::string(kGlowPreamble) + kFilterCode;
+    // (1.3.17) the filter's code alone rides in this slot: the glow's coordinate is Filter's
+    // parameter now, so nothing needs declaring - the 1.3.16 preamble (a declared varying the
+    // fragment still WROTE: the player's log, S0027 Cannot modify an input variable, twice,
+    // both target programs dead a third time) is gone with the write itself. A NAMED string,
+    // not a temporary: the pointer must live past the loop below.
+    const std::string filter_code = kFilterCode;
     const char* slots[3] = {external ? "#extension GL_OES_EGL_image_external : require" : "",
                             external ? "samplerExternalOES" : "sampler2D", filter_code.c_str()};
     std::string fragment;
@@ -689,9 +680,8 @@ bool EnsureFilterPrograms() {
 Ps1TextureProgram MakePs1TextureProgram(bool external, bool filter, int mode) {
     Ps1TextureProgram p;
     char fragment[8192];
-    std::string code = kGlowPreamble + std::string(filter ? kFilterCode : "") + kPs1SharpCode +
-                       (mode == 2 ? kPs1Code : "");
-    std::string last = std::string(filter ? "c = Filter(c);\n    " : "") +
+    std::string code = std::string(filter ? kFilterCode : "") + kPs1SharpCode + (mode == 2 ? kPs1Code : "");
+    std::string last = std::string(filter ? "c = Filter(c, glow_at);\n    " : "") +
                        (mode == 2 ? "c = Ps1(c, cell);\n    " : "");
     // (where it samples: the cell's centre for the filter, the sharp pixels' place for Brick)
     const char* at = mode == 2 ? "vec2 at = u_ps1b.xy + (floor(cell) + 0.5) * u_ps1.z;\n    "

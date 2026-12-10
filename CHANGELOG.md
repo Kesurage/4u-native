@@ -2,6 +2,73 @@
 
 [Español más abajo](#español)
 
+## 1.3.17-g100
+
+Your log named four faults. All four, read line by line, all four fixed.
+
+- **"Failed" - the third strike, and this one was mine.** Your log's lines 48-49:
+  `S0027: Cannot modify an input variable`, twice, then `target pictures' programs: no / no`.
+  The 1.3.16 fix DECLARED the glow's varying but kept the 1.3.2 code that WRITES it - and a
+  fragment shader may not write a varying, a fact every textbook states and your new Mali
+  r32p1 compiler enforces where the driver before it did not even get that far. The write
+  itself is now gone: the glow's coordinate is a local variable, passed to the colour filter
+  as a parameter. Nothing is written, nothing needs declaring, and a hardened compose-check
+  of all five shader variants enforces exactly the two rules your driver struck on (no
+  identifier used before declared, no write to any declared input).
+- **"Performance tanking" - the chain ran per PRESENTED frame, not per game frame.** Your
+  log's numbers: 28.6 FPS shown of 60, p99 64.9 ms, and framegen's made pictures 14.41 ms of
+  GPU each until framegen shut itself off ("the game fell behind... 52.5 ms a frame"). The
+  bounce was recomputed on every fsr1 draw - 120 times a second on your screen, on framegen's
+  made pictures too. It is now computed once per presented frame (a serial the app bumps once
+  a present) and reused within it: your made picture and the double-show of a frame on the
+  120 Hz screen share one bounce. The quarter-res chain costs a fraction of what it did.
+- **"Flickering" - two cadences, one screen.** The real frames recomputed the bounce fresh;
+  framegen's made pictures sampled the stale one; the alternation read as flicker at 120 Hz.
+  One bounce per present, and the two cadences are one.
+- **"Only makes the screen bright, no visual change" - measured, then retuned.** On the bench
+  scene: the default reach 2.89 spread the wrap so wide it landed as a veil - +0.6/255 on a
+  wall 40 px from the lava, +0.1 on flat ground: "brighter, nothing moved". At reach 1.5 the
+  same energy lands where the light falls: +9.5 to +13.4 at the lava's rim, +3.2 at the wall,
+  +0.1 flat ground unchanged. Defaults retuned: strength 60 -> 40, radius 65 -> 50 (reach
+  2.89 -> 1.5), the sliders' own defaults aligned to match. Your saved values still apply -
+  move the radius slider once to feel the difference between veil and wrap.
+
+The depth twin (the real occlusion term) is still the honest limit of the effect: until it
+ships, the geometry runs on the light's own luma, as the settings screen has said since
+1.3.15. What you should SEE now is a light-wrap around bright sources - a torch's glow
+spilling onto the floor beside it - at a fraction of 1.3.16's cost, with no flicker.
+
+## Espanol (1.3.17)
+
+Tu registro nombro cuatro fallas. Las cuatro, leidas linea por linea, las cuatro arregladas.
+
+- **"Fallo" - el tercer golpe, y este fue mio.** Lineas 48-49 de tu registro: `S0027: Cannot
+  modify an input variable`, dos veces, y luego `target pictures' programs: no / no`. El
+  arreglo de la 1.3.16 DECLARO el varying del brillo pero dejo el codigo de la 1.3.2 que lo
+  ESCRIBE - y un sombreador de fragmentos no puede escribir un varying, algo que el compilador
+  r32p1 nuevo de tu Mali si exige. La escritura misma ya no existe: la coordenada del brillo
+  es una variable local, pasada al filtro de color como parametro. Nada se escribe, nada se
+  declara, y una verificacion endurecida de las cinco variantes aplica exactamente las dos
+  reglas en las que tu controlador golpeo.
+- **"Rendimiento por el suelo" - la cadena corrio por frame PRESENTADO, no por frame de
+  juego.** Los numeros de tu registro: 28.6 FPS de 60, p99 64.9 ms, y las imagenes generadas de
+  framegen 14.41 ms de GPU cada una hasta que framegen se apago solo. El rebote se recomputaba
+  en cada dibujo de fsr1 - 120 veces por segundo, en las imagenes generadas tambien. Ahora se
+  computa una vez por frame presentado y se reusa dentro de el.
+- **"Parpadeo" - dos cadencias, una pantalla.** Los frames reales recomputaban el rebote
+  fresco; las imagenes generadas muestreaban el viejo; la alternancia se leia como
+  parpadeo a 120 Hz. Un rebote por presentacion, y las dos cadencias son una.
+- **"Solo hace la pantalla mas brillante, sin cambio visual" - medido y reajustado.** En la
+  escena del banco: el alcance 2.89 por defecto extiende el envoltorio tan lejos que cae como
+  un velo - +0.6/255 en una pared a 40 px de la lava, +0.1 en suelo plano. Al alcance 1.5 la
+  misma energia cae donde cae la luz: +9.5 a +13.4 en el borde de la lava, +3.2 en la pared,
+  +0.1 en suelo plano sin cambio. Por defecto reajustados: fuerza 60 -> 40, radio 65 -> 50.
+
+El gemelo de profundidad (el termino real de oclusion) sigue siendo el limite honesto del
+efecto. Lo que DEBERIAS ver ahora es un envoltorio de luz alrededor de las fuentes brillantes
+- el brillo de una antorcha derramandose en el suelo al lado - a una fraccion del costo de la
+1.3.16, sin parpadeo.
+
 ## 1.3.16-g100
 
 Your log, read line by line: two different faults, both named, both fixed.

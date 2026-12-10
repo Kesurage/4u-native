@@ -60,8 +60,11 @@ struct Tex {
 
 struct Gi {
     bool on = false;
-    float strength = 0.6f;  // [Graphics] GiStrength, 0..100 -> 0..1
-    float reach = 2.89f;    // [Graphics] GiRadius: the spread's width multiplier
+    float strength = 0.4f;  // [Graphics] GiStrength, 0..100 -> 0..1 (1.3.17: default 40, was 60)
+    float reach = 1.5f;    // [Graphics] GiRadius: the spread's width multiplier (1.3.17: default
+                           // 1.5, was 2.89 - the wide kernel spread the wrap so thin it read as
+                           // 'the screen brighter, nothing else': measured +0.6/255 at a wall
+                           // 40 px from lava, +0.1 on flat ground; 1.5 puts it where light falls)
     int tried = 0;          // 0 never, 1 made, -1 failed (nothing retried this context)
     GLuint fbo = 0;
     Tex g0, g1, up;         // the quarter buffers, and the full-size add twin
@@ -72,6 +75,14 @@ struct Gi {
     GLint rc_sp = -1, rc_pic = -1;
     GLint ad_t = -1, ad_g = -1;
     int said = 0;
+    // (1.3.17) the last bounce's source: GL name, width, height. The SAME picture drawn again
+    // (framegen's made pictures, the second present of a 60 FPS frame on a 120 Hz screen)
+    // reuses the twin instead of recomputing the chain - the 1.3.15/1.3.16 chain ran on EVERY
+    // presented frame, and the player's log showed the cost: 28.6 FPS shown, p99 64.9 ms,
+    // framegen's pictures 14.41 ms of GPU each and then off; and the real frames' fresh bounce
+//    against the made pictures' stale one flickered. One picture, one bounce.
+    GLuint stamp_name = 0;
+    int stamp_w = 0, stamp_h = 0;
 } gi;
 
 void Free(Tex& t) {
@@ -338,10 +349,17 @@ void Pass(GLuint program, GLint sampler, GLuint src, GLuint dst, int w, int h, G
 
 }  // namespace
 
+// (1.3.17) the present's serial, bumped once a frame by the app (android_main): the bounce's
+// stamp is keyed on it, not on the picture's GL name - fsr1/topfx draw each new picture into
+// the SAME persistent texture object, so a name would hold a stale bounce for new content.
+static unsigned s_present_serial = 0;
+static unsigned s_stamp_serial = 0;   // the present the twin was computed in
+void topfx_gi_new_picture() { ++s_present_serial; }
+
 void topfx_gi_set() {
     gi.on = app_setting_bool("Graphics", "IndirectLight", false);
-    gi.strength = std::clamp(app_setting_int("Graphics", "GiStrength", 60), 0, 100) / 100.0f;
-    gi.reach = 1.2f + 2.6f * std::clamp(app_setting_int("Graphics", "GiRadius", 65), 0, 100) / 100.0f;
+    gi.strength = std::clamp(app_setting_int("Graphics", "GiStrength", 40), 0, 100) / 100.0f;
+    gi.reach = 0.8f + 1.4f * std::clamp(app_setting_int("Graphics", "GiRadius", 50), 0, 100) / 100.0f;
     if (gi.said++ == 0)
         std::fprintf(stderr, "[Info] App: screen-space indirect %s (the CRCGI-derived chain, strength %.2f, reach "
                              "%.2f; the geometry term runs on the light's luma until the depth twin ships)\n",
@@ -361,12 +379,22 @@ void topfx_gi_reset() {
     if (gi.rec) glDeleteProgram(gi.rec);
     if (gi.add) glDeleteProgram(gi.add);
     gi = {};
+    s_stamp_serial = s_present_serial - 1;   // (a lost context serves nothing stale)
 }
 
 // The chain, run inside the caller's taken GLSave. The bounce texture (quarter res), or 0.
+// (1.3.17) the present's serial, bumped once a frame by the app (android_main, beside
+// shared_screens_frame_begin): the bounce's stamp is keyed on it, not on the picture's GL
+// name - fsr1/topfx draw each new picture into the SAME persistent texture object, so a name
+// would hold a stale bounce for genuinely new content.
 unsigned int topfx_gi_bounce(unsigned int picture_name, int picture_w, int picture_h, SDL_Renderer* renderer) {
     const GLuint base = static_cast<GLuint>(picture_name);
     if (!gi.on || gi.strength <= 0.0f || picture_w < 8 || picture_h < 8) return 0;
+    // (1.3.17) the same picture twice reuses the first bounce: the quarter twin of the last
+    // run still holds it, the textures only rewritten when a new picture comes. Keyed on the
+    // present serial (topfx_gi_new_picture), size included: a resize invalidates too.
+    if (s_stamp_serial == s_present_serial && picture_w == gi.stamp_w && picture_h == gi.stamp_h)
+        return gi.g0.name != 0 ? gi.g0.name : 0;
     if (gi.tried == 0) {
         gi.tried = 1;
         gi.prep = MakeProgram(kPrep);
@@ -463,6 +491,10 @@ unsigned int topfx_gi_bounce(unsigned int picture_name, int picture_w, int pictu
     if (gi.said++ == 1)
         std::fprintf(stderr, "[Info] App: the indirect chain ran: %dx%d at quarter %dx%d (CRCGI-derived)\n",
                      picture_w, picture_h, qw, qh);
+    // (1.3.17) the stamp out: the next call in the SAME present (framegen's made picture, the
+    // second draw of a frame on a 120 Hz screen) takes the twin above; a new present re-runs
+    gi.stamp_name = base, gi.stamp_w = picture_w, gi.stamp_h = picture_h;
+    s_stamp_serial = s_present_serial;
     return gi.g0.name;
 }
 

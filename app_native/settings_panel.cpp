@@ -969,8 +969,8 @@ Draft load() {
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.indirect = app_setting_bool("Graphics", "IndirectLight", false);
-    d.gi_strength = std::clamp(app_setting_int("Graphics", "GiStrength", 60), 0, 100);
-    d.gi_radius = std::clamp(app_setting_int("Graphics", "GiRadius", 40), 0, 100);
+    d.gi_strength = std::clamp(app_setting_int("Graphics", "GiStrength", 40), 0, 100);
+    d.gi_radius = std::clamp(app_setting_int("Graphics", "GiRadius", 50), 0, 100);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);

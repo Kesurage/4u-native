@@ -58,6 +58,9 @@ void topfx_gi_set();
 void topfx_gi_reset();
 // (1.3.15) the chain's switch, for topfx_draw's own path test: true when the settings say on
 bool topfx_gi_on();
+// (1.3.17) called once per presented frame (android_main): the bounce is computed once a
+// picture and reused within the same present (framegen's made picture, a 120 Hz double-show)
+void topfx_gi_new_picture();
 // (1.3.15) the bounce added back INTO the picture in place (its quarter-res texture, one
 // full-size pass), for the paths with no scaler to fuse it (fsr1, native, smooth) - the
 // 'does not work' bug's fix: the toggle now does something whatever the upscale mode is.

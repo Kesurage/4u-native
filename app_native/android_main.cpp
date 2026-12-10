@@ -1653,6 +1653,7 @@ int main(int argc, char* argv[]) {
             }
         }
         shared_screens_frame_begin();
+        topfx_gi_new_picture();   // (1.3.17) the bounce once per presented frame, not per draw
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         // (a render target's picture is turned upright as it is drawn: shared_screens.h)
