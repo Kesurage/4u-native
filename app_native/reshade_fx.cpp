@@ -1558,7 +1558,40 @@ public:
                                   init.find("BUFFER_RCP_WIDTH") != std::string::npos ||
                                   init.find("BUFFER_RCP_HEIGHT") != std::string::npos;
             const std::string type = FxTypeToGlsl(sv.type);
+            // an ARRAY static: 'const float RayIncPreset[5] = {2, 1.14, ...};' - no ES
+            // {..} initializer: the elements become individual consts (NGLighting's
+            // quality presets - the body indexes them by a #define)
+            if (sv.count != "0" && init.size() > 2 && init[0] == '{') {
+                std::string body = init.substr(1, init.size() - 2);   // strip { }
+                std::vector<std::string> elems;
+                std::string cur;
+                int d9 = 0;
+                for (char c : body) {
+                    if (c == '(') ++d9;
+                    if (c == ')') --d9;
+                    if (c == ',' && d9 == 0) { elems.push_back(cur); cur.clear(); continue; }
+                    cur += c;
+                }
+                if (!cur.empty()) elems.push_back(cur);
+                const std::string base = FxSafeName(sv.name);
+                for (std::size_t e9 = 0; e9 < elems.size(); ++e9) {
+                    std::string elem = elems[e9];
+                    // (the element may be an int literal - a float array wants floats)
+                    if (elem.find_first_not_of("0123456789. ") == std::string::npos &&
+                        elem.find('.') == std::string::npos)
+                        elem += ".0";
+                    out += "const " + type + " " + base + "_" + std::to_string(e9) + " = " + elem + ";\n";
+                }
+                out += type + " " + base + "[" + sv.count + "];\n";
+                for (std::size_t e9 = 0; e9 < elems.size() && e9 < (std::size_t)std::atoi(sv.count.c_str()); ++e9)
+                    out += base + "[" + std::to_string(e9) + "] = " + base + "_" + std::to_string(e9) + ";\n";
+                continue;
+            }
             if (symbolic) {
+                // the BUFFER_* names stay symbolic: the picture's size is only known at
+                // Enhance time - a RUNTIME uniform, never a folded constant (the round-6
+                // statics edit dropped this block and 'const float AspectRatio =
+                // BUFFER_WIDTH * ...' reached the shader - every technique broke)
                 out += "uniform " + type + " " + FxSafeName(sv.name) + ";\n";
                 continue;
             }
@@ -1718,7 +1751,7 @@ private:
             if (prm.name.size()) scope_types_[prm.name] = FxTypeToGlsl(prm.type);
         out += sig + " {\n";
         ret_type_ = (f.ret == "void" ? "" : FxTypeToGlsl(f.ret));
-        EmitTokens(f.body0, f.body1, out);
+        Nested(f.body0, f.body1, out);
         out += "}\n\n";
     }
 
@@ -1730,6 +1763,23 @@ private:
         floatify_ints_ = true;
         EmitTokens(from, to, out);
         floatify_ints_ = save;
+    }
+    // the nested-span emission: the shared marks_ table SNAPSHOT and RESTORE - a nested
+    // walk overwrote the outer walk's out-length checkpoints, and a later truncation (the
+    // % rewrite, the vec compare, the ternary) then cut at a stale length and ate real
+    // code ('Formula == 7' lost a paren in the Curves proof)
+    void Nested(std::size_t from, std::size_t to, std::string& out) {
+        const auto save_marks = marks_;
+        const auto save_scope = scope_types_;
+        const auto save_decl = last_decl_;
+        const bool save_f = floatify_ints_;
+        const int save_br = bracket_depth_;
+        EmitTokens(from, to, out);
+        marks_ = save_marks;
+        scope_types_ = save_scope;
+        last_decl_ = save_decl;
+        floatify_ints_ = save_f;
+        bracket_depth_ = save_br;
     }
     void EmitTokens(std::size_t from, std::size_t to, std::string& out) {
         bool need_space = false;
@@ -1818,16 +1868,16 @@ private:
                                 // 3 commas (4 args): uv = vec2(arg1, arg2), lod = arg3.
                                 if (need_space) out += " ";
                                 out += "textureLod(";
-                                EmitTokens(k2 + 1, c4, out);   // the sampler
+                                Nested(k2 + 1, c4, out);   // the sampler
                                 out += ", ";
                                 if (commas3.size() >= 3) {
                                     out += "vec2(";
-                                    EmitTokens(a0, commas3[0], out);
+                                    Nested(a0, commas3[0], out);
                                     out += ", ";
-                                    EmitTokens(commas3[0] + 1, commas3[1], out);
+                                    Nested(commas3[0] + 1, commas3[1], out);
                                     out += ")";
                                 } else {
-                                    EmitTokens(a0, commas3[0], out);   // the one-arg uv
+                                    Nested(a0, commas3[0], out);   // the one-arg uv
                                 }
                                 out += ", ";
                                 EmitTokensF(commas3.back() + 1, end3, out);   // the LOD (a float, '0' -> '0.0')
@@ -1875,9 +1925,9 @@ private:
                                 (cop == "<" ? "lessThan" : "lessThanEqual");
                             if (need_space) out += " ";
                             out += name + "(" + gop + "(";
-                            EmitTokens(i + 2, cmp, out);
+                            Nested(i + 2, cmp, out);
                             out += ", ";
-                            EmitTokens(cmp + 1, k2 - 1, out);
+                            Nested(cmp + 1, k2 - 1, out);
                             out += "))";
                             i = k2 - 1;
                             need_space = false;
@@ -1904,10 +1954,34 @@ private:
                             else if (d2 == 1 && x2 == ",") commas.push_back(k2);
                             ++k2;
                         }
-                        // the FIRST arg a bare Num and the second arg NOT a bare Num:
-                        // widen the first. (the first round's 'commas[0] > i+3' rejected
-                        // the one-token arg: 'dot(' '0.333' ',' - the comma IS at i+3)
-                        if (!commas.empty() &&
+                        // the FIRST arg a bare Num and the second arg PROVEN a vector:
+                        // a swizzle, a texture read, a scope-typed vec name, or a vec
+                        // ctor inside. (the dot/pow/max/min scalar pairs STAY scalar:
+                        // 'max(0.000025, saturate(radius))' widened to 'max(vec3,
+                        // float)' and a float function returned a vec3 - the
+                        // NGLighting proof)
+                        bool rhs_vec = false;
+                        if (!commas.empty()) {
+                            for (std::size_t q2 = commas[0] + 1; q2 + 1 < k2 - 1; ++q2) {
+                                const ParserTok& t2 = t_[q2];
+                                if (t2.kind == ParserTok::Id) {
+                                    if (t2.text == "texture" || t2.text == "textureLod" ||
+                                        t2.text == "textureOffset" || t2.text == "__fx_ldepth") { rhs_vec = true; break; }
+                                    if (t2.text.size() > 3 && (t2.text[0] == 'v') &&
+                                        FxIsType(t2.text)) { rhs_vec = true; break; }
+                                    auto it2 = scope_types_.find(t2.text);
+                                    if (it2 != scope_types_.end() && it2->second.size() == 4 &&
+                                        it2->second[0] == 'v') { rhs_vec = true; break; }
+                                }
+                                if (t2.text == "." && q2 + 1 < k2 - 1) {
+                                    const std::string& sw = t_[q2 + 1].text;
+                                    if (sw.size() >= 2 && sw != "x" && sw != "y" &&
+                                        sw != "z" && sw != "w" && sw != "r" && sw != "g" &&
+                                        sw != "b" && sw != "a") { rhs_vec = true; break; }
+                                }
+                            }
+                        }
+                        if (!commas.empty() && rhs_vec &&
                             t_[i + 2].kind == ParserTok::Num &&
                             commas[0] >= i + 3 &&
                             t_[commas[0] + 1].kind != ParserTok::Num) {
@@ -1917,19 +1991,24 @@ private:
                             while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
                                 num3.pop_back();
                             out += num3 + ")";
-                            EmitTokens(i + 3, k2 - 1, out);
+                            Nested(i + 3, k2 - 1, out);
                             out += ")";
                             i = k2 - 1;
                             need_space = false;
                             prev_word = name;
                             continue;
                         }
-                        // the SECOND arg a bare Num and the first NOT: 'step(x, 0.5)' -
-                        // the corpus's vec-edge form; only safe when the first arg is a
-                        // NAME that the scope types as a vec (Curves' x)
-                        if (!commas.empty() &&
+                        // the SECOND arg a bare Num OR a scalar Id (a static const
+                        // float) and the first a scope-typed vec: 'pow(color, sRGBGamma)'
+                        // -> pow(color, vec3(sRGBGamma)) - HLSL broadcasts the scalar
+                        // exponent; GLSL rejects the vec/float mix (the NGLighting proof)
+                        const bool second_scalar_num = !commas.empty() &&
                             t_[commas[0] + 1].kind == ParserTok::Num &&
-                            commas[0] == i + 3 &&
+                            commas[0] == i + 3;
+                        const bool second_scalar_id = !commas.empty() &&
+                            t_[commas[0] + 1].kind == ParserTok::Id &&
+                            commas[0] + 2 < k2 - 1 && t_[commas[0] + 2].text == ")";
+                        if ((second_scalar_num || second_scalar_id) &&
                             t_[i + 2].kind == ParserTok::Id &&
                             scope_types_.count(t_[i + 2].text) &&
                             scope_types_.at(t_[i + 2].text).size() == 4 &&
@@ -1937,13 +2016,19 @@ private:
                             const std::string vt = scope_types_.at(t_[i + 2].text);
                             if (need_space) out += " ";
                             out += name + "(";
-                            EmitTokens(i + 2, i + 3, out);
+                            Nested(i + 2, i + 3, out);
                             out += ", " + vt + "(";
-                            std::string num3 = t_[commas[0] + 1].text;
-                            while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
-                                num3.pop_back();
-                            out += num3 + ")";
-                            EmitTokens(commas[0] + 2, k2 - 1, out);
+                            if (second_scalar_num) {
+                                std::string num3 = t_[commas[0] + 1].text;
+                                while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
+                                    num3.pop_back();
+                                out += num3 + ")";
+                            } else {
+                                // the scalar Id: emitted whole (a static const name)
+                                Nested(commas[0] + 1, commas[0] + 2, out);
+                                out += ")";
+                            }
+                            Nested(commas[0] + 2, k2 - 1, out);
                             out += ")";
                             i = k2 - 1;
                             need_space = false;
@@ -1971,13 +2056,13 @@ private:
                         }
                         if (commas.size() == 2) {
                             const std::size_t a0 = i + 2, y0 = commas[0] + 1, x0 = commas[1] + 1;
-                            EmitTokens(y0, commas[1], out);
+                            Nested(y0, commas[1], out);
                             out += " = sin(";
-                            EmitTokens(a0, commas[0], out);
+                            Nested(a0, commas[0], out);
                             out += "); ";
-                            EmitTokens(x0, k2 - 1, out);
+                            Nested(x0, k2 - 1, out);
                             out += " = cos(";
-                            EmitTokens(a0, commas[0], out);
+                            Nested(a0, commas[0], out);
                             out += ");";
                             i = k2 - 1;   // the call's ')'
                             need_space = false;
@@ -2049,7 +2134,7 @@ private:
                     }
                     if (all_scalar) {
                         out += "return " + ret_type_ + "(";
-                        EmitTokens(i + 1, r1, out);
+                        Nested(i + 1, r1, out);
                         out += ");";
                         i = r1;   // the ';'
                         need_space = false;
@@ -2154,7 +2239,12 @@ private:
                     last_decl_.name = t_[i + 1].text;
                     last_decl_.type = piece;
                     last_decl_.count = "0";
-                    last_decl_.tok = i;   // the mark key for the '{' trunc
+                    // the mark key for the '{' trunc: the DECL'S FIRST TOKEN - the
+                    // 'const'/'static' qualifier printed before the type must go with the
+                    // truncation ('const float X[5]' keyed at 'float' left 'constfloat')
+                    last_decl_.tok = i;
+                    if (i > from && (t_[i - 1].text == "const" || t_[i - 1].text == "static"))
+                        last_decl_.tok = i - 1;
                     // the scope's type table (the scalar->vec assign rule reads it)
                     if (piece[0] == 'v' || piece == "float" || piece == "int")
                         scope_types_[t_[i + 1].text] = piece;
@@ -2288,7 +2378,7 @@ private:
                         }
                         if (all_scalar && r1 > i + 1) {
                             out += "= " + lt + "(";
-                            EmitTokens(i + 1, r1, out);
+                            Nested(i + 1, r1, out);
                             out += ")";
                             i = r1 - 1;
                             need_space = false;
@@ -2317,17 +2407,18 @@ private:
                 if (w == "(") ++bool_paren_depth_;
                 else if (w == ")") { if (bool_paren_depth_ > 0) --bool_paren_depth_; }
             }
-            // the TYPE-SAFE vec compare: 'x < 0.5' with a scope-typed vec x -> 
+            // the TYPE-SAFE vec compare: 'x < 0.5' with a scope-typed vec x ->
             // 'all(lessThan(x, vec3(0.5)))'. (the earlier shape-guess withdraw was about
-            // SCALAR operands; the scope table proves the vec ones now)
+            // SCALAR operands; the scope table proves the vec ones now). The LHS name's
+            // TOKEN INDEX is what the span and the truncation both key on - the first
+            // form scanned by POSITION and the span emitted empty ('lessThan(, vec3'
+            // in the Curves proof).
             if (w == "<" || w == "<=" || w == ">" || w == ">=") {
-                std::size_t lhs_tok = i;
+                std::size_t lhs_tok = 0;
                 std::string lhs_name;
-                while (lhs_tok > from) {
-                    const std::string& x8 = t_[lhs_tok - 1].text;
-                    if (t_[lhs_tok - 1].kind == ParserTok::Id) { lhs_name = x8; break; }
-                    if (x8 == "." || x8 == "]" || x8 == "[") { --lhs_tok; continue; }
-                    break;
+                if (i > from && t_[i - 1].kind == ParserTok::Id) {
+                    lhs_tok = i - 1;
+                    lhs_name = t_[i - 1].text;
                 }
                 if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
                     const std::string lt8 = scope_types_.at(lhs_name);
@@ -2348,9 +2439,9 @@ private:
                         if (cut8 != std::string::npos && cut8 <= out.size() && r1 > i + 1) {
                             out.resize(cut8);
                             out += "all(" + gop8 + "(";
-                            EmitTokens(lhs_tok, i, out);
+                            Nested(lhs_tok, i, out);
                             out += ", " + lt8 + "(";
-                            EmitTokens(i + 1, r1, out);
+                            Nested(i + 1, r1, out);
                             out += ")))";
                             i = r1 - 1;
                             need_space = false;
@@ -2384,7 +2475,7 @@ private:
                         }
                         if (r1 > i + 1) {
                             out += w == "=" ? "= int(" : "= int(";
-                            EmitTokens(i + 1, r1, out);
+                            Nested(i + 1, r1, out);
                             out += ")";
                             i = r1 - 1;
                             need_space = false;
@@ -2426,7 +2517,7 @@ private:
                         if (!out.empty() && (std::isalnum((unsigned char)out.back()) || out.back() == '_'))
                             out += " ";
                         out += "fx_truthy(";
-                        EmitTokens(c0, i, out);
+                        Nested(c0, i, out);
                         out += ") ?";
                         ternary_handled_ = false;   // (a next '?' on the same line still works)
                         need_space = false;
@@ -2440,6 +2531,41 @@ private:
                 else if (w == ")") {
                     --for_depth_;
                     if (for_depth_ <= 0) { in_for_head_ = false; for_float_ = false; }
+                }
+            }
+            // the SCALAR SWIZZLE: 'saturate(...).rrr' with a scalar base (LumaSharpen's
+            //  show_sharpen) - ES forbids a swizzle on a float. 'X.rrr' == vec3(X): the
+            //  call is truncated back to its name token and re-emitted wrapped.
+            if (w == "." && i + 1 < to && t_[i + 1].kind == ParserTok::Id &&
+                t_[i + 1].text.size() >= 2 &&
+                t_[i + 1].text.find_first_not_of("rgba") == std::string::npos &&
+                i > from && t_[i - 1].text == ")") {
+                // find the call's head: back through the balanced ')' ... '('
+                std::size_t p9 = i - 1;
+                int d9 = 0;
+                while (p9 > from) {
+                    const std::string& x9 = t_[p9].text;
+                    if (x9 == ")") ++d9;
+                    else if (x9 == "(") { --d9; if (d9 == 0) break; }
+                    --p9;
+                }
+                if (p9 > from && t_[p9 - 1].kind == ParserTok::Id) {
+                    const std::string head9 = t_[p9 - 1].text;
+                    static const std::set<std::string> kScalar9 = {"saturate", "abs",
+                        "frac", "sin", "cos", "sqrt", "exp", "log", "inversesqrt", "floor",
+                        "ceil", "min", "max", "clamp", "smoothstep"};
+                    if (kScalar9.count(head9)) {
+                        const std::size_t cut9 = marks_.count(p9 - 1) ? marks_[p9 - 1] : std::string::npos;
+                        if (cut9 != std::string::npos && cut9 <= out.size()) {
+                            out.resize(cut9);
+                            out += "vec3(";
+                            Nested(p9 - 1, i, out);
+                            out += ")";
+                            i += 1;   // the swizzle token
+                            need_space = false;
+                            continue;
+                        }
+                    }
                 }
             }
             // the C-style cast '(float)x': the tokens '(' TYPE ')' - GLSL wants the
@@ -2474,7 +2600,7 @@ private:
                     }
                 }
                 out += ct + "(";
-                EmitTokens(i + 3, e5, out);
+                Nested(i + 3, e5, out);
                 out += ")";
                 i = e5 - 1;
                 need_space = false;
@@ -2509,7 +2635,7 @@ private:
                     for (std::size_t c3 = 0; c3 <= commas.size(); ++c3) {
                         const std::size_t stop = c3 < commas.size() ? commas[c3] : k3;
                         out += FxSafeName(last_decl_.name) + "[" + std::to_string(c3) + "] = ";
-                        EmitTokens(start, stop, out);
+                        Nested(start, stop, out);
                         out += "; ";
                         start = stop + 1;
                     }
@@ -2528,7 +2654,7 @@ private:
                     while (e5 < to && t_[e5].text == "." && e5 + 1 < to) e5 += 2;
                 }
                 out += "!fx_truthy(";
-                EmitTokens(i + 1, e5, out);
+                Nested(i + 1, e5, out);
                 out += ")";
                 i = e5 - 1;
                 need_space = false;
