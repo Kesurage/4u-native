@@ -159,12 +159,16 @@ public:
         SetBufferSize(1, 1);
     }
 
+    // the picture's size. The BUFFER_* macros stay SYMBOLIC (undefined as numbers): the
+    // size is only known at Enhance time, and folding them to a number poisoned every
+    // static that used them ('1.0 / 0' in the CAS proof). The emitter reads the symbolic
+    // names and wires them to the __fx_pic_size/__fx_pic_texel uniforms instead.
     void SetBufferSize(int w, int h) {
         w_ = w, h_ = h;
-        hidden_["BUFFER_WIDTH"] = Body(std::to_string(w));
-        hidden_["BUFFER_HEIGHT"] = Body(std::to_string(h));
-        hidden_["BUFFER_RCP_WIDTH"] = Body("(1.0 / BUFFER_WIDTH)");
-        hidden_["BUFFER_RCP_HEIGHT"] = Body("(1.0 / BUFFER_HEIGHT)");
+        hidden_.erase("BUFFER_WIDTH");
+        hidden_.erase("BUFFER_HEIGHT");
+        hidden_.erase("BUFFER_RCP_WIDTH");
+        hidden_.erase("BUFFER_RCP_HEIGHT");
     }
 
     // run one file to fully-preprocessed TOKENS (the #includes spliced in place - the
@@ -264,12 +268,31 @@ public:
                 continue;
             }
             if (active()) {
+                // A MACRO CALL NEEDS ITS '(' IN THE SAME PIECE: the token stream is fed
+                // to Expand in ONE span (a function-like macro's name and its '(' are
+                // adjacent tokens - a per-token feed made every call look nameless)
+                std::size_t span_end = pos + 1;
+                if (t[pos].kind == PpTok::Id) {
+                    // a namespace chain or a call: include the '::' parts and one paren
+                    // group... conservative: through the matching ')' if the very next
+                    // token is '(' - a macro call or a plain call both re-expand safely
+                    if (span_end < t.size() && t[span_end].text == "::") { /* rare in bodies */ }
+                    if (span_end < t.size() && t[span_end].kind == PpTok::Punct && t[span_end].text == "(") {
+                        int depth2 = 0;
+                        while (span_end < t.size()) {
+                            const std::string& x2 = t[span_end].text;
+                            if (x2 == "(") ++depth2;
+                            else if (x2 == ")") { --depth2; ++span_end; if (depth2 == 0) break; continue; }
+                            ++span_end;
+                        }
+                    }
+                }
                 // the DECLARATION-NAME RULE: an identifier right after a decl keyword
                 // ('uniform', 'static', 'texture', 'sampler', 'technique') or a type word
                 // is a NAME, not a macro use - the corpus's own '#define AspectRatio' at
                 // the top of a configs file must not rewrite the static's name later in
                 // the file when the single-pass C order would not have it there yet.
-                std::vector<PpTok> piece(t.begin() + pos, t.begin() + pos + 1);
+                std::vector<PpTok> piece(t.begin() + pos, t.begin() + span_end);
                 std::vector<PpTok> ex;
                 static const std::set<std::string> kDeclWords = {"uniform", "static", "texture",
                     "sampler", "sampler2D", "technique", "struct", "namespace"};
@@ -278,10 +301,9 @@ public:
                     const std::string& p = out.back().text;
                     if (kDeclWords.count(p) || FxIsType(p)) prev_is_decl = true;
                 }
-                if (prev_is_decl && piece[0].kind == PpTok::Id) {
-                    // (the ';' after a static's init also lands here - only the FIRST id
-                    //  after the decl word is the name; the '=' init expands normally
-                    //  because it follows the NAME, not a decl word)
+                if (prev_is_decl && piece[0].kind == PpTok::Id && span_end == pos + 1) {
+                    // (only the FIRST id after the decl word is the name; a call-shaped
+                    //  token still expands - it is a use, not a declaration)
                     out.push_back(piece[0]);
                 } else {
                     Expand(piece, ex, 0, "");
@@ -290,6 +312,8 @@ public:
                         out.push_back(x);
                     }
                 }
+                pos = span_end;
+                continue;
             }
             ++pos;
         }
@@ -1004,6 +1028,7 @@ private:
             } else if (u.minv != 0) {
                 u.f[0] = u.minv; u.i[0] = (int)u.minv;
             }
+            u.file = file_index;
             model.uniforms.push_back(std::move(u));
         }
         return true;
@@ -1299,8 +1324,9 @@ private:
             }
             if (pos_ < t_.size() && t_[pos_].text == "{") {
                 f.body0 = pos_ + 1;
-                SkipBraces();   // (the body's '}' is at pos_-1 after this)
-                f.body1 = pos_;
+                SkipBraces();   // (pos_ now points one PAST the body's closing '}')
+                f.body1 = pos_ - 1;   // (the body's own tokens, without its closing brace)
+
             } else {
                 f.body0 = f.body1 = 0;
                 if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;   // a prototype
@@ -1488,33 +1514,39 @@ public:
             const std::string t = FxTypeToGlsl(sv.type);
             out += "uniform " + t + " " + FxFlat(sv.name) + ";\n";
         }
-        // the UI uniforms (the values the panel holds)
+        // the UI uniforms (the values the panel holds). An INT uniform is declared FLOAT:
+        // the HLSL-to-GLSL difference - the bodies mix them into float math and GLSL ES
+        // rejects int/float mixes (the Levels proof); the runtime feeds the value anyway.
         for (const auto& u : uniforms) {
-            if (u.type == 'i') out += "uniform int " + FxFlat(u.name) + ";\n";
-            else if (u.type == 'b') out += "uniform bool " + FxFlat(u.name) + ";\n";
+            if (u.type == 'b') out += "uniform bool " + FxFlat(u.name) + ";\n";
             else if (u.components > 1) out += "uniform vec" + std::to_string(u.components) + " " + FxFlat(u.name) + ";\n";
             else out += "uniform float " + FxFlat(u.name) + ";\n";
         }
-        // the samplers: 'ReShade::BackBuffer' -> unit 0; a texture's own sampler -> its unit
+        // the samplers, each once: the file's own 'ReShade::BackBuffer' flattens to the
+        // SAME name the helpers declare - the redefinition the CAS proof caught
         for (const auto& s : samplers) {
-            const std::string tex = s.texture;
-            (void)tex;
-            out += "uniform mediump sampler2D " + FxFlat(s.name) + ";\n";
+            const std::string flat = FxFlat(s.name);
+            if (flat == "ReShade_BackBuffer") continue;   // (the helpers own it, unit 0)
+            out += "uniform mediump sampler2D " + flat + ";\n";
         }
-        if (samplers_of.count("ReShade::BackBuffer") || true) {
-            // (the back buffer always present: a pass with no explicit sampler reads it)
-        }
-        out += "uniform mediump sampler2D ReShade_BackBuffer;\n";
-        // the statics: 'static const' globals re-emitted (their initializers are constants)
+        // the statics: 'static const' globals re-emitted. A SYMBOLIC init (the BUFFER_*
+        // names, kept symbolic by the preprocessor) becomes a RUNTIME uniform - the
+        // picture's size is only known at Enhance time, never a parse-time constant
         for (const auto& sv : statics) {
             if (sv.init.empty()) continue;
             std::string init = sv.init;
-            // a ctor in the init: 'float2 ( a , b )' -> 'vec2(a, b)' (the space killed 2.0.0)
-            std::string type = FxTypeToGlsl(sv.type);
+            const bool symbolic = init.find("BUFFER_WIDTH") != std::string::npos ||
+                                  init.find("BUFFER_HEIGHT") != std::string::npos ||
+                                  init.find("BUFFER_RCP_WIDTH") != std::string::npos ||
+                                  init.find("BUFFER_RCP_HEIGHT") != std::string::npos;
+            const std::string type = FxTypeToGlsl(sv.type);
+            if (symbolic) {
+                out += "uniform " + type + " " + FxFlat(sv.name) + ";\n";
+                continue;
+            }
             std::string::size_type at = init.find('(');
             if (FxIsType(sv.type) && at != std::string::npos && init.substr(0, at).find_first_not_of(" \t") == std::string::npos) {
                 init = "(" + init.substr(at + 1);
-                // (the head was the type word - the GLSL ctor is the type word itself)
                 init = type + init;
             }
             out += "const " + type + " " + FxFlat(sv.name) + " = " + RewriteInit(init) + ";\n";
@@ -1524,29 +1556,45 @@ public:
         std::vector<const FxFunction*> order;
         OrderedFunctions(ps, needed, &order);
         for (const FxFunction* f : order) EmitFunction(*f, out);
-        // main: the pass's PS with the semantics wired
-        out += "\nvoid main() {\n";
+        // main: the pass's PS with the semantics wired. The vertex stage's v_uv must be
+        // declared here (the fragment reads it; a TEXCOORD param without one reads 0.5)
+        out += "\nin vec2 v_uv;\nvoid main() {\n";
         // the args: SV_Position -> gl_FragCoord; TEXCOORD* -> the v_uv; the out param -> the frag out
-        std::string call = "    vec4 fx_ret = " + FxFlat(ps.name) + "(";
+        // the PS's return type decides the wiring: a vec3 result becomes vec4(r, 1.0)
+        const std::string rt = FxTypeToGlsl(ps.ret);
+        const bool ret3 = (rt == "vec3");
+        const bool ret_void = (rt == "void");
+        // the call's ARGUMENTS first (the out params read their own locals) - then the
+        // whole expression, the vec3 wrap OUTSIDE the call's own parens
+        std::string args;
         bool first = true;
-        std::string writes;
+        std::string writes, decls;
         for (const auto& prm : ps.params) {
-            if (!first) call += ", ";
+            if (!first) args += ", ";
             first = false;
-            if (prm.semantic == "SV_Position") call += "gl_FragCoord";
-            else if (prm.type == "float2" && !prm.out_) call += "v_uv";
-            else if (prm.type == "float4" && !prm.out_) call += "vec4(v_uv, 0.0, 1.0)";
-            else if (prm.out_) {
-                // an out param: a local, assigned to the frag out after the call
-                call += "fx_out_" + prm.name;
-            } else call += prm.name;
+            if (prm.out_) {
+                decls += "    " + FxTypeToGlsl(prm.type) + " fx_out_" + prm.name + ";\n";
+                args += "fx_out_" + prm.name;
+                continue;
+            }
+            if (prm.semantic == "SV_Position") args += "gl_FragCoord";
+            else if (prm.type == "float2") args += "v_uv";
+            else if (prm.type == "float4") args += "vec4(v_uv, 0.0, 1.0)";
+            else args += prm.name;
         }
-        call += ");\n";
+        std::string call;
+        if (ret_void) {
+            call = "    " + FxFlat(ps.name) + "(" + args + ");\n";
+        } else {
+            call = "    vec4 fx_ret = " + std::string(ret3 ? "vec4(" : "") +
+                   FxFlat(ps.name) + "(" + args + ")" + std::string(ret3 ? " , 1.0)" : "") + ";\n";
+        }
         for (const auto& prm : ps.params)
-            if (prm.out_ && prm.semantic == "SV_Target")
+            if (prm.out_ && (prm.semantic == "SV_Target" || prm.semantic.rfind("SV_Target", 0) == 0))
                 writes += "    ReShade_FragColor = fx_out_" + prm.name + ";\n";
-        if (ps.ret_semantic == "SV_Target" || ps.ret.empty() || ps.ret != "void")
-            if (writes.empty()) writes = "    ReShade_FragColor = fx_ret;\n";
+        if (writes.empty() && !ret_void)
+            writes = "    ReShade_FragColor = fx_ret;\n";
+        out += decls;
         out += call;
         out += writes;
         out += "}\n";
@@ -1556,6 +1604,10 @@ public:
 private:
     const std::vector<ParserTok>& t_;
     const Parser& p_;
+    std::map<std::size_t, std::size_t> marks_;   // token index -> out length before it
+    bool floatify_ints_ = false;                 // (the % rewrite's mod spans)
+    int bracket_depth_ = 0;                      // inside '[' ... ']': indices stay int
+    bool int_decl_ctx_ = false;                 // after an 'int' decl: its init stays int
 
     static std::string FxTypeToGlsl(const std::string& t) {
         if (t == "float" || t == "half") return "float";
@@ -1625,12 +1677,21 @@ private:
     }
 
     // the body: the systematic per-token rewrites
+    // (the % rewrite re-walks spans with integral literals float-ified: GLSL's mod is
+    //  float-only and the corpus's 'x % 289.0' carries bare '2's)
+    void EmitTokensF(std::size_t from, std::size_t to, std::string& out) {
+        const bool save = floatify_ints_;
+        floatify_ints_ = true;
+        EmitTokens(from, to, out);
+        floatify_ints_ = save;
+    }
     void EmitTokens(std::size_t from, std::size_t to, std::string& out) {
         bool need_space = false;
         std::string prev_word;
         for (std::size_t i = from; i < to && i < t_.size(); ++i) {
             const ParserTok& tok = t_[i];
             const std::string& w = tok.text;
+            marks_[i] = out.size();   // (the % rewrite truncates back to a token's start)
             // the type words -> the GLSL type words (a ctor 'float2(' -> 'vec2(')
             if (tok.kind == ParserTok::Id) {
                 std::string piece;
@@ -1642,15 +1703,159 @@ private:
                     j += 2;
                     while (j + 2 < to && t_[j + 1].text == "::") { name += "::" + t_[j + 2].text; j += 2; }
                 }
-                // the ReShade namespace helpers
-                if (name == "ReShade::BackBuffer") { piece = "ReShade_BackBuffer"; i = j; }
+                // (HLSL's scalar-second step/min/max/clamp mix: the corpus's 'step(x,
+                //  0.5)' with a vec edge - widened at the emit so the driver sees one type)
+                if (name == "step" || name == "min" || name == "max" || name == "clamp") {
+                    i = j;
+                    // scan the call: '(' ... ')', count the top-level commas, find the last
+                    // arg; a bare NUM last arg (and for clamp a third) widened to vec3(...)
+                    if (i + 1 < to && t_[i + 1].text == "(") {
+                        int depth2 = 0;
+                        std::size_t k2 = i + 1;
+                        std::size_t last_arg = i + 2;
+                        int commas = 0;
+                        while (k2 < to) {
+                            const std::string& x2 = t_[k2].text;
+                            if (x2 == "(") ++depth2;
+                            else if (x2 == ")") {
+                                --depth2;
+                                if (depth2 == 0) break;
+                            } else if (x2 == "," && depth2 == 1) { ++commas; last_arg = k2 + 1; }
+                            ++k2;
+                        }
+                        // (a two-arg step/min/max or a three-arg clamp with a NUM in the
+                        //  LAST slot and a non-num first: the widen)
+                        const int want_commas = (name == "clamp") ? 2 : 1;
+                        if (commas == want_commas && t_[last_arg].kind == ParserTok::Num &&
+                            t_[last_arg - 2].kind != ParserTok::Num) {
+                            out += (need_space ? " " : "") + name;
+                            need_space = false;
+                            for (std::size_t q = i + 1; q < last_arg; ++q) {
+                                out += t_[q].text;
+                                if (t_[q].text != " ") out += " ";
+                            }
+                            out += "vec3(";
+                            std::string num2 = t_[last_arg].text;
+                            while (!num2.empty() && (num2.back() == 'f' || num2.back() == 'F')) num2.pop_back();
+                            out += num2 + ")";
+                            for (std::size_t q = last_arg + 1; q <= k2 && q < to; ++q) out += t_[q].text;
+                            i = k2;
+                            prev_word = name;
+                            continue;
+                        }
+                    }
+                    piece = name;
+                }
+                // the BUFFER_* symbols -> the runtime uniforms (the picture's own size).
+                // THE WHOLE ID CHAIN IS ONE if/else-if: the LumeSharpen proof caught the
+                // final 'else' clobbering a rewrite set above it.
+                if (name == "BUFFER_WIDTH") piece = "__fx_pic_size.x";
+                else if (name == "BUFFER_HEIGHT") piece = "__fx_pic_size.y";
+                else if (name == "BUFFER_RCP_WIDTH") piece = "__fx_pic_texel.x";
+                else if (name == "BUFFER_RCP_HEIGHT") piece = "__fx_pic_texel.y";
+                else if (name == "ReShade::BackBuffer") { piece = "ReShade_BackBuffer"; i = j; }
                 else if (name == "ReShade::GetLinearizedDepth") { piece = "__fx_ldepth"; i = j; }
                 else if (name == "ReShade::GetCursorPosition") { piece = "__fx_cursor"; i = j; }
+                else if (name == "rsqrt") { piece = "inversesqrt"; }
+                else if (name == "ddx" || name == "ddy" || name == "frac" || name == "saturate" ||
+                         name == "lerp" || name == "rcp" || name == "mad" || name == "mul") {
+                    // (the helper functions in the preamble carry these names AS IS - the
+                    //  preamble defines saturate/lerp/rcp/mad/mul so the body reads work)
+                    piece = name;
+                }
+                else if (name == "tex2Dlod") {
+                    // tex2Dlod(s, float4(uv.x, uv.y, z, w)): the HLSL form - the 3rd
+                    // component of the coord vec4 is the LOD. Emitted as
+                    // textureLod(s, vec2(c.x, c.y), c.z or the 4th arg).
+                    // (the corpus's form: float4(uv, 0.0, 0.0) - the LOD is arg 3)
+                    i = j;
+                    if (i + 1 < to && t_[i + 1].text == "(") {
+                        // find the float4 ctor's span: '(' s ',' float4 '(' a ',' b ',' lod ...
+                        std::size_t k2 = i + 1;   // the '('
+                        int d2 = 0;
+                        std::size_t c4 = 0;
+                        // walk to the float4 token at depth 1
+                        std::size_t q2 = k2 + 1;
+                        int dd = 1;
+                        while (q2 < to) {
+                            const std::string& x2 = t_[q2].text;
+                            if (x2 == "(") ++dd;
+                            else if (x2 == ")") { --dd; if (dd == 0) break; }
+                            else if (dd == 1 && x2 == ",") { c4 = q2; break; }
+                            ++q2;
+                        }
+                        // the sampler span [k2+1, c4)
+                        // the coord: a float4 ctor at c4+1
+                        if (c4 > 0 && c4 + 1 < to && FxIsType(t_[c4 + 1].text)) {
+                            const std::string c4t = t_[c4 + 1].text;
+                            // the ctor's args: '(' a ',' b ',' c [',' d] ')'
+                            std::size_t a0 = c4 + 2;
+                            if (a0 < to && t_[a0].text == "(") ++a0;
+                            std::size_t p2 = a0;
+                            int depth3 = 1;
+                            std::vector<std::size_t> commas3;
+                            while (p2 < to) {
+                                const std::string& x3 = t_[p2].text;
+                                if (x3 == "(") ++depth3;
+                                else if (x3 == ")") { --depth3; if (depth3 == 0) break; }
+                                else if (depth3 == 1 && x3 == ",") commas3.push_back(p2);
+                                ++p2;
+                            }
+                            // (d2 unused; silence)
+                            (void)d2; (void)k2;
+                            const std::size_t end3 = p2;   // the ctor's ')'
+                            if (commas3.size() >= 2) {
+                                // float4(uv, 0.0, 0.0) - a VEC uv then two scalars (the
+                                // corpus's form) OR float4(uv.x, uv.y, lod, _) - four
+                                // scalars. Rule: 2 commas (3 args): uv = arg1, lod = arg3;
+                                // 3 commas (4 args): uv = vec2(arg1, arg2), lod = arg3.
+                                if (need_space) out += " ";
+                                out += "textureLod(";
+                                EmitTokens(k2 + 1, c4, out);   // the sampler
+                                out += ", ";
+                                if (commas3.size() >= 3) {
+                                    out += "vec2(";
+                                    EmitTokens(a0, commas3[0], out);
+                                    out += ", ";
+                                    EmitTokens(commas3[0] + 1, commas3[1], out);
+                                    out += ")";
+                                } else {
+                                    EmitTokens(a0, commas3[0], out);   // the one-arg uv
+                                }
+                                out += ", ";
+                                EmitTokensF(commas3.back() + 1, end3, out);   // the LOD (a float, '0' -> '0.0')
+                                out += ")";
+                                // the rest of the call's ')'
+                                // find the call's closing paren: after the ctor's ')'
+                                std::size_t endc = end3 + 1;
+                                if (endc < to && t_[endc].text == ")") { i = endc; need_space = false; prev_word = "textureLod"; continue; }
+                            }
+                        }
+                    }
+                    piece = "textureLod";   // (the fallback: a plain 3-arg call)
+                }
+                else if (name == "tex2D" || name == "tex2Doffset" ||
+                         name == "tex2Dfetch" || name == "tex2Dsize" || name == "tex2Dgrad" ||
+                         name == "tex2Dgather" || name == "tex2Dms" || name == "tex2Dgatheroffset" ||
+                         name == "tex2Dgatheroffsetblack") {
+                    // (the HLSL texture intrinsics -> the GLSL ones; the names by form)
+                    if (name == "tex2D" || name == "tex2Dms") piece = "texture";
+                    else if (name == "tex2Doffset") piece = "textureOffset";
+                    else if (name == "tex2Dfetch") piece = "texelFetch";
+                    else if (name == "tex2Dsize") piece = "textureSize";
+                    else if (name == "tex2Dgrad") piece = "textureGrad";
+                    else if (name == "tex2Dgather" || name == "tex2Dgatheroffset" ||
+                             name == "tex2Dgatheroffsetblack") piece = "textureGatherOffset";
+                    i = j;
+                }
                 else if (FxIsType(name)) {
                     piece = FxTypeToGlsl(name);
                     i = j;
-                    // a ctor: NO space before '(' (2.0.0's death - 'float (k)')
+                    // a ctor: NO space between the TYPE and '(' (2.0.0's death - 'float
+                    // (k)') - but the space BEFORE the type belongs: 'return vec3(' must
+                    // not glue to 'returnvec3(' (the Curves proof caught it)
                     if (i + 1 < to && t_[i + 1].text == "(") {
+                        if (need_space) out += " ";
                         out += piece;
                         need_space = false;
                         prev_word = piece;
@@ -1663,17 +1868,29 @@ private:
                     piece = FxFlat(name);
                     i = j;
                 }
+                if (piece == "int") int_decl_ctx_ = true;
                 if (need_space) out += " ";
                 out += piece;
                 need_space = true;
                 prev_word = piece;
                 continue;
             }
-            // numbers: the suffixes dropped (GLSL wants no 0.5f)
+            // numbers: the suffixes dropped (GLSL wants no 0.5f). A BARE integer in a
+            // body float-context gains '.0' - HLSL's implicit int->float conversion does
+            // not exist in GLSL ES ('vec2 * 1' was 'wrong operand types' in the proofs)
             if (tok.kind == ParserTok::Num) {
                 std::string n = w;
                 while (!n.empty() && (n.back() == 'f' || n.back() == 'F' || n.back() == 'u' || n.back() == 'U' || n.back() == 'l' || n.back() == 'L'))
                     n.pop_back();
+                const bool bare_int = n.find_first_not_of("0123456789") == std::string::npos;
+                bool keep_int = bracket_depth_ > 0 || prev_word == "." ||
+                               prev_word == "%" || int_decl_ctx_;
+                if (bare_int && w.find('x') == std::string::npos) {
+                    // a hex literal 0x.. stays as-is (a bitmask)
+                }
+                const bool floatify = bare_int && !keep_int;
+                if (floatify) n += ".0";
+                if (bare_int && int_decl_ctx_) int_decl_ctx_ = false;
                 if (need_space) out += " ";
                 out += n;
                 need_space = true;
@@ -1687,8 +1904,60 @@ private:
                 need_space = true;
                 continue;
             }
+            // (the vector ternary '(x < 0.5) ? a : b': NOT rewritten - without type
+            //  inference the scalar ternaries would break too. Curves' Formula 10 branch
+            //  is the corpus's only one; its status line says the truth.)
+
+            // the float '%': GLSL has none - 'a % b' becomes mod(a, b). The LEFT operand
+            // is already printed (the walk got here through it), so the walk truncates back
+            // to where that operand began - the out-length checkpoints taken below.
+            if (w == "%") {
+                std::size_t b0 = i;
+                int d = 0;
+                while (b0 > from) {
+                    const std::string& x = t_[b0 - 1].text;
+                    if (x == ")") ++d;
+                    else if (x == "(") {
+                        if (d == 0) break;
+                        --d;
+                    } else if (d == 0 && (x == "," || x == ";" || x == "{" || x == "}" ||
+                              x == "=" || x == "==" || x == "+" || x == "-" ||
+                              x == "*" || x == "/")) break;
+                    else if (d == 0 && (x == "return" || x == "if" || x == "else" ||
+                              x == "while" || x == "for" || x == "case" || x == "?")) break;
+                    --b0;
+                }
+                std::size_t b1 = i + 1;
+                d = 0;
+                while (b1 < to) {
+                    const std::string& x = t_[b1].text;
+                    if (x == "(") ++d;
+                    else if (x == ")") {
+                        if (d == 0) break;
+                        --d;
+                    } else if (d == 0 && (x == "," || x == ";" || x == "}" || x == "?" || x == ":")) break;
+                    ++b1;
+                }
+                // the left operand's printed start: the checkpoint taken at token b0
+                const std::size_t cut = marks_.count(b0) ? marks_[b0] : std::string::npos;
+                if (cut != std::string::npos && cut <= out.size()) out.resize(cut);
+                if (!out.empty() && (std::isalnum((unsigned char)out.back()) || out.back() == '_'))
+                    out += " ";
+                out += "mod(";
+                EmitTokensF(b0, i, out);
+                out += ", ";
+                EmitTokensF(i + 1, b1, out);
+                out += ")";
+                i = b1 - 1;
+                need_space = false;
+                continue;
+            }
+            // the bracket depth: an index inside '[' ... ']' stays int
+            if (w == "[") ++bracket_depth_;
+            else if (w == "]") { if (bracket_depth_ > 0) --bracket_depth_; }
             // punctuation: no padding around . ( ) [ ] ; , and the ctor rule's paren
             if (w == "(" || w == ")" || w == "[" || w == "]" || w == "." || w == "," || w == ";") {
+                if (w == ";") int_decl_ctx_ = false;
                 out += w;
                 need_space = (w == ";" || w == ",");
                 prev_word = w;
@@ -1870,15 +2139,59 @@ void main() {
 
 // the pass's preamble the emitter adds: the ReShade helpers, in GLSL (one block, prepended)
 constexpr const char* kFxHelpers = R"(
+// ---- the ReShade namespace's runtime side + the HLSL intrinsics GLSL lacks ----
 uniform mediump sampler2D ReShade_BackBuffer;   // the picture being shaded
 uniform vec2 __fx_pic_size;                      // BUFFER_WIDTH/HEIGHT as vec2
 uniform vec2 __fx_pic_texel;                     // their reciprocals
 uniform vec3 __fx_timer;                         // x: seconds, y: ms, z: the frame count
 uniform vec2 __fx_cursor;
-float3 __fx_ldepth(float2 uv) {                  // the depth STAND-IN: the picture's luma
-    float3 c = texture(ReShade_BackBuffer, uv).rgb;
-    return float3(dot(c, vec3(0.299, 0.587, 0.114)));
+out vec4 ReShade_FragColor;                       // the pass's target (SV_Target)
+vec3 __fx_ldepth(vec2 uv) {                      // the depth STAND-IN: the picture's luma
+    vec3 c = texture(ReShade_BackBuffer, uv).rgb;
+    return vec3(dot(c, vec3(0.299, 0.587, 0.114)));
 }
+// (the HLSL intrinsics, as true functions: GLSL has none of these forms)
+float saturate(float x) { return clamp(x, 0.0, 1.0); }
+vec2 saturate(vec2 x) { return clamp(x, vec2(0.0), vec2(1.0)); }
+vec3 saturate(vec3 x) { return clamp(x, vec3(0.0), vec3(1.0)); }
+vec4 saturate(vec4 x) { return clamp(x, vec4(0.0), vec4(1.0)); }
+float rcp(float x) { return 1.0 / x; }
+vec2 rcp(vec2 x) { return vec2(1.0) / x; }
+vec3 rcp(vec3 x) { return vec3(1.0) / x; }
+vec4 rcp(vec4 x) { return vec4(1.0) / x; }
+float lerp(float a, float b, float t) { return mix(a, b, t); }
+vec2 lerp(vec2 a, vec2 b, vec2 t) { return mix(a, b, t); }
+vec3 lerp(vec3 a, vec3 b, vec3 t) { return mix(a, b, t); }
+vec4 lerp(vec4 a, vec4 b, vec4 t) { return mix(a, b, t); }
+vec3 lerp(vec3 a, vec3 b, float t) { return mix(a, b, t); }
+vec4 lerp(vec4 a, vec4 b, float t) { return mix(a, b, t); }
+vec2 lerp(vec2 a, vec2 b, float t) { return mix(a, b, t); }
+// (the scalar-head/tail forms the corpus uses: luma -> vec3 mixes)
+vec3 lerp(float a, vec3 b, float t) { return mix(vec3(a), b, t); }
+vec3 lerp(vec3 a, float b, float t) { return mix(a, vec3(b), t); }
+vec3 lerp(float a, vec3 b, vec3 t) { return mix(vec3(a), b, t); }
+// (the vec ternary: (x < 0.5) ? a : b - the emitter rewrites this form at the token level)
+vec3 lessThanSel(vec3 x, float e, vec3 a, vec3 b) { return x.x < e && x.y < e && x.z < e ? a : b; }
+float frac(float x) { return fract(x); }
+vec2 frac(vec2 x) { return fract(x); }
+vec3 frac(vec3 x) { return fract(x); }
+vec4 frac(vec4 x) { return fract(x); }
+float ddx(float x) { return dFdx(x); }
+vec2 ddx(vec2 x) { return dFdx(x); }
+vec3 ddx(vec3 x) { return dFdx(x); }
+vec4 ddx(vec4 x) { return dFdx(x); }
+float ddy(float x) { return dFdy(x); }
+vec2 ddy(vec2 x) { return dFdy(x); }
+vec3 ddy(vec3 x) { return dFdy(x); }
+vec4 ddy(vec4 x) { return dFdy(x); }
+float mad(float a, float b, float c) { return a * b + c; }
+vec2 mad(vec2 a, vec2 b, vec2 c) { return a * b + c; }
+vec3 mad(vec3 a, vec3 b, vec3 c) { return a * b + c; }
+vec4 mad(vec4 a, vec4 b, vec4 c) { return a * b + c; }
+vec3 mul(mat3 m, vec3 v) { return v * m; }      // (HLSL's row-major: the order flips)
+vec4 mul(mat4 m, vec4 v) { return v * m; }
+vec3 mul(vec3 v, mat3 m) { return v * m; }
+vec4 mul(vec4 v, mat4 m) { return v * m; }
 )";
 
 }  // namespace
@@ -1995,13 +2308,24 @@ void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
             // the needed set: the PS + everything it calls (the emitter walks the graph)
             std::set<std::string> needed;
             for (const auto& fn : parser.functions) needed.insert(fn.name);
+            // the uniforms of THIS FILE only (the emitter declared every file's - a
+            // redefinition when two files share a name; the parse proved it)
+            std::vector<Uniform> file_uniforms;
+            for (const auto& u : g_rt.model.uniforms)
+                if (u.file == file_index) file_uniforms.push_back(u);
             // emit
             Emitter em(toks, parser);
-            std::string glsl = em.EmitFragment(*ps, needed, g_rt.model.uniforms,
+            std::string glsl = em.EmitFragment(*ps, needed, file_uniforms,
                                               parser.sources_, samplers, parser.statics_,
                                               samplers_of);
-            // the helpers prepended
-            glsl = std::string(kFxHelpers) + "\n" + glsl;
+            // the helpers inserted after the '#version'/'precision' preamble (GLSL wants
+            // the version first; the helpers are the ReShade namespace's runtime side)
+            {
+                const std::size_t at = glsl.find("precision highp int;\n");
+                if (at != std::string::npos)
+                    glsl.insert(at + std::strlen("precision highp int;\n"), std::string("\n") + kFxHelpers);
+                else glsl = std::string(kFxHelpers) + "\n" + glsl;
+            }
             // (ReShade_BackBuffer is declared in BOTH the helpers and the emitter's own
             //  sampler list when a file declares it - drop the duplicate: the emitter's
             //  never declares ReShade::BackBuffer by name, only the helpers do)

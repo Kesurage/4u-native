@@ -71,6 +71,7 @@ struct Uniform {         // one slider/check/combo of a shader file
     float minv = 0, maxv = 0, step = 0;   // 0/0/0: no range (the panel shows a plain input)
     std::vector<std::string> items;        // combo/radio (ui_items, \0-split)
     int technique = -1;       // the technique whose pass reads it (-1: the file's globals)
+    int file = -1;            // the file it was declared in (the emitter's filter)
     bool hidden = false, noreset = false;
 };
 struct Technique {       // one technique of a file

@@ -33,7 +33,14 @@ extern "C" unsigned long long SDL_GetTicks(void) { return 12345; }
 // real compiler judges, not this stub's verdict)
 GLuint glCreateShader(GLenum) { return 777; }
 void glShaderSource(GLuint, GLsizei, const GLchar* const* s, const GLint*) {
-    if (s && *s) fx_test_last_src = *s;
+    if (s && *s) {
+        fx_test_last_src = *s;
+        // the emission dump: every fragment shader the runtime builds, marked for the splitter
+        const std::string src(*s);
+        if (src.find("#version 320 es") != std::string::npos &&
+            src.find("void main()") != std::string::npos)
+            std::printf("=== PASS ===\n%s=== END ===\n", src.c_str());
+    }
 }
 void glCompileShader(GLuint) {}
 GLuint glCreateProgram(void) { return 888; }
