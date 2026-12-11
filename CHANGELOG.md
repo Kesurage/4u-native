@@ -2,6 +2,28 @@
 
 [Español más abajo](#español)
 
+## 2.1.0
+
+The release the last one promised: the ReShade FX chain now takes the real shaders, from the real packs, and loads what you bring it.
+
+- **Every bundled shader compiles clean - verified against the phone's own rules.** The whole corpus - the eight SweetFX-class shaders and the six-pass RTGI-class NGLighting suite (G-buffer, both spatial filters, the SSSR reflection ray march, the temporal filter, both tonemaps), plus the two new bundled ones below - passes a real GLSL compiler with zero errors, checked in the same strict profile the driver uses. A shader that slips through now shows the compiler's own words on its STATUS row in the settings instead of a silent black screen.
+- **New bundled shaders: Depth of Field (rewritten honest) and Tone + Vignette.** DoF by contrast-proxy - the sharp near field stays byte-for-byte, the smooth far field takes the blur, quarter-res like the app's own bloom. Tone a gentle S-curve with a grade; Vignette the lens's own falloff. Both land in your fx folder on the first run, both a technique toggle + sliders of their own.
+- **IMPORT: your own shaders, from the phone's own picker.** The ReShade page's new Import row opens the file picker over the game: a `.fx` of the format, or a `.zip` pack with `.fx` files in it (the packs' own nested folders flattened), copied into the app's fx folder and loaded at once - the FILES list shows what landed, each with its techniques and its state. The bundled files are never overwritten by an import of a different name. A pack whose shader needs its `.fxh` headers brings them too.
+- **The translator grew the last hard rules of the format**: scalar swizzles (`X.r` on a float), bool-into-float operands (`mask` in a `min`), a scalar argument widened to a vector parameter (`Tonemapper(lum(...))`), int parameters fed a bare number, declaration continuations (`vec4 Min = vec4(1e+7), Max = 0.0;`), overload sets (`InvTonemapper(float3)` beside `InvTonemapper(float)`), macros at a line start, component-wise bvec logic. Each rule was forced by a real shader's real compile error, each proven by re-judging the whole corpus.
+- **A real bug the new whole-tree check caught and killed**: the ReShade page's status rows were written to a field that did not exist - three sites, never compiled before this check, fixed.
+- **Behind the scenes, the same three promises**: the chain runs once per game frame, on the internal picture before the upscaler; off costs nothing; every format it reads is the documented ReShadeFX one, no ReShade shader copied (those licences forbid it - the bundled ones are written fresh for this port).
+
+## Espanol (2.1.0)
+
+La version que la anterior prometio: la cadena ReShade FX ahora toma los sombreados de verdad, de los paquetes de verdad, y carga lo que le traigas.
+
+- **Cada sombreado incluido compila limpio - verificado con las reglas del propio telefono.** El corpus entero - los ocho sombreados tipo SweetFX y la suite NGLighting de seis pases (G-buffer, ambos filtros espaciales, la marcha de rayos SSSR, el filtro temporal, ambos tonemaps), mas los dos nuevos de abajo - pasa un compilador GLSL real con cero errores, en el mismo perfil estricto del driver. Un sombreado que se escape ahora muestra las palabras del compilador en su fila de ESTADO en los ajustes, no una pantalla negra en silencio.
+- **Sombreados incluidos nuevos: Profundidad de campo (reescrita honesta) y Tono + Vineta.** DoF por contraste - el campo cercano y nitido queda byte a byte, el campo liso lejos toma el desenfoque, a un cuarto de resolucion como el bloom propio. Tono una curva S suave con un grado; Vineta el propio fallo de la lente. Ambos quedan en tu carpeta fx al primer arranque, cada uno su interruptor y sus controles.
+- **IMPORTAR: tus propios sombreados, desde el selector del telefono.** La nueva fila Importar de la pagina ReShade abre el selector sobre el juego: un `.fx` del formato, o un paquete `.zip` con archivos `.fx` dentro (las carpetas anidadas de los paquetes se aplanan), copiado a la carpeta fx de la app y cargado al momento - la lista de ARCHIVOS muestra lo que llego, cada uno con sus tecnicas y su estado. Los incluidos nunca se sobreescriben con una importacion de otro nombre. Un paquete cuyo sombreado necesita sus cabeceras `.fxh` las trae tambien.
+- **El traductor gano las ultimas reglas duras del formato**: swizzles de escalares (`X.r` en un float), operandos bool-entre-float (`mask` en un `min`), un argumento escalar ensanchado a un parametro vector (`Tonemapper(lum(...))`), parametros int con un numero pelado, continuaciones de declaracion (`vec4 Min = vec4(1e+7), Max = 0.0;`), conjuntos de sobrecarga, macros al inicio de linea, logica bvec componente a componente. Cada regla la forzo un error real de un sombreado real, cada una probada volviendo a juzgar el corpus entero.
+- **Un error real que la nueva comprobacion del arbol completo cazo y mato**: las filas de estado de la pagina ReShade escribian un campo que no existia - tres puntos, nunca compilados antes de esta comprobacion, corregidos.
+- **Detras de escena, las mismas tres promesas**: la cadena corre una vez por frame del juego, en la imagen interna antes del escalador; apagada no cuesta nada; todo lo que lee es el formato ReShadeFX documentado, sin copiar sombreado de ReShade (esas licencias lo proiben - los incluidos se escriben frescos para este puerto).
+
 ## 2.0.0-g100
 
 You said it plainly: "Did not work. Remove whatever garbage that is, instead port ReShade itself." Done exactly - both halves.
