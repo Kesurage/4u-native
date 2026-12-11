@@ -457,12 +457,14 @@ private:
         if (depth > 32) { Say(file_ + ": the macros expand too far (a loop?)"); return; }
         for (std::size_t i = 0; i < in.size(); ++i) {
             const PpTok& tok = in[i];
-            if (tok.kind != PpTok::Id || tok.nl) {
-                // (an identifier at a line start could be a directive - but a directive in a
-                // macro body is not legal ReShadeFX; streamed as text)
+            if (tok.kind != PpTok::Id) {
                 out.push_back(tok);
                 continue;
             }
+            // (an Id at a line start still expands: a directive would begin with '#',
+            //  and the directive lines were consumed by the walk before this piece - the
+            //  old '|| tok.nl' skip left 'MBSDThreshold);' at its line start raw and the
+            //  driver saw an undeclared identifier - the TemporalFilter proof)
             const std::string& name = tok.text;
             if (name == blue) { out.push_back(tok); continue; }   // (blue paint)
             const PpMacro* m = nullptr;
@@ -1849,6 +1851,160 @@ private:
                     j += 2;
                     while (j + 2 < to && t_[j + 1].text == "::") { name += "::" + t_[j + 2].text; j += 2; }
                 }
+                // a BOOL-TYPED name in a NUMERIC operand slot: 'min(1.0 - outbound.r,
+                // mask)' and 'HistoryLength *= mask' - HLSL bools auto-convert to float;
+                // GLSL needs float(name). Fires when the prev token is an operator/comma
+                // and the next is ')' ';' or another operator (a bool CONTEXT like
+                // 'if(mask)' or 'mask &&' does not match this shape).
+                {
+                    const std::string name = w;   // (the Id branch's own 'name' is scoped there)
+                    if (name.size() && !FxIsType(name) && !p_.HasFunction(name) &&
+                        bool_wrap_open_.empty() && !pending_bool_wrap_ && !in_for_head_) {
+                    const std::string* bt2 = TypeOf(name);
+                    if (bt2 != nullptr && *bt2 == "bool" &&
+                        i > from && i + 1 < to) {
+                        const std::string& pv = t_[i - 1].text;
+                        const std::string& nx = t_[i + 1].text;
+                        // (NO '(' here: 'if(boolname)' is a CONDITION, not a numeric
+                        //  slot - the Deband proof wrapped enable_weber and the if
+                        //  broke. The if-conditions pass through fx_truthy instead.)
+                        static const std::set<std::string> kNumOps = {
+                            "+", "-", "*", "/", "%", ",", "*=", "+=", "-=", "/="};
+                        bool prev_op = kNumOps.count(pv) > 0;
+                        // a MATH '(' opens a numeric slot too ('wsum += (mask * w)') -
+                        // but an if/while condition's '(' does NOT: check the word before
+                        // the paren ('if'/'while'/'for' -> a condition; else arithmetic)
+                        if (!prev_op && pv == "(" && i >= 2) {
+                            const std::string& gp = t_[i - 2].text;
+                            if (gp != "if" && gp != "while" && gp != "for" && gp != "!")
+                                prev_op = true;
+                        }
+                        const bool next_end = nx == ")" || nx == ";" || nx == "," ||
+                                              kNumOps.count(nx) > 0;
+                        if (prev_op && next_end) {
+                            if (need_space) out += " ";
+                            out += "float(" + FxFlat(name) + ")";
+                            need_space = true;
+                            prev_word = ")";
+                            continue;
+                        }
+                    }
+                    }
+                }
+
+                // the INT-PARAM ARG of a file-function call: 'AdaptiveBox(0, ...)'
+                // with 'in int size' - the bare Num was floatified and no overload
+                // matched (the Tonemap proof). The lone Num arg wraps int(...) per the
+                // callee's param table.
+                if (j + 1 < to && t_[j + 1].text == "(" && name.find("::") == std::string::npos) {
+                    const FxFunction* fn6 = nullptr;
+                    for (const auto& f6 : p_.functions)
+                        if (f6.name == name && !f6.params.empty()) { fn6 = &f6; break; }
+                    if (fn6 != nullptr) {
+                        // walk the args, tracking the top-level commas
+                        std::size_t a6 = j + 2;
+                        int d6 = 1;
+                        int argn = 0;
+                        while (a6 < to) {
+                            const std::string& x6 = t_[a6].text;
+                            if (x6 == "(") ++d6;
+                            else if (x6 == ")") { --d6; if (d6 == 0) break; }
+                            else if (d6 == 1 && x6 == ",") ++argn;
+                            ++a6;
+                        }
+                        (void)argn;
+                        // single-pass: only the FIRST arg as a lone Num with an int param
+                        if (fn6->params[0].type == "int" && j + 4 < to &&
+                            t_[j + 2].kind == ParserTok::Num && t_[j + 3].text == ",") {
+                            std::string n6 = t_[j + 2].text;
+                            if (n6.find_first_not_of("0123456789") == std::string::npos) {
+                                if (need_space) out += " ";
+                                out += name + "(int(" + n6 + ")";
+                                i = j + 2;   // (the for's ++i -> the ',')
+                                need_space = false;
+                                prev_word = ")";
+                                continue;
+                            }
+                        }
+                    }
+                }
+                // the ONE-ARG CALL to a file function whose param is a VECTOR, the
+                // arg scalar: 'Tonemapper(lum(color.rgb))' - HLSL widens the float arg
+                // to the float3 param; GLSL needs vec3(...). The .x read after it then
+                // stays legal too (a vec3 result). (the Tonemap proof)
+                if (j + 1 < to && t_[j + 1].text == "(" && name.find("::") == std::string::npos) {
+                    const FxFunction* fn5 = nullptr;
+                    bool has_scalar_overload = false;
+                    for (const auto& f5 : p_.functions) {
+                        if (f5.name != name) continue;
+                        // (an OVERLOAD SET: 'float InvTonemapper(float)' beside the
+                        //  float3 one - the scalar arg belongs to the SCALAR overload
+                        //  and must not widen - the SSSR proof caught
+                        //  'InvTonemapper((GI)?1:Roughness)' widened to vec3)
+                        if (f5.params.size() == 1 && !f5.params[0].array &&
+                            (f5.params[0].type == "float" || f5.params[0].type == "int" ||
+                             f5.params[0].type == "uint" || f5.params[0].type == "bool"))
+                            has_scalar_overload = true;
+                        if (fn5 == nullptr && f5.params.size() == 1) fn5 = &f5;
+                    }
+                    if (!has_scalar_overload && fn5 != nullptr && fn5->params.size() == 1 &&
+                        !fn5->params[0].array && !fn5->params[0].out_ &&
+                        (fn5->params[0].type == "float2" || fn5->params[0].type == "float3" ||
+                         fn5->params[0].type == "float4")) {
+                        std::size_t a5 = j + 2;
+                        int d5 = 1;
+                        bool comma5 = false;
+                        while (a5 < to) {
+                            const std::string& x5 = t_[a5].text;
+                            if (x5 == "(") ++d5;
+                            else if (x5 == ")") { --d5; if (d5 == 0) break; }
+                            else if (d5 == 1 && x5 == ",") { comma5 = true; break; }
+                            ++a5;
+                        }
+                        bool all_s5 = !comma5 && a5 > j + 2;
+                        for (std::size_t q5 = j + 2; q5 < a5 && all_s5; ++q5) {
+                            const ParserTok& t5 = t_[q5];
+                            if (t5.kind == ParserTok::Id) {
+                                if (FxIsType(t5.text) && t5.text != "float" && t5.text != "int" &&
+                                    t5.text != "uint" && t5.text != "bool") all_s5 = false;
+                                else if (t5.text == "texture" || t5.text == "textureLod" ||
+                                         t5.text == "tex2D" || t5.text == "tex2Dlod") all_s5 = false;
+                                else if (q5 + 1 < a5 && t_[q5 + 1].text == "(") {
+                                    // a CALL: skip its WHOLE group - the type is the
+                                    // return, and the vec-typed ARGS inside ('color' in
+                                    // 'lum(color.rgb)') say nothing about the result
+                                    int dd6 = 0;
+                                    std::size_t e6 = q5 + 1;
+                                    while (e6 < a5) {
+                                        if (t_[e6].text == "(") ++dd6;
+                                        else if (t_[e6].text == ")") { --dd6; if (dd6 == 0) break; }
+                                        ++e6;
+                                    }
+                                    q5 = e6;
+                                } else {
+                                    const std::string* st5 = TypeOf(t5.text);
+                                    const bool swz5 = q5 + 2 < a5 && t_[q5 + 1].text == "." &&
+                                        t_[q5 + 2].text.size() == 1;
+                                    if (st5 && st5->rfind("vec", 0) == 0 && !swz5) all_s5 = false;
+                                }
+                            }
+                            if (t5.text == "." && q5 + 1 < a5 && t_[q5 + 1].text.size() > 1 &&
+                                t_[q5 + 1].text.find_first_not_of("xyzwrgba") == std::string::npos)
+                                all_s5 = false;
+                        }
+                        if (all_s5) {
+                            const std::string vt5 = FxTypeToGlsl(fn5->params[0].type);
+                            if (need_space) out += " ";
+                            out += name + "(" + vt5 + "(";
+                            Nested(j + 2, a5, out);
+                            out += "))";
+                            i = a5;
+                            need_space = false;
+                            prev_word = ")";
+                            continue;
+                        }
+                    }
+                }
                 // (the step/min/max/clamp scalar-second widen is WITHDRAWN: it widened scalar calls too
 //  - NGLighting's 'max(T, 0.0001)' became 'max(float, vec3)'. The corpus's true
 //  scalar-second vec forms are Curves' alone; the helpers carry what GLSL accepts raw.)
@@ -1863,9 +2019,6 @@ private:
                 // the WHOLE bracket content is this one name: '[' name ']'
                 const bool lone = i + 1 < to && t_[i + 1].text == "]" &&
                 i > from && t_[i - 1].text == "[";
-                if (name == "UI_QUALITY_PRESET")
-                    fprintf(stderr, "[idx2] ty=%s lone=%d depth=%d\n",
-                            (it3 ? it3->c_str() : "<none>"), (int)lone, bracket_depth_);
                 if (it3 != nullptr && (*it3 == "float" || *it3 == "int") && lone) {
                 if (need_space) out += " ";
                 out += "int(" + FxFlat(name) + ")";
@@ -2384,12 +2537,24 @@ private:
                     // the DECL CONTINUATION: 'vec4 Min = 1e+7, Max = 0;' - the names after
                     // the commas share the type (NGLighting's AdaptiveBox proof)
                     {
-                        std::size_t c9 = i + 3;   // past 'TYPE name'
+                        std::size_t c9 = i + 2;   // at the decl's own '='
                         while (c9 + 3 < to) {
-                            // at '=' scan to the ',' at depth 0; then Id Id
+                            // from the '=' scan to the ',' at depth 0; then Id Id.
+                            // (the balanced parens SKIPPED: 'Min = vec4(1e+7), Max =
+                            // 0;' stopped at the ctor's ')' - and the walk STARTED one
+                            // token too late and never saw the '=' at all - both fixed)
                             if (t_[c9].text == "=") {
-                                while (c9 < to && t_[c9].text != "," &&
-                                       !(t_[c9].text == ";" || t_[c9].text == ")")) ++c9;
+                                int bal9 = 0;
+                                while (c9 < to) {
+                                    const std::string& x9 = t_[c9].text;
+                                    if (x9 == "(") ++bal9;
+                                    else if (x9 == ")") {
+                                        if (bal9 == 0) break;
+                                        --bal9;
+                                    }
+                                    else if (bal9 == 0 && (x9 == "," || x9 == ";")) break;
+                                    ++c9;
+                                }
                                 if (c9 + 3 < to && t_[c9].text == "," &&
                                     t_[c9 + 1].kind == ParserTok::Id &&
                                     (t_[c9 + 2].text == "=" || t_[c9 + 2].text == ";")) {
@@ -2602,6 +2767,34 @@ private:
                         t_[i + 2].text == ";";
                     const bool bool_scalar_init = lt == "bool" && i + 2 < to &&
                         t_[i + 1].kind == ParserTok::Num && t_[i + 2].text == ";";
+                    // a BOOL assigned a FLOAT-VALUED CALL: 'mask = min(1 - outbound.r,
+                    // mask);' - HLSL converts the float to its truth; GLSL needs the
+                    // fx_truthy wrap (the TemporalFilter proof). min/max/clamp/step/
+                    // saturate/lerp/dot/length - the float-returning set.
+                    if (lt == "bool" && i + 1 < to && t_[i + 1].kind == ParserTok::Id &&
+                        (t_[i + 1].text == "min" || t_[i + 1].text == "max" ||
+                         t_[i + 1].text == "clamp" || t_[i + 1].text == "step" ||
+                         t_[i + 1].text == "saturate" || t_[i + 1].text == "lerp" ||
+                         t_[i + 1].text == "dot" || t_[i + 1].text == "length") &&
+                        i + 2 < to && t_[i + 2].text == "(") {
+                        std::size_t r9 = i + 3;
+                        int d9 = 1;
+                        while (r9 < to) {
+                            const std::string& x9 = t_[r9].text;
+                            if (x9 == "(") ++d9;
+                            else if (x9 == ")") { --d9; if (d9 == 0) break; }
+                            ++r9;
+                        }
+                        out += "= fx_truthy(";
+                        Nested(i + 1, r9 + 1, out);
+                        out += ");";
+                        // (the ';' emitted HERE: the for's own ++i runs on every
+                        //  continue, so i must NOT advance past it - an earlier
+                        //  i = r9 + 1 skipped the ';' and glued the next statement)
+                        i = r9 + 1;
+                        need_space = true;
+                        continue;
+                    }
                     if (bool_scalar_init) {
                         // a BOOL assigned a NUMBER ('mask = 0;' - HLSL's nonzero-is-true,
                         // the TemporalFilter proof). Emit the truthy.
@@ -2733,7 +2926,13 @@ private:
                 std::string lhs_name;
                 while (lhs_tok > from) {
                     const std::string& x7 = t_[lhs_tok - 1].text;
-                    if (t_[lhs_tok - 1].kind == ParserTok::Id) { lhs_name = x7; break; }
+                    if (t_[lhs_tok - 1].kind == ParserTok::Id) {
+                        // (an INDEXED name: 'offset [i] +=' - the Id inside the brackets
+                        //  is the INDEX, not the LHS; keep walking to the array's name)
+                        if (lhs_tok - 2 > from && t_[lhs_tok - 2].text == "[") { --lhs_tok; continue; }
+                        lhs_name = x7;
+                        break;
+                    }
                     if (x7 == "." || x7 == "]" || x7 == "[") { --lhs_tok; continue; }
                     break;
                 }
@@ -2978,6 +3177,26 @@ private:
                         last_decl_.count = cnt.empty() ? "4" : cnt;
                         last_decl_.array = true;
                     }
+                }
+            }
+            // the SWIZZLE ON A SCALAR: 'HistoryLength.r' where HistoryLength is a
+            // float out-param - HLSL swizzles scalars (s.xy = s); GLSL rejects ('scalar
+            // swizzle not supported', the TemporalFilter proof). A PROVEN-scalar Id's
+            // '.xx' pair drops entirely; a lone '.x' also drops.
+            if (w == "." && i > from && i + 1 < to && t_[i - 1].kind == ParserTok::Id &&
+                t_[i + 1].kind == ParserTok::Id && !FxIsType(t_[i - 1].text) &&
+                !p_.HasFunction(t_[i - 1].text)) {
+                const std::string* st2 = TypeOf(t_[i - 1].text);
+                const bool member_like = t_[i + 1].text.size() <= 4 &&
+                    t_[i + 1].text.find_first_not_of("xyzwrgba") == std::string::npos;
+                if (st2 != nullptr && (*st2 == "float" || *st2 == "int" ||
+                                       *st2 == "bool" || *st2 == "uint") && member_like) {
+                    // (drop the '.' + the swizzle: the scalar reads as itself. The mark
+                    //  of the '.' already printed? No - we are AT '.', nothing printed.)
+                    ++i;
+                    need_space = false;
+                    prev_word = t_[i].text;
+                    continue;
                 }
             }
             // punctuation: no padding around . ( ) [ ] ; , and the ctor rule's paren
