@@ -263,6 +263,19 @@ bool content_cheat_to_code_mod(size_t index, std::string* name, std::string* err
     return true;
 }
 
+void content_fx_import() {
+    if (g_user.empty()) return;
+    unlink((g_user + "/fx/import_result.txt").c_str());
+    app_call_activity("showFxImport");
+}
+
+ContentImport content_fx_import_result() {
+    ContentImport r = ReadOutcome(g_user + "/fx/import_result.txt");
+    if (r.done && !r.ok)
+        Log("fx import failed: %s (%s)", r.error.c_str(), r.detail.c_str());
+    return r;
+}
+
 void content_cheats_import() {
     if (g_user.empty()) return;
     unlink((CheatsDir() + "/import_result.txt").c_str());

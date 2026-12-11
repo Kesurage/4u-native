@@ -467,6 +467,13 @@ public class GameActivity extends SDLActivity {
     /** Settings -> Cheats -> Import cheats (app_native/content.cpp): ImportActivity, over the game. */
     public static void showCheatImport() { showImport(ImportActivity.CHEATS); }
 
+    /** Settings -> Graphics & Audio -> ReShade FX -> Import a shader (app_native/settings_panel.cpp's ReShade page):
+     * FxImportActivity, over the game: a .fx or a .zip pack lands in the user folder's fx/, the runtime's own shaders. */
+    public static void showFxImport() {
+        SDLActivity activity = mSingleton;
+        if (activity != null) activity.startActivity(new Intent(activity, FxImportActivity.class));
+    }
+
     /** The layout editor's Picture -> Add pictures (app_native/touch.cpp img_tap): the buttons' own pictures. */
     public static void importPictures() {
         SDLActivity activity = mSingleton;

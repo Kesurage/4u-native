@@ -4012,6 +4012,39 @@ void rows_graphics_reshade(std::vector<Row>& r) {
         "la imagen, una vez por frame del juego; el desenfoque corre a un cuarto de la "
         "imagen, el mismo truco que el bloom propio de la app. Si el FPS baja mas de lo que "
         "quieres, apaga una tecnica; ninguna hace falta para jugar.");
+    // (2.1.0) IMPORT a shader: the picker over the game (FxImportActivity), the file lands
+    // in the user folder's fx/, and what it says is read back here when the game returns.
+    {
+        const ContentImport in = content_fx_import_result();   // (read once: the file's gone)
+        if (in.done) {
+            Row res;
+            res.id = "fx_import_result";
+            res.title = in.ok ? en_es("Imported: ", "Importado: ") + in.name
+                              : en_es("Import failed: ", "Fallo al importar: ") +
+                                    (in.error.empty() ? in.detail : in.error);
+            res.cold = true;
+            r.push_back(std::move(res));
+        }
+    }
+    action(r, "fx_import", en_es("Import a shader...", "Importar un sombreado..."), [] {
+        content_fx_import();
+    });
+    r.back().help = en_es(
+        "The phone's file picker, over the game: a .fx shader of the format this runtime "
+        "reads, or a .zip pack with .fx files in it, copied into the app's fx folder and "
+        "loaded at once - the FILES list below shows what landed, each with its own "
+        "techniques and its own state. A shader that fails to compile shows its reason "
+        "in its STATUS row; nothing else is touched. The bundled files are never "
+        "overwritten by an import of a different name; an import of the same name "
+        "replaces it (delete the file and import again to bring the bundle back).",
+        "El selector de archivos del telefono, sobre el juego: un sombreado .fx del "
+        "formato que este runtime lee, o un paquete .zip con archivos .fx dentro, "
+        "copiado a la carpeta fx de la app y cargado al momento - la lista de ARCHIVOS "
+        "de abajo muestra lo que llego, cada uno con sus tecnicas y su estado. Un "
+        "sombrado que falla al compilar muestra su razon en su fila de ESTADO; nada "
+        "mas se toca. Los archivos incluidos nunca se sobreescriben con una importacion "
+        "de otro nombre; una importacion del mismo nombre lo reemplaza (borra el archivo "
+        "e importa de nuevo para traer el incluido).");
     const auto& techs = reshade_fx::Get().techniques;   // (the 2.1.0 API: Get(), not the old tables)
     const auto& unis = reshade_fx::Get().uniforms;
     int val_i = 0;
