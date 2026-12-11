@@ -133,6 +133,9 @@ std::string PpText(const std::vector<PpTok>& t, std::size_t from, std::size_t to
     return s;
 }
 
+// (the type-word table, shared: declared here, defined once below the Parser)
+bool FxIsType(const std::string& w);
+
 struct PpMacro {
     std::vector<std::string> params;
     bool variadic = false;
@@ -164,9 +167,24 @@ public:
         hidden_["BUFFER_RCP_HEIGHT"] = Body("(1.0 / BUFFER_HEIGHT)");
     }
 
-    // run one file to fully-preprocessed text (the #includes inlined)
+    // run one file to fully-preprocessed TOKENS (the #includes spliced in place - the
+    // directive handling happens in this stream, never re-lexed from text)
+    std::vector<PpTok> RunTokens(const std::string& file, const std::string& src, int depth = 0) {
+        return RunStream(file, src, depth);
+    }
+    // (the parser runs on THESE - a text render would glue numbers to parens and re-split
+    //  the tokens the preprocessor already got right)
     std::string Run(const std::string& file, const std::string& src, int depth = 0) {
-        if (depth > 16) { Say(file + ": the includes nest too deep (a loop?)"); return ""; }
+        const std::vector<PpTok> out = RunStream(file, src, depth);
+        std::string text;
+        for (const auto& tok : out) {
+            if (!text.empty()) text += ' ';
+            text += tok.text;
+        }
+        return text;
+    }
+    std::vector<PpTok> RunStream(const std::string& file, const std::string& src, int depth = 0) {
+        if (depth > 16) { Say(file + ": the includes nest too deep (a loop?)"); return {}; }
         file_ = file;
         std::vector<PpTok> t = PpLex(src);
         std::vector<PpTok> out;
@@ -174,8 +192,14 @@ public:
         std::vector<Cond> conds;
         const auto active = [&]() { return conds.empty() || conds.back().active; };
         std::size_t pos = 0;
-        while (pos < t.size()) {
-            const bool line_start = pos == 0 || t[pos - 1].nl;
+        while (pos < t.size() || !include_stream_.empty()) {
+            // (an #include's tokens splice here: the included text continues the stream)
+            if (pos >= t.size() && !include_stream_.empty()) {
+                t.insert(t.begin() + pos, include_stream_.begin(), include_stream_.end());
+                include_stream_.clear();
+                continue;
+            }
+            const bool line_start = pos == 0 || t[pos].nl;   // (the LEXER sets nl on the token AFTER the newline: the directive itself)
             if (t[pos].kind == PpTok::Punct && t[pos].text == "#" && line_start) {
                 ++pos;
                 const std::size_t d0 = pos;
@@ -240,25 +264,37 @@ public:
                 continue;
             }
             if (active()) {
+                // the DECLARATION-NAME RULE: an identifier right after a decl keyword
+                // ('uniform', 'static', 'texture', 'sampler', 'technique') or a type word
+                // is a NAME, not a macro use - the corpus's own '#define AspectRatio' at
+                // the top of a configs file must not rewrite the static's name later in
+                // the file when the single-pass C order would not have it there yet.
                 std::vector<PpTok> piece(t.begin() + pos, t.begin() + pos + 1);
                 std::vector<PpTok> ex;
-                Expand(piece, ex, 0, "");
-                for (auto& x : ex) {
-                    x.nl = x.nl || t[pos].nl;
-                    out.push_back(x);
+                static const std::set<std::string> kDeclWords = {"uniform", "static", "texture",
+                    "sampler", "sampler2D", "technique", "struct", "namespace"};
+                bool prev_is_decl = false;
+                if (!out.empty() && out.back().kind == PpTok::Id) {
+                    const std::string& p = out.back().text;
+                    if (kDeclWords.count(p) || FxIsType(p)) prev_is_decl = true;
+                }
+                if (prev_is_decl && piece[0].kind == PpTok::Id) {
+                    // (the ';' after a static's init also lands here - only the FIRST id
+                    //  after the decl word is the name; the '=' init expands normally
+                    //  because it follows the NAME, not a decl word)
+                    out.push_back(piece[0]);
+                } else {
+                    Expand(piece, ex, 0, "");
+                    for (auto& x : ex) {
+                        x.nl = x.nl || t[pos].nl;
+                        out.push_back(x);
+                    }
                 }
             }
             ++pos;
         }
         if (!conds.empty()) Say(file_ + ": an #if with no #endif");
-        std::string text;
-        for (const auto& tok : out) {
-            if (tok.nl && !text.empty() && text.back() != '\n') text += '\n';
-            if (!tok.nl && !text.empty() && text.back() != ' ' && text.back() != '\n') text += ' ';
-            text += tok.text;
-            text += ' ';   // (a boundary after every token: the parser re-lexes)
-        }
-        return text;
+        return out;
     }
 
     std::map<std::string, PpMacro> macros;   // the file's own #defines (the panel may show them)
@@ -362,23 +398,24 @@ private:
         const std::string src = Read(path);
         if (src.empty()) return;
         // the child preprocessor: the tables and state SHARED (a #define crosses includes)
-        Preprocessor sub(log_, dirs_);
+                Preprocessor sub(log_, dirs_);
         sub.hidden_ = hidden_;
         sub.macros = macros;
         sub.once_ = once_;
         sub.stack_ = stack_;
         sub.stack_.push_back(path);
-        sub.SetBufferSize(w_, h_);
-        const std::string text = sub.Run(name, src, depth + 1);
+        sub.SetBufferSize(0, 0);
+        // the included file's TOKENS splice in place - no text, no re-lex, so a directive
+        // at the include's first line is still a directive (the bug the probe exposed)
+        const std::vector<PpTok> inc_toks = sub.RunStream(name, src, depth + 1);
         hidden_ = sub.hidden_;
         macros = sub.macros;
         once_ = sub.once_;
-        // the included text re-lexes into THIS stream (the simplest true inlining)
-        std::vector<PpTok> t = PpLex(text);
-        for (auto& tok : t) out_queue_.push_back(tok);
+        stack_ = sub.stack_;
+        include_stream_.insert(include_stream_.end(), inc_toks.begin(), inc_toks.end());
     }
 
-    std::vector<PpTok> out_queue_;   // the included files' tokens, before the main stream
+    std::vector<PpTok> include_stream_;   // the included file's tokens, spliced at the directive
 
     // ---- the expansion
     void Expand(const std::vector<PpTok>& in, std::vector<PpTok>& out, int depth,
@@ -506,8 +543,112 @@ private:
         body = out;
     }
 
-    // ---- #if expression evaluation (a tiny constant folder over the token list)
-    bool Eval(const std::vector<PpTok>& line, std::size_t from, std::size_t to, int depth);
+    // ---- #if expression evaluation: defined()/exists()/names -> 0/1, the C operator
+    // precedence, integer math (the body: the precedence climbing below)
+    bool Eval(const std::vector<PpTok>& line, std::size_t from, std::size_t to, int depth) {
+        struct V { int64_t v = 0; bool is_op = false; std::string op; };
+        std::vector<V> vals;
+        for (std::size_t k = from; k < to && k < line.size();) {
+            const PpTok& t = line[k];
+            if (t.kind == PpTok::Id && t.text == "defined") {
+                ++k;
+                std::string name;
+                if (k < line.size() && line[k].text == "(") {
+                    ++k;
+                    if (k < line.size() && line[k].kind == PpTok::Id) name = line[k++].text;
+                    if (k < line.size() && line[k].text == ")") ++k;
+                } else if (k < line.size() && line[k].kind == PpTok::Id) name = line[k++].text;
+                const bool has = macros.count(name) || hidden_.count(name);
+                vals.push_back({has ? 1 : 0, false, ""});
+                continue;
+            }
+            if (t.kind == PpTok::Id && t.text == "exists") {
+                ++k;
+                if (k < line.size() && line[k].text == "(") {
+                    ++k;
+                    std::string f;
+                    if (k < line.size() && line[k].kind == PpTok::Str) f = line[k++].text;
+                    if (k < line.size() && line[k].text == ")") ++k;
+                    vals.push_back({FindFile(f).empty() ? 0 : 1, false, ""});
+                } else vals.push_back({0, false, ""});
+                continue;
+            }
+            if (t.kind == PpTok::Id) {
+                const PpMacro* m = nullptr;
+                if (Find(t.text, m) && !m->body.empty()) {
+                    std::vector<PpTok> ex;
+                    Expand(m->body, ex, depth + 1, t.text);
+                    int64_t v = 0;
+                    for (const auto& x : ex)
+                        if (x.kind == PpTok::Num) { v = std::strtoll(x.text.c_str(), nullptr, 0); break; }
+                    vals.push_back({v, false, ""});
+                } else vals.push_back({0, false, ""});
+                ++k;
+                continue;
+            }
+            if (t.kind == PpTok::Num) {
+                vals.push_back({(int64_t)std::strtoll(t.text.c_str(), nullptr, 0), false, ""});
+                ++k;
+                continue;
+            }
+            vals.push_back({0, true, t.text});
+            ++k;
+        }
+        static const char* kPrec[][4] = {{"||"}, {"&&"}, {"|"}, {"^"}, {"&"},
+                                         {"==", "!="}, {"<", ">", "<=", ">="},
+                                         {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"}};
+        std::function<int64_t(std::size_t&, int)> flat = [&](std::size_t& k, int level) -> int64_t {
+            std::function<int64_t()> prim;
+            prim = [&]() -> int64_t {
+                if (k >= vals.size()) return 0;
+                if (!vals[k].is_op) return vals[k++].v;
+                const std::string& x = vals[k].op;
+                if (x == "!") { ++k; return prim() == 0 ? 1 : 0; }
+                if (x == "-") { ++k; return -prim(); }
+                if (x == "~") { ++k; return ~prim(); }
+                if (x == "(") {
+                    ++k;
+                    const int64_t r = flat(k, 0);
+                    if (k < vals.size() && vals[k].is_op && vals[k].op == ")") ++k;
+                    return r;
+                }
+                ++k;
+                return 0;
+            };
+            if (level >= 10) return prim();
+            int64_t l = flat(k, level + 1);
+            while (k < vals.size() && vals[k].is_op) {
+                const std::string& op = vals[k].op;
+                bool match = false;
+                for (int q = 0; q < 4 && kPrec[level][q]; ++q)
+                    if (op == kPrec[level][q]) { match = true; break; }
+                if (!match) break;
+                ++k;
+                const int64_t r = flat(k, level + 1);
+                if (op == "||") l = (l || r) ? 1 : 0;
+                else if (op == "&&") l = (l && r) ? 1 : 0;
+                else if (op == "|") l |= r;
+                else if (op == "^") l ^= r;
+                else if (op == "&") l &= r;
+                else if (op == "==") l = l == r ? 1 : 0;
+                else if (op == "!=") l = l != r ? 1 : 0;
+                else if (op == "<=") l = l <= r ? 1 : 0;
+                else if (op == ">=") l = l >= r ? 1 : 0;
+                else if (op == "<") l = l < r ? 1 : 0;
+                else if (op == ">") l = l > r ? 1 : 0;
+                else if (op == "<<") l <<= r;
+                else if (op == ">>") l >>= r;
+                else if (op == "+") l += r;
+                else if (op == "-") l -= r;
+                else if (op == "*") l *= r;
+                else if (op == "/") l = r != 0 ? l / r : 0;
+                else if (op == "%") l = r != 0 ? l % r : 0;
+            }
+            return l;
+        };
+        std::size_t k0 = 0;
+        return flat(k0, 0) != 0;
+    }
 };
 
 }  // namespace
@@ -640,6 +781,9 @@ struct FxTexture {
     std::string width = "BUFFER_WIDTH", height = "BUFFER_HEIGHT";   // annotation texts (literal or macro)
     std::string format = "RGBA8";
     int mips = 1;
+    bool back_buffer = false;    // 'texture X : COLOR;' - the picture itself, bound read-only
+    bool depth_stand_in = false; // 'texture X : DEPTH;' - the depth stand-in (no depth buffer:
+                                 // the picture itself; the technique's status line says it)
 };
 struct FxSampler {
     std::string name;
@@ -659,9 +803,10 @@ struct FxTechniqueAst {
 
 // the type-word table (the emitter's and the parser's shared one)
 bool FxIsType(const std::string& w) {
-    static const std::set<std::string> kT = {"bool", "int", "uint", "float", "half", "double",
-        "float2", "float3", "float4", "int2", "int3", "int4", "bool2", "bool3", "bool4",
-        "half2", "half3", "half4", "float2x2", "float3x3", "float4x4", "vector", "matrix"};
+    static const std::set<std::string> kT = {"void", "bool", "int", "uint", "float", "half",
+        "double", "float2", "float3", "float4", "int2", "int3", "int4", "bool2", "bool3",
+        "bool4", "half2", "half3", "half4", "float2x2", "float3x3", "float4x4", "vector",
+        "matrix"};
     return kT.count(w) > 0;
 }
 
@@ -686,8 +831,14 @@ public:
                      IsTypeWord(w) || t_[pos_].kind == ParserTok::Num ||
                      (t_[pos_].kind == ParserTok::Punct && (w == ";" || w == "#"))) {
                 if (!ParseGlobalVarOrFunction()) ok = false;
+            } else if (w == "}" && !namespace_stack_.empty()) {
+                namespace_stack_.pop_back();   // (the namespace's close: the names go plain again)
+                ++pos_;
             } else {
-                Say(file_ + ": '" + w + "' unexpected");
+                std::string ctx, before;
+                for (int k = 1; k <= 4 && pos_ + (std::size_t)k < t_.size(); ++k) ctx += " " + t_[pos_ + k].text;
+                for (int k = 1; k <= 8 && pos_ >= (std::size_t)k; ++k) before = t_[pos_ - k].text + " " + before;
+                Say(file_ + ": '" + w + "' unexpected | BEFORE: " + before + "| AFTER:" + ctx);
                 ++pos_;   // (skip a stray token; one is not the whole file)
             }
         }
@@ -709,12 +860,7 @@ private:
 
     void Say(const std::string& line) { log_.push_back(line); }
 
-    static bool IsTypeWord(const std::string& w) {
-        static const std::set<std::string> kTypes = {"bool", "int", "uint", "float", "half",
-            "float2", "float3", "float4", "int2", "int3", "int4", "bool2", "bool3", "bool4",
-            "float2x2", "float3x3", "float4x4", "half2", "half3", "half4", "double", "vector", "matrix"};
-        return kTypes.count(w) > 0;
-    }
+    static bool IsTypeWord(const std::string& w) { return FxIsType(w); }   // (ONE table)
 
     std::string Qualify(const std::string& name) const {
         std::string q;
@@ -888,32 +1034,58 @@ private:
         }
     }
 
+    // the {...} annotation body: Name = value ; ... } (NGLighting's form)
+    std::map<std::string, std::string> ParseBraceAnnotations() {
+        std::map<std::string, std::string> out;
+        ++pos_;   // '{'
+        while (pos_ < t_.size() && t_[pos_].text != "}") {
+            if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
+            const std::string key = t_[pos_++].text;
+            std::string value;
+            if (pos_ < t_.size() && t_[pos_].text == "=") {
+                ++pos_;
+                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Str) {
+                    value = t_[pos_].text;
+                    ++pos_;
+                } else {
+                    while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") {
+                        value += t_[pos_].text;
+                        ++pos_;
+                    }
+                }
+            }
+            out[key] = value;
+            while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+        }
+        if (pos_ < t_.size()) ++pos_;   // '}'
+        return out;
+    }
+
     bool ParseTexture() {
         ++pos_;   // 'texture'
         if (pos_ >= t_.size()) return false;
         FxTexture tex;
         tex.name = Qualify(t_[pos_++].text);
-        // the two forms: '<...>;' and '{...};' (NGLighting's own form)
+        // the semantic form: 'texture Name : COLOR;' (the screen's own buffer bound to it;
+        // DEPTH: the depth stand-in - the runtime binds the same picture, the status says so)
+        std::string semantic;
+        if (pos_ < t_.size() && t_[pos_].text == ":") {
+            ++pos_;
+            if (pos_ < t_.size()) { semantic = t_[pos_].text; ++pos_; }
+            while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+            if (semantic == "COLOR") tex.back_buffer = true;
+            if (semantic == "DEPTH") tex.depth_stand_in = true;
+            textures.push_back(std::move(tex));
+            return true;
+        }
+        // the annotation forms, and they COMBINE: 'texture X <source="..."> { Width = ...; };'
+        // (NGLighting's BlueNoise line - the <...> carries the source, the {...} the states)
         std::map<std::string, std::string> ann;
         if (pos_ < t_.size() && t_[pos_].text == "<") ann = ParseAnnotations();
-        else if (pos_ < t_.size() && t_[pos_].text == "{") {
-            ++pos_;
-            while (pos_ < t_.size() && t_[pos_].text != "}") {
-                if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
-                const std::string key = t_[pos_++].text;
-                std::string value;
-                if (pos_ < t_.size() && t_[pos_].text == "=") {
-                    ++pos_;
-                    while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") {
-                        if (t_[pos_].kind == ParserTok::Str) value = t_[pos_].text;
-                        else value += t_[pos_].text;
-                        ++pos_;
-                    }
-                }
-                ann[key] = value;
-                while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
-            }
-            if (pos_ < t_.size()) ++pos_;   // '}'
+        while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;   // (a stray ';' between the two)
+        if (pos_ < t_.size() && t_[pos_].text == "{") {
+            std::map<std::string, std::string> brace = ParseBraceAnnotations();
+            for (const auto& kv : brace) ann[kv.first] = kv.second;
         }
         if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
         if (ann.count("Width")) tex.width = ann["Width"];
@@ -1754,15 +1926,24 @@ void Load(const char* dir) {
         //  makes 'Width = BUFFER_WIDTH' a NUMBER at parse time... fixed: the texture's
         //  size resolves at RUNTIME from the annotation text, not the macro. So the
         //  preprocessor's BUFFER_* stay 1/1 - the parser keeps the annotation text.)
-        const std::string text = pp.Run(fname, src);
         for (const auto& l : pp_log) RtLog(fname + ": " + l);
-        // parse
+        // parse (the PREPROCESSED TOKENS, not a re-lexed render: the render glued numbers
+        // and parens and the parser mis-split what the preprocessor already had right)
         File mf;
         mf.name = fname;
         mf.status = "parsing";
         const int fi = static_cast<int>(g_rt.model.files.size());
         g_rt.model.files.push_back(mf);
-        std::vector<ParserTok> toks = Lex2(text);
+        std::vector<PpTok> pp_toks = pp.RunTokens(fname, src);
+        std::vector<ParserTok> toks;
+        toks.reserve(pp_toks.size());
+        for (const auto& pt : pp_toks) {
+            ParserTok t2;
+            t2.kind = pt.kind == PpTok::Id ? ParserTok::Id : pt.kind == PpTok::Num ? ParserTok::Num
+                    : pt.kind == PpTok::Str ? ParserTok::Str : ParserTok::Punct;
+            t2.text = pt.text;
+            toks.push_back(std::move(t2));
+        }
         Parser parser(fname, toks, g_rt.model.log);
         const int tech_before = (int)g_rt.model.techniques.size();
         parser.Run(g_rt.model, fi);
