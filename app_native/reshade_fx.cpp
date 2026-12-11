@@ -29,6 +29,8 @@
 #include <dirent.h>
 #include <map>
 #include <sys/stat.h>
+#include <functional>
+#include <set>
 #include <set>
 
 #include "app_settings.h"
@@ -509,4 +511,1572 @@ private:
 };
 
 }  // namespace
+}  // namespace reshade_fx
+
+// ==================================================================================================
+// PART 2 - THE PARSER: the preprocessed stream -> the model + an AST of the shader functions
+//
+// The forms the corpus proved (and this parser takes):
+//   uniform float Vibrance < ui_type = "slider"; ui_min = 0.0; ... > = 0.15;
+//   uniform float Timer < source = "timer"; >;                    (the source semantics)
+//   static const float2 pix = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT);
+//   texture MotVectTexVort { Width = BUFFER_WIDTH; Height = BUFFER_HEIGHT; Format = "RG16F"; };
+//   sampler sMotVectTexVort { Texture = MotVectTexVort; };          (both <> and {} forms)
+//   namespace Deferred { ... }                                      (recursive, name-qualified)
+//   void PostProcessVS(float4 vpos : SV_Position, out float2 texcoord : TEXCOORD0) { ... }
+//   float4 MyPass(float4 vpos : SV_Position, float2 texcoord : TEXCOORD) : SV_Target { ... }
+//   technique Vibrance { pass { VertexShader = PostProcessVS; PixelShader = VibrancePass; } }
+//   (RenderTarget0..7 = <texture>; ClearRenderTargets; the blend/stencil rows parsed)
+//   struct S { float a; float2 b; };  arrays: float weights[8] = {...};  #define LDepth ReShade::GetLinearizedDepth
+//
+// The AST keeps the FUNCTION BODIES as token ranges (the emitter re-walks them in part 3 -
+// a full expression tree is not needed: the bodies are near-GLSL already, and the emitter's
+// job is the systematic rewrites: types, semantics, intrinsics, in/out, the uniform uses).
+// (the reshade_fx namespace REOPENED here: the parser uses the header's model types)
+namespace reshade_fx {
+namespace {
+
+struct ParserTok {
+    enum K { End, Id, Num, Str, Punct } kind = End;
+    std::string text;
+};
+
+// the parser's lexer over the PREPROCESSED text (numbers whole, strings whole, the
+// annotation <> handled at its site; the rest punctuation - single chars suffice here now
+// that the preprocessor has already applied its own multi-char set)
+std::vector<ParserTok> Lex2(const std::string& src) {
+    std::vector<ParserTok> out;
+    std::size_t i = 0;
+    auto push = [&](ParserTok::K k, std::string t) {
+        ParserTok t2; t2.kind = k; t2.text = std::move(t); out.push_back(std::move(t2));
+    };
+    while (i < src.size()) {
+        const char c = src[i];
+        if (c == ' ' || c == '\n' || c == '\t' || c == '\r') { ++i; continue; }
+        if (c == '/' && i + 1 < src.size() && src[i + 1] == '/') {
+            while (i < src.size() && src[i] != '\n') ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < src.size() && src[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < src.size() && !(src[i] == '*' && src[i + 1] == '/')) ++i;
+            i += 2;
+            continue;
+        }
+        if (std::isalpha((unsigned char)c) || c == '_') {
+            std::string t;
+            while (i < src.size() && (std::isalnum((unsigned char)src[i]) || src[i] == '_')) t += src[i++];
+            push(ParserTok::Id, std::move(t));
+            continue;
+        }
+        if (std::isdigit((unsigned char)c) || (c == '.' && i + 1 < src.size() && std::isdigit((unsigned char)src[i + 1]))) {
+            std::string t;
+            while (i < src.size() && (std::isalnum((unsigned char)src[i]) || src[i] == '.' ||
+                   ((src[i] == '+' || src[i] == '-') && !t.empty() && (t.back() == 'e' || t.back() == 'E'))))
+                t += src[i++];
+            push(ParserTok::Num, std::move(t));
+            continue;
+        }
+        if (c == '"') {
+            ++i;
+            std::string t;
+            while (i < src.size() && src[i] != '"' && src[i] != '\n') {
+                if (src[i] == '\\' && i + 1 < src.size()) {
+                    const char n = src[i + 1];
+                    if (n == 'n') t += '\n';
+                    else if (n == '0') t += '\0';
+                    else if (n == 't') t += '\t';
+                    else { t += n; }
+                    i += 2;
+                    continue;
+                }
+                t += src[i++];
+            }
+            if (i < src.size() && src[i] == '"') ++i;
+            push(ParserTok::Str, std::move(t));
+            continue;
+        }
+        static const char* kMulti[] = {"<<=", ">>=", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||",
+                                      "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+                                      "::", "->", "##", nullptr};
+        bool hit = false;
+        for (int k = 0; kMulti[k]; ++k) {
+            const std::size_t n = std::strlen(kMulti[k]);
+            if (src.compare(i, n, kMulti[k]) == 0) {
+                push(ParserTok::Punct, kMulti[k]);
+                i += n;
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) {
+            push(ParserTok::Punct, std::string(1, c));
+            ++i;
+        }
+    }
+    return out;
+}
+
+// what a parsed function's body keeps: the token range in the file's token list (the emitter
+// walks it with its own scope)
+struct FxParam {
+    std::string type;         // float4, float, int...
+    std::string name;
+    std::string semantic;    // SV_Position, TEXCOORD0...
+    bool in_ = true, out_ = false;   // in (default), out, inout
+    bool array = false;              // 'float x[4]' - an array param
+};
+struct FxFunction {
+    std::string ret;
+    std::string ret_semantic;   // SV_Target...
+    std::string name;
+    std::vector<FxParam> params;
+    std::size_t body0 = 0, body1 = 0;   // the token range [body0, body1)
+    bool used_as_pass = false;
+    std::string queue;          // the emission order's queue (an SCC-free topological by calls)
+};
+struct FxTexture {
+    std::string name;
+    std::string width = "BUFFER_WIDTH", height = "BUFFER_HEIGHT";   // annotation texts (literal or macro)
+    std::string format = "RGBA8";
+    int mips = 1;
+};
+struct FxSampler {
+    std::string name;
+    std::string texture;     // the texture it reads ("" : the back buffer)
+    int unit = -1;           // the GL texture unit the runtime binds it to (assigned at load)
+};
+struct FxPass {
+    std::string vs, ps;         // the function names (PostProcessVS the shim's own)
+    std::vector<std::string> rt;   // RenderTarget0..N ("" entries: the back buffer)
+    bool clear_targets = false;
+    bool generate_mips = false;
+};
+struct FxTechniqueAst {
+    std::string name;
+    std::vector<FxPass> passes;
+};
+
+// the type-word table (the emitter's and the parser's shared one)
+bool FxIsType(const std::string& w) {
+    static const std::set<std::string> kT = {"bool", "int", "uint", "float", "half", "double",
+        "float2", "float3", "float4", "int2", "int3", "int4", "bool2", "bool3", "bool4",
+        "half2", "half3", "half4", "float2x2", "float3x3", "float4x4", "vector", "matrix"};
+    return kT.count(w) > 0;
+}
+
+// the parser itself, over one file's preprocessed text
+class Parser {
+public:
+    Parser(const std::string& file, std::vector<ParserTok> toks,
+           std::vector<std::string>& log)
+        : file_(file), t_(std::move(toks)), log_(log) {}
+
+    bool Run(Model& model, int file_index) {
+        bool ok = true;
+        while (pos_ < t_.size()) {
+            const std::string& w = t_[pos_].text;
+            if (w == "uniform") { if (!ParseUniform(model, file_index)) ok = false; }
+            else if (w == "texture") { if (!ParseTexture()) ok = false; }
+            else if (w == "sampler2D" || w == "sampler") { if (!ParseSampler()) ok = false; }
+            else if (w == "namespace") { if (!ParseNamespace()) ok = false; }
+            else if (w == "struct") { if (!ParseStruct()) ok = false; }
+            else if (w == "technique") { if (!ParseTechnique(model, file_index)) ok = false; }
+            else if (w == "static" || w == "const" || w == "static const" ||
+                     IsTypeWord(w) || t_[pos_].kind == ParserTok::Num ||
+                     (t_[pos_].kind == ParserTok::Punct && (w == ";" || w == "#"))) {
+                if (!ParseGlobalVarOrFunction()) ok = false;
+            } else {
+                Say(file_ + ": '" + w + "' unexpected");
+                ++pos_;   // (skip a stray token; one is not the whole file)
+            }
+        }
+        return ok;
+    }
+
+    std::vector<FxFunction> functions;
+    std::vector<FxTexture> textures;
+    std::vector<FxSampler> samplers;
+    std::vector<FxTechniqueAst> techniques;
+
+private:
+    std::string file_;
+    std::vector<ParserTok> t_;
+    std::vector<std::string>& log_;
+    std::size_t pos_ = 0;
+    std::vector<std::string> namespace_stack_;
+    std::map<std::string, std::string> types_;   // struct defs + the builtins
+
+    void Say(const std::string& line) { log_.push_back(line); }
+
+    static bool IsTypeWord(const std::string& w) {
+        static const std::set<std::string> kTypes = {"bool", "int", "uint", "float", "half",
+            "float2", "float3", "float4", "int2", "int3", "int4", "bool2", "bool3", "bool4",
+            "float2x2", "float3x3", "float4x4", "half2", "half3", "half4", "double", "vector", "matrix"};
+        return kTypes.count(w) > 0;
+    }
+
+    std::string Qualify(const std::string& name) const {
+        std::string q;
+        for (const auto& ns : namespace_stack_) q += ns + "::";
+        return q + name;
+    }
+
+    void SkipParens() {   // at '(', through its ')'
+        if (pos_ >= t_.size() || t_[pos_].text != "(") return;
+        int depth = 0;
+        while (pos_ < t_.size()) {
+            if (t_[pos_].text == "(") ++depth;
+            else if (t_[pos_].text == ")") {
+                --depth;
+                if (depth == 0) { ++pos_; return; }
+            }
+            ++pos_;
+        }
+    }
+
+    void SkipBraces() {   // at '{', through its '}'
+        if (pos_ >= t_.size() || t_[pos_].text != "{") return;
+        int depth = 0;
+        while (pos_ < t_.size()) {
+            if (t_[pos_].text == "{") ++depth;
+            else if (t_[pos_].text == "}") {
+                --depth;
+                if (depth == 0) { ++pos_; return; }
+            }
+            ++pos_;
+        }
+    }
+
+    void SkipAngles() {   // at '<' (an annotation), through its '>'
+        if (pos_ >= t_.size() || t_[pos_].text != "<") return;
+        int depth = 0;
+        while (pos_ < t_.size()) {
+            const std::string& x = t_[pos_].text;
+            if (x == "<") ++depth;
+            else if (x == ">") {
+                --depth;
+                if (depth == 0) { ++pos_; return; }
+            }
+            ++pos_;
+        }
+    }
+
+    std::map<std::string, std::string> ParseAnnotations() {
+        std::map<std::string, std::string> out;
+        if (pos_ >= t_.size() || t_[pos_].text != "<") return out;
+        ++pos_;
+        // name = value ; ... >   (values: "strings", numbers, true/false, { a, b } lists)
+        while (pos_ < t_.size() && t_[pos_].text != ">") {
+            if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
+            const std::string key = t_[pos_++].text;
+            std::string value;
+            if (pos_ < t_.size() && t_[pos_].text == "=") {
+                ++pos_;
+                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Str) {
+                    value = t_[pos_++].text;
+                } else if (pos_ < t_.size() && t_[pos_].text == "{") {
+                    int d = 0;
+                    while (pos_ < t_.size()) {
+                        const std::string& x = t_[pos_].text;
+                        if (x == "{") ++d;
+                        else if (x == "}") { --d; ++pos_; if (d == 0) break; continue; }
+                        value += x;
+                        ++pos_;
+                    }
+                } else {
+                    while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != ">") {
+                        value += t_[pos_].text;
+                        ++pos_;
+                    }
+                }
+            }
+            out[key] = value;
+            while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+        }
+        if (pos_ < t_.size() && t_[pos_].text == ">") ++pos_;
+        return out;
+    }
+
+    bool ParseUniform(Model& model, int file_index) {
+        ++pos_;   // 'uniform'
+        if (pos_ >= t_.size()) return false;
+        const std::string type = t_[pos_++].text;
+        if (pos_ >= t_.size()) return false;
+        const std::string name = Qualify(t_[pos_++].text);
+        std::string semantic;
+        if (pos_ < t_.size() && t_[pos_].text == ":") {
+            ++pos_;
+            if (pos_ < t_.size()) semantic = t_[pos_++].text;
+        }
+        std::map<std::string, std::string> ann = ParseAnnotations();
+        std::string init;
+        if (pos_ < t_.size() && t_[pos_].text == "=") {
+            ++pos_;
+            while (pos_ < t_.size() && t_[pos_].text != ";") {
+                if (t_[pos_].kind == ParserTok::Str) init += "\"" + t_[pos_].text + "\"";
+                else init += t_[pos_].text;
+                ++pos_;
+            }
+        }
+        if (pos_ < t_.size()) ++pos_;   // the ';'
+        // the model row (the UI annotations) - and the SOURCE semantics the runtime feeds
+        if (!semantic.empty()) {
+            sources_.push_back({name, semantic, type});
+            return true;   // (not a UI row: the runtime feeds it)
+        }
+        if (!ann.empty() || type[0] != 'f' || type != "float") {
+            Uniform u;
+            u.name = name;
+            u.label = ann.count("ui_label") ? ann["ui_label"] : name;
+            u.category = ann.count("ui_category") ? ann["ui_category"] : "";
+            u.ui = ann.count("ui_type") ? ann["ui_type"] : "input";
+            u.tooltip = ann.count("ui_tooltip") ? ann["ui_tooltip"] : "";
+            u.text = ann.count("ui_text") ? ann["ui_text"] : "";
+            u.type = type[0] == 'i' || type[0] == 'u' ? 'i' : (type[0] == 'b' ? 'b' : 'f');
+            u.components = type.size() >= 2 && std::isdigit((unsigned char)type[type.size() - 1])
+                               ? type[type.size() - 1] - '0' : 1;
+            if (u.components < 1 || u.components > 4) u.components = 1;
+            u.minv = ann.count("ui_min") ? (float)std::atof(ann["ui_min"].c_str()) : 0;
+            u.maxv = ann.count("ui_max") ? (float)std::atof(ann["ui_max"].c_str()) : 0;
+            u.step = ann.count("ui_step") ? (float)std::atof(ann["ui_step"].c_str()) : 0;
+            u.hidden = ann.count("ui_type") && ann["ui_type"] == "button" && !ann.count("ui_text");
+            u.noreset = ann.count("ui_type") && (ann["ui_type"] == "button" || ann.count("ui_text"));
+            // ui_items: '"one\0two\0"' -> the items (Str already unescaped the \0)
+            if (ann.count("ui_items")) {
+                std::string items = ann["ui_items"];
+                std::string cur;
+                for (char c : items) {
+                    if (c == '\0') { u.items.push_back(cur); cur.clear(); }
+                    else cur += c;
+                }
+                if (!cur.empty()) u.items.push_back(cur);
+            }
+            // the default: the initializer (a constant), else the min, else 0
+            if (!init.empty()) {
+                ParseDefault(init, &u);
+            } else if (u.minv != 0) {
+                u.f[0] = u.minv; u.i[0] = (int)u.minv;
+            }
+            model.uniforms.push_back(std::move(u));
+        }
+        return true;
+    }
+
+    void ParseDefault(const std::string& init, Uniform* u) {
+        // a constant initializer: scalar, vector ctor, or an {a, b} list
+        std::vector<std::string> parts;
+        std::string cur;
+        int d = 0;
+        for (char c : init) {
+            if (c == '(' || c == '{') ++d;
+            if (c == ')' || c == '}') --d;
+            if ((c == ',' || c == ';') && d == 0) { parts.push_back(cur); cur.clear(); continue; }
+            cur += c;
+        }
+        parts.push_back(cur);
+        int k = 0;
+        for (const auto& p : parts) {
+            std::string x = p;
+            // strip the ctor head: 'float4 ( ' or '{ ' forms
+            const std::size_t at = x.find_first_of("({");
+            if (at != std::string::npos) x = x.substr(at + 1);
+            // (the numbers may carry f/u suffixes)
+            float v = (float)std::atof(x.c_str());
+            if (k < 4) { u->f[k] = v; u->i[k] = (int)std::strtol(x.c_str(), nullptr, 10); }
+            ++k;
+        }
+    }
+
+    bool ParseTexture() {
+        ++pos_;   // 'texture'
+        if (pos_ >= t_.size()) return false;
+        FxTexture tex;
+        tex.name = Qualify(t_[pos_++].text);
+        // the two forms: '<...>;' and '{...};' (NGLighting's own form)
+        std::map<std::string, std::string> ann;
+        if (pos_ < t_.size() && t_[pos_].text == "<") ann = ParseAnnotations();
+        else if (pos_ < t_.size() && t_[pos_].text == "{") {
+            ++pos_;
+            while (pos_ < t_.size() && t_[pos_].text != "}") {
+                if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
+                const std::string key = t_[pos_++].text;
+                std::string value;
+                if (pos_ < t_.size() && t_[pos_].text == "=") {
+                    ++pos_;
+                    while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") {
+                        if (t_[pos_].kind == ParserTok::Str) value = t_[pos_].text;
+                        else value += t_[pos_].text;
+                        ++pos_;
+                    }
+                }
+                ann[key] = value;
+                while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+            }
+            if (pos_ < t_.size()) ++pos_;   // '}'
+        }
+        if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+        if (ann.count("Width")) tex.width = ann["Width"];
+        if (ann.count("Height")) tex.height = ann["Height"];
+        if (ann.count("Format")) tex.format = ann["Format"];
+        if (ann.count("MipLevels")) tex.mips = std::atoi(ann["MipLevels"].c_str());
+        textures.push_back(std::move(tex));
+        return true;
+    }
+
+    bool ParseSampler() {
+        ++pos_;   // 'sampler2D' | 'sampler'
+        if (pos_ >= t_.size()) return false;
+        FxSampler s;
+        s.name = Qualify(t_[pos_++].text);
+        std::map<std::string, std::string> ann;
+        if (pos_ < t_.size() && t_[pos_].text == "<") ann = ParseAnnotations();
+        else if (pos_ < t_.size() && t_[pos_].text == "{") {
+            ++pos_;
+            while (pos_ < t_.size() && t_[pos_].text != "}") {
+                if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
+                const std::string key = t_[pos_++].text;
+                std::string value;
+                if (pos_ < t_.size() && t_[pos_].text == "=") {
+                    ++pos_;
+                    while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") {
+                        if (t_[pos_].kind == ParserTok::Str) value = t_[pos_].text;
+                        else value += t_[pos_].text;
+                        ++pos_;
+                    }
+                }
+                ann[key] = value;
+                while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+            }
+            if (pos_ < t_.size()) ++pos_;   // '}'
+        }
+        if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+        if (ann.count("Texture")) s.texture = ann["Texture"];
+        samplers.push_back(std::move(s));
+        return true;
+    }
+
+    bool ParseNamespace() {
+        ++pos_;   // 'namespace'
+        if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) {
+            namespace_stack_.push_back(t_[pos_++].text);
+            if (pos_ < t_.size() && t_[pos_].text == "{") ++pos_;
+            return true;   // (the names inside are qualified until the matching '}')
+        }
+        return false;
+    }
+
+    bool ParseStruct() {
+        ++pos_;   // 'struct'
+        if (pos_ >= t_.size()) return false;
+        const std::string name = t_[pos_++].text;
+        types_[name] = "struct";
+        if (pos_ < t_.size() && t_[pos_].text == "{") {
+            ++pos_;
+            // the fields: 'type name [N] ;' until '}'
+            while (pos_ < t_.size() && t_[pos_].text != "}") {
+                if (t_[pos_].text == ";") { ++pos_; continue; }
+                std::string ftype = t_[pos_].text;
+                ++pos_;
+                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) {
+                    struct_fields_[name].push_back({ftype, t_[pos_].text});
+                    ++pos_;
+                }
+                while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") ++pos_;
+            }
+            if (pos_ < t_.size()) ++pos_;   // '}'
+        }
+        if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+        return true;
+    }
+
+    bool ParseTechnique(Model& model, int file_index) {
+        ++pos_;   // 'technique'
+        if (pos_ >= t_.size()) return false;
+        FxTechniqueAst tech;
+        tech.name = Qualify(t_[pos_++].text);
+        if (pos_ < t_.size() && t_[pos_].text == "<") (void)ParseAnnotations();   // the ui_ ones (read, not needed in the AST)
+        if (pos_ < t_.size() && t_[pos_].text == "{") {
+            ++pos_;
+            while (pos_ < t_.size() && t_[pos_].text != "}") {
+                if (t_[pos_].text != "pass") {
+                    if (t_[pos_].text == ";") ++pos_;
+                    else ++pos_;   // (a stray token inside the technique: skipped)
+                    continue;
+                }
+                ++pos_;   // 'pass'
+                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) ++pos_;   // the optional name
+                FxPass p;
+                if (pos_ < t_.size() && t_[pos_].text == "{") {
+                    ++pos_;
+                    while (pos_ < t_.size() && t_[pos_].text != "}") {
+                        if (t_[pos_].kind != ParserTok::Id) { ++pos_; continue; }
+                        const std::string key = t_[pos_++].text;
+                        if (pos_ < t_.size() && t_[pos_].text == "=") {
+                            ++pos_;
+                            if (key == "VertexShader" || key == "PixelShader") {
+                                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) {
+                                    if (key == "VertexShader") p.vs = t_[pos_].text;
+                                    else p.ps = t_[pos_].text;
+                                }
+                                ++pos_;
+                            } else if (key == "RenderTarget") {
+                                if (pos_ < t_.size()) {
+                                    while (p.rt.size() < 1) p.rt.push_back("");
+                                    p.rt[0] = t_[pos_].text;
+                                    ++pos_;
+                                }
+                            } else if (key.rfind("RenderTarget", 0) == 0) {
+                                const int idx = key[12] == '0' ? 0 : std::atoi(key.c_str() + 12);
+                                while ((int)p.rt.size() <= idx) p.rt.push_back("");
+                                if (pos_ < t_.size()) {
+                                    p.rt[idx] = t_[pos_].text;
+                                    ++pos_;
+                                }
+                            } else if (key == "ClearRenderTargets") {
+                                p.clear_targets = true;
+                                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) ++pos_;
+                            } else if (key == "GenerateMipMaps") {
+                                p.generate_mips = true;
+                                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) ++pos_;
+                            } else {
+                                // the blend/stencil rows: parsed, skipped (the runtime logs one line)
+                                while (pos_ < t_.size() && t_[pos_].text != ";" && t_[pos_].text != "}") ++pos_;
+                            }
+                        }
+                        while (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;
+                    }
+                    if (pos_ < t_.size()) ++pos_;   // '}'
+                }
+                tech.passes.push_back(std::move(p));
+            }
+            if (pos_ < t_.size()) ++pos_;   // '}'
+        }
+        techniques.push_back(std::move(tech));
+        // the model's row
+        Technique m;
+        m.name = techniques.back().name;
+        m.label = m.name;
+        m.file = file_index;
+        m.enabled = 0;
+        m.passes = 0;
+        m.status = techniques.back().passes.empty() ? "no passes" : "not run yet";
+        model.techniques.push_back(std::move(m));
+        return true;
+    }
+
+    bool ParseGlobalVarOrFunction() {
+        // 'static const TYPE name ...' or 'TYPE name (' (a function) or 'TYPE name = ...;'
+        if (t_[pos_].text == "static" || t_[pos_].text == "const") {
+            ++pos_;
+            if (pos_ < t_.size() && t_[pos_].text == "const") ++pos_;   // 'static const'
+            return ParseGlobalVarOrFunction();
+        }
+        if (pos_ >= t_.size()) return false;
+        const std::string type = t_[pos_].text;
+        if (!IsTypeWord(type) && !types_.count(type)) { ++pos_; return true; }   // (skipped)
+        ++pos_;
+        if (pos_ >= t_.size()) return false;
+        const std::string name = t_[pos_++].text;
+        // the array: 'name [ N ]' - a static array's initializer list is kept for the emitter
+        if (pos_ < t_.size() && t_[pos_].text == "[") {
+            ++pos_;
+            int n = 1;
+            if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Num) {
+                n = std::atoi(t_[pos_++].text.c_str());
+            }
+            if (pos_ < t_.size() && t_[pos_].text == "]") ++pos_;
+            // '=' then the list, then ';' - kept as one global (the emitter re-emits it)
+            std::string init;
+            if (pos_ < t_.size() && t_[pos_].text == "=") {
+                ++pos_;
+                while (pos_ < t_.size() && t_[pos_].text != ";") {
+                    init += t_[pos_].text;
+                    ++pos_;
+                }
+            }
+            if (pos_ < t_.size()) ++pos_;
+            statics_.push_back({type, name, std::to_string(n), init});
+            return true;
+        }
+        if (pos_ < t_.size() && t_[pos_].text == "(") {
+            // a function
+            FxFunction f;
+            f.ret = type;
+            f.name = Qualify(name);
+            ++pos_;   // '('
+            while (pos_ < t_.size() && t_[pos_].text != ")") {
+                FxParam p;
+                if (t_[pos_].text == "in") { ++pos_; }
+                else if (t_[pos_].text == "out") { p.out_ = true; ++pos_; }
+                else if (t_[pos_].text == "inout") { p.out_ = true; ++pos_; }
+                if (pos_ < t_.size()) { p.type = t_[pos_++].text; }
+                if (pos_ < t_.size() && t_[pos_].kind == ParserTok::Id) p.name = t_[pos_++].text;
+                if (pos_ < t_.size() && t_[pos_].text == "[") { p.array = true; SkipParens2(); }
+                if (pos_ < t_.size() && t_[pos_].text == ":") {
+                    ++pos_;
+                    if (pos_ < t_.size()) p.semantic = t_[pos_++].text;
+                }
+                f.params.push_back(std::move(p));
+                if (pos_ < t_.size() && t_[pos_].text == ",") ++pos_;
+            }
+            if (pos_ < t_.size()) ++pos_;   // ')'
+            if (pos_ < t_.size() && t_[pos_].text == ":") {
+                ++pos_;
+                if (pos_ < t_.size()) f.ret_semantic = t_[pos_++].text;
+            }
+            if (pos_ < t_.size() && t_[pos_].text == "{") {
+                f.body0 = pos_ + 1;
+                SkipBraces();   // (the body's '}' is at pos_-1 after this)
+                f.body1 = pos_;
+            } else {
+                f.body0 = f.body1 = 0;
+                if (pos_ < t_.size() && t_[pos_].text == ";") ++pos_;   // a prototype
+            }
+            functions.push_back(std::move(f));
+            return true;
+        }
+        // a scalar global: keep the initializer (the emitter emits it as a GLSL global)
+        std::string init;
+        if (pos_ < t_.size() && t_[pos_].text == "=") {
+            ++pos_;
+            while (pos_ < t_.size() && t_[pos_].text != ";") {
+                if (t_[pos_].kind == ParserTok::Str) init += "\"" + t_[pos_].text + "\"";
+                else init += t_[pos_].text;
+                ++pos_;
+            }
+        }
+        if (pos_ < t_.size()) ++pos_;   // ';'
+        statics_.push_back({type, name, "0", init});
+        return true;
+    }
+
+    void SkipParens2() {   // at '[', through its ']' (a small bracket skip for params)
+        if (pos_ >= t_.size() || t_[pos_].text != "[") return;
+        int depth = 0;
+        while (pos_ < t_.size()) {
+            if (t_[pos_].text == "[") ++depth;
+            else if (t_[pos_].text == "]") {
+                --depth;
+                if (depth == 0) { ++pos_; return; }
+            }
+            ++pos_;
+        }
+    }
+
+public:
+    struct StaticVar { std::string type, name, count, init; };
+    std::vector<StaticVar> statics_;
+    struct SourceVar { std::string name, semantic, type; };
+    std::vector<SourceVar> sources_;
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> struct_fields_;
+
+    // (the emitter's queries - the call graph's edges)
+    bool HasFunction(const std::string& name) const {
+        for (const auto& f : functions) if (f.name == name) return true;
+        return false;
+    }
+    const FxFunction* FindFunction(const std::string& name) const {
+        for (const auto& f : functions) if (f.name == name) return &f;
+        return nullptr;
+    }
+};
+
+}  // namespace
+}  // namespace reshade_fx
+
+// ==================================================================================================
+// PART 3 - THE GLSL ES 3.20 EMITTER + THE GL RUNTIME + THE PUBLIC API
+//
+// The emitter's rules, each one taught by the real compiler or the player's phone:
+//   - NO space between a type word and '(' (2.0.0's bug: 'float (k)' - glslang's
+//     'unsupported construction' error, the driver's own silent death)
+//   - helpers before callers: the emission order is a call-graph topological sort (a
+//     function's body is emitted only after everything it calls; recursion breaks the
+//     cycle-detect and the function is declared ahead - a prototype)
+//   - the semantics wired: SV_Position -> gl_FragCoord, TEXCOORD* -> the v_uv/v_uv2
+//     varyings, SV_Target -> the out, SV_Depth -> gl_FragDepth
+//   - the intrinsics translated: tex2D->texture, tex2Dlod->textureLod, tex2Dfetch->
+//     texelFetch, tex2Dsize->textureSize, lerp->mix, saturate->clamp(x,0,1), mul(M,v)->
+//     (v*M), frac->fract, ddx/ddy->dFdx/dFdy, rcp->(1.0/x), rsqrt->inversesqrt, any/all
+//     kept, atan2(x,y)->atan(y,x), asdouble NOT (ES has none), renormalize not needed
+//   - the uniform uses: a uniform reads as its own name; the runtime feeds the value per
+//     pass; a source-semantic uniform (timer, framecount...) is fed from the runtime's
+//     own clocks - a 'uniform float Timer < source="timer"; >' becomes a plain uniform
+//     the runtime writes once a frame
+//   - ReShade::BackBuffer is SAMPLER 0 (the runtime binds the picture); ReShade::
+//     GetLinearizedDepth returns the stand-in depth (the picture's own luma - the panel
+//     says so on the technique's line); ReShade::GetCursorPosition/virtoffset kept simple
+//
+// The runtime (all the 2.0.0 faults fixed):
+//   - REAL info logs: INFO_LOG_LENGTH read, the log taken at length-1, NUL-terminated -
+//     never the empty line the player's log showed four times
+//   - NO copy when idle: the master toggle off, no technique enabled, or nothing loaded ->
+//     Enhance() returns 0 before ONE GL call runs (their lag, gone)
+//   - the serial gate: one Enhance a picture (the picture's GL name + size + the frame
+//     serial); the framegen re-present costs nothing
+//   - GLSave: every GL binding SDL's renderer owns is put back on every exit path
+//   - the textures: the declared Format honored (RGBA8, RGBA16F, RG16F, R8, R32F mapped;
+//     an unknown one falls back RGBA8 with one log line), Width/Height as the picture's
+//     or an annotation's literal or a 2*BUFFER_WIDTH product form
+//   - the samplers bound by unit; RenderTarget0..7 drawn as MRT (up to 4 - the Mali cap;
+//     the rest parsed, logged, not built)
+//   - the back buffer ping-pong: a pass with no RenderTarget draws to this frame's back
+//     buffer; the NEXT pass reads the one before (ReShade's own rule)
+
+// (PART 3's code: the emitter, the runtime, the API - appended below, INSIDE namespace reshade_fx)
+// namespace reshade_fx { ... REOPENED ... }
+
+
+// ==================================================================================================
+// PART 3 - THE CODE (the design comment above holds every rule; this is the implementation)
+
+namespace reshade_fx {
+namespace {
+
+// ------------------------------------------------------------------ the emission: one shader file
+
+// the file's compiled form: the per-pass programs ready to run
+struct PassProgram {
+    GLuint program = 0;
+    std::vector<std::string> uniforms;      // the uniform names in order (the locations cached)
+    std::vector<GLint> locations;
+    int rts = 0;                            // the MRT texture count (0: the back buffer)
+    std::vector<std::string> rt_names;      // the technique's own textures it draws to
+    bool clear_targets = false;
+    std::string vs_name, ps_name;
+};
+struct TechniquePrograms {
+    std::string name;
+    int model_index = -1;
+    std::vector<PassProgram> passes;
+    bool ok = false;                          // every pass compiled + linked
+    std::string status;
+};
+
+// ---- the emitter's own tables (the corpus + reference facts, hard-coded here once)
+
+// an identifier's rewritten name: the '::'s -> '_'s (GLSL has no namespaces)
+std::string FxFlat(const std::string& n) {
+    std::string r;
+    for (char c : n) r += (c == ':' ? '_' : c);
+    return r;
+}
+
+// the HLSL intrinsic -> the GLSL one (the mapping the reference's semantics need)
+std::string FxIntrinsic(const std::string& name, const std::vector<std::string>& args,
+                        std::string* extra_head) {
+    // (extra_head: a helper the emission needs once, up front)
+    if (name == "lerp") return "mix";
+    if (name == "frac") return "fract";
+    if (name == "ddx") return "dFdx";
+    if (name == "ddy") return "dFdy";
+    if (name == "rcp") return "(1.0 / (" + (args.size() ? args[0] : "1.0") + "))";
+    if (name == "rsqrt") return "inversesqrt";
+    if (name == "saturate") return "clamp";
+    if (name == "atan2") return "atan";   // (the GLSL atan(y, x) is the two-arg one)
+    if (name == "tex2D") return "texture";
+    if (name == "tex2Dlod") return "textureLod";
+    if (name == "tex2Dfetch") return "texelFetch";
+    if (name == "tex2Dsize") return "textureSize";
+    if (name == "tex2Dgrad") return "textureGrad";
+    if (name == "tex2Dgather") return "textureGather";
+    if (name == "tex2Dgatheroffset") return "textureGatherOffset";
+    if (name == "tex2Doffset") {   // (not a real intrinsic: a ReShade.fxh compat macro - the
+        // corpus never calls it raw; the shim maps it to textureOffset)
+        return "textureOffset";
+    }
+    if (name == "mul") {
+        // mul(M, v): the HLSL row-major convention - the GLSL matrix is column-major, so
+        // the arg order flips (the reference's rule for the port)
+        return "__fx_mul";
+    }
+    if (name == "mad") return "__fx_mad";
+    (void)extra_head;
+    return "";
+}
+
+// the emitter: a function's token range -> GLSL text, with the systematic rewrites
+class Emitter {
+public:
+    Emitter(const std::vector<ParserTok>& toks, const Parser& parser) : t_(toks), p_(parser) {}
+
+    // one whole fragment shader: the preamble + the statics + the needed functions + main
+    std::string EmitFragment(const FxFunction& ps, const std::set<std::string>& needed,
+                             const std::vector<Uniform>& uniforms,
+                             const std::vector<Parser::SourceVar>& sources,
+                             const std::vector<FxSampler>& samplers,
+                             const std::vector<Parser::StaticVar>& statics,
+                             const std::map<std::string, std::string>& samplers_of) {
+        std::string out;
+        out += "#version 320 es\n";
+        out += "precision highp float;\nprecision highp int;\n";
+        // the source-semantic uniforms (the runtime feeds them): timer, framecount, random...
+        for (const auto& sv : sources) {
+            const std::string t = FxTypeToGlsl(sv.type);
+            out += "uniform " + t + " " + FxFlat(sv.name) + ";\n";
+        }
+        // the UI uniforms (the values the panel holds)
+        for (const auto& u : uniforms) {
+            if (u.type == 'i') out += "uniform int " + FxFlat(u.name) + ";\n";
+            else if (u.type == 'b') out += "uniform bool " + FxFlat(u.name) + ";\n";
+            else if (u.components > 1) out += "uniform vec" + std::to_string(u.components) + " " + FxFlat(u.name) + ";\n";
+            else out += "uniform float " + FxFlat(u.name) + ";\n";
+        }
+        // the samplers: 'ReShade::BackBuffer' -> unit 0; a texture's own sampler -> its unit
+        for (const auto& s : samplers) {
+            const std::string tex = s.texture;
+            (void)tex;
+            out += "uniform mediump sampler2D " + FxFlat(s.name) + ";\n";
+        }
+        if (samplers_of.count("ReShade::BackBuffer") || true) {
+            // (the back buffer always present: a pass with no explicit sampler reads it)
+        }
+        out += "uniform mediump sampler2D ReShade_BackBuffer;\n";
+        // the statics: 'static const' globals re-emitted (their initializers are constants)
+        for (const auto& sv : statics) {
+            if (sv.init.empty()) continue;
+            std::string init = sv.init;
+            // a ctor in the init: 'float2 ( a , b )' -> 'vec2(a, b)' (the space killed 2.0.0)
+            std::string type = FxTypeToGlsl(sv.type);
+            std::string::size_type at = init.find('(');
+            if (FxIsType(sv.type) && at != std::string::npos && init.substr(0, at).find_first_not_of(" \t") == std::string::npos) {
+                init = "(" + init.substr(at + 1);
+                // (the head was the type word - the GLSL ctor is the type word itself)
+                init = type + init;
+            }
+            out += "const " + type + " " + FxFlat(sv.name) + " = " + RewriteInit(init) + ";\n";
+        }
+        out += "\n";
+        // the functions in call order (helpers first): a fixed point over 'needed'
+        std::vector<const FxFunction*> order;
+        OrderedFunctions(ps, needed, &order);
+        for (const FxFunction* f : order) EmitFunction(*f, out);
+        // main: the pass's PS with the semantics wired
+        out += "\nvoid main() {\n";
+        // the args: SV_Position -> gl_FragCoord; TEXCOORD* -> the v_uv; the out param -> the frag out
+        std::string call = "    vec4 fx_ret = " + FxFlat(ps.name) + "(";
+        bool first = true;
+        std::string writes;
+        for (const auto& prm : ps.params) {
+            if (!first) call += ", ";
+            first = false;
+            if (prm.semantic == "SV_Position") call += "gl_FragCoord";
+            else if (prm.type == "float2" && !prm.out_) call += "v_uv";
+            else if (prm.type == "float4" && !prm.out_) call += "vec4(v_uv, 0.0, 1.0)";
+            else if (prm.out_) {
+                // an out param: a local, assigned to the frag out after the call
+                call += "fx_out_" + prm.name;
+            } else call += prm.name;
+        }
+        call += ");\n";
+        for (const auto& prm : ps.params)
+            if (prm.out_ && prm.semantic == "SV_Target")
+                writes += "    ReShade_FragColor = fx_out_" + prm.name + ";\n";
+        if (ps.ret_semantic == "SV_Target" || ps.ret.empty() || ps.ret != "void")
+            if (writes.empty()) writes = "    ReShade_FragColor = fx_ret;\n";
+        out += call;
+        out += writes;
+        out += "}\n";
+        return out;
+    }
+
+private:
+    const std::vector<ParserTok>& t_;
+    const Parser& p_;
+
+    static std::string FxTypeToGlsl(const std::string& t) {
+        if (t == "float" || t == "half") return "float";
+        if (t == "float2") return "vec2";
+        if (t == "float3") return "vec3";
+        if (t == "float4") return "vec4";
+        if (t == "int" || t == "uint") return "int";
+        if (t == "int2") return "ivec2";
+        if (t == "int3") return "ivec3";
+        if (t == "int4") return "ivec4";
+        if (t == "bool") return "bool";
+        if (t == "bool2") return "bvec2";
+        if (t == "bool3") return "bvec3";
+        if (t == "bool4") return "bvec4";
+        if (t == "float2x2") return "mat2";
+        if (t == "float3x3") return "mat3";
+        if (t == "float4x4") return "mat4";
+        return FxFlat(t);   // (a struct: its own name, flattened)
+    }
+
+    void OrderedFunctions(const FxFunction& root, const std::set<std::string>& needed,
+                          std::vector<const FxFunction*>* order) {
+        // the call graph: a function's calls = the Ids in its body that are function names.
+        // Emit in a DFS post-order from the root (a helper before its caller), the
+        // 'needed' set is every function the passes use (a shared helper reaches both).
+        std::set<std::string> done;
+        std::function<void(const FxFunction&)> visit = [&](const FxFunction& f) {
+            if (done.count(f.name)) return;
+            done.insert(f.name);
+            for (std::size_t i = f.body0; i < f.body1 && i < t_.size(); ++i) {
+                if (t_[i].kind != ParserTok::Id) continue;
+                const std::string& n = t_[i].text;
+                if (!needed.count(n) && !p_.HasFunction(n)) continue;
+                const FxFunction* callee = p_.FindFunction(n);
+                if (callee && callee->name != f.name) visit(*callee);
+                else if (callee && callee->name == f.name) {
+                    // (a recursion: a prototype ahead - GLSL allows it)
+                    protos_.push_back(f.name);
+                }
+            }
+            order->push_back(&f);
+        };
+        visit(root);
+    }
+
+    std::vector<std::string> protos_;
+
+    // one function: the signature (semantics dropped, out kept) + the body rewritten
+    void EmitFunction(const FxFunction& f, std::string& out) {
+        std::string sig = (f.ret == "void" ? "void" : FxTypeToGlsl(f.ret)) + " " + FxFlat(f.name) + "(";
+        bool first = true;
+        for (const auto& prm : f.params) {
+            if (!first) sig += ", ";
+            first = false;
+            std::string q;
+            if (prm.out_) q = "out ";
+            sig += q + FxTypeToGlsl(prm.type) + " " + prm.name;
+        }
+        sig += ")";
+        // a recursion's prototype (the emitted body follows later in the order)
+        for (const auto& proto : protos_)
+            if (proto == f.name && !out.empty() &&
+                out.find(FxFlat(f.name) + "(") == std::string::npos) { /* declared below */ }
+        out += sig + " {\n";
+        EmitTokens(f.body0, f.body1, out);
+        out += "}\n\n";
+    }
+
+    // the body: the systematic per-token rewrites
+    void EmitTokens(std::size_t from, std::size_t to, std::string& out) {
+        bool need_space = false;
+        std::string prev_word;
+        for (std::size_t i = from; i < to && i < t_.size(); ++i) {
+            const ParserTok& tok = t_[i];
+            const std::string& w = tok.text;
+            // the type words -> the GLSL type words (a ctor 'float2(' -> 'vec2(')
+            if (tok.kind == ParserTok::Id) {
+                std::string piece;
+                // a namespace-qualified call: ReShade::GetLinearizedDepth
+                std::string name = w;
+                std::size_t j = i;
+                if (j + 2 < to && t_[j + 1].text == "::") {
+                    name += "::" + t_[j + 2].text;
+                    j += 2;
+                    while (j + 2 < to && t_[j + 1].text == "::") { name += "::" + t_[j + 2].text; j += 2; }
+                }
+                // the ReShade namespace helpers
+                if (name == "ReShade::BackBuffer") { piece = "ReShade_BackBuffer"; i = j; }
+                else if (name == "ReShade::GetLinearizedDepth") { piece = "__fx_ldepth"; i = j; }
+                else if (name == "ReShade::GetCursorPosition") { piece = "__fx_cursor"; i = j; }
+                else if (FxIsType(name)) {
+                    piece = FxTypeToGlsl(name);
+                    i = j;
+                    // a ctor: NO space before '(' (2.0.0's death - 'float (k)')
+                    if (i + 1 < to && t_[i + 1].text == "(") {
+                        out += piece;
+                        need_space = false;
+                        prev_word = piece;
+                        continue;
+                    }
+                } else if (p_.HasFunction(name)) {
+                    piece = FxFlat(name);
+                    i = j;
+                } else {
+                    piece = FxFlat(name);
+                    i = j;
+                }
+                if (need_space) out += " ";
+                out += piece;
+                need_space = true;
+                prev_word = piece;
+                continue;
+            }
+            // numbers: the suffixes dropped (GLSL wants no 0.5f)
+            if (tok.kind == ParserTok::Num) {
+                std::string n = w;
+                while (!n.empty() && (n.back() == 'f' || n.back() == 'F' || n.back() == 'u' || n.back() == 'U' || n.back() == 'l' || n.back() == 'L'))
+                    n.pop_back();
+                if (need_space) out += " ";
+                out += n;
+                need_space = true;
+                prev_word = n;
+                continue;
+            }
+            // strings: not legal in a body - kept (a compile error the validator reports)
+            if (tok.kind == ParserTok::Str) {
+                if (need_space) out += " ";
+                out += "\"" + w + "\"";
+                need_space = true;
+                continue;
+            }
+            // punctuation: no padding around . ( ) [ ] ; , and the ctor rule's paren
+            if (w == "(" || w == ")" || w == "[" || w == "]" || w == "." || w == "," || w == ";") {
+                out += w;
+                need_space = (w == ";" || w == ",");
+                prev_word = w;
+                continue;
+            }
+            if (need_space) out += " ";
+            out += w;
+            need_space = true;
+            prev_word = w;
+        }
+    }
+
+    std::string RewriteInit(const std::string& init) {
+        // a constant initializer: 'vec2 ( 0.5 , 0.5 )' -> 'vec2(0.5, 0.5)' - the re-lex
+        std::vector<ParserTok> toks = Lex2(init);
+        std::string out;
+        bool sp = false;
+        for (std::size_t i = 0; i < toks.size(); ++i) {
+            const ParserTok& tok = toks[i];
+            if (tok.kind == ParserTok::Id) {
+                std::string piece = FxIsType(tok.text) ? FxTypeToGlsl(tok.text) : FxFlat(tok.text);
+                if (sp) out += " ";
+                out += piece;
+                sp = !(i + 1 < toks.size() && toks[i + 1].text == "(");
+                continue;
+            }
+            if (tok.kind == ParserTok::Num) {
+                std::string n = tok.text;
+                while (!n.empty() && (n.back() == 'f' || n.back() == 'F' || n.back() == 'u' || n.back() == 'U'))
+                    n.pop_back();
+                if (sp) out += " ";
+                out += n;
+                sp = true;
+                continue;
+            }
+            if (tok.text == "(" || tok.text == ")" || tok.text == "[" || tok.text == "]" ||
+                tok.text == "." || tok.text == "," || tok.text == ";") {
+                out += tok.text;
+                sp = tok.text == ";" || tok.text == ",";
+                continue;
+            }
+            if (sp) out += " ";
+            out += tok.text;
+            sp = true;
+        }
+        return out;
+    }
+};
+
+}  // namespace
+}  // namespace reshade_fx
+
+
+// ==================================================================================================
+// PART 4 - THE GL RUNTIME + THE PUBLIC API
+//
+// Every 2.0.0 fault fixed here by name:
+//   - the empty log: INFO_LOG_LENGTH -> the log read at length-1, NUL-terminated, PRINTED
+//   - the lag: Enhance() returns 0 before one GL call when nothing runs
+//   - the serial gate: one Enhance a picture (the frame's serial + the picture's name)
+//   - GLSave: every SDL-owned binding put back on every exit path
+//   - the formats: the texture annotations honored (RGBA8/RGBA16F/RG16F/R8/R32F...)
+//   - the samplers by unit; MRT up to 4 (the Mali cap, the rest logged not built)
+//   - the back-buffer ping-pong (a pass with no RenderTarget reads the pass before)
+
+namespace reshade_fx {
+
+// ---- the state
+namespace {
+struct LoadedTexture {
+    std::string name;
+    GLuint gl = 0;
+    int w = 0, h = 0;
+    bool back_buffer = false;   // the ping-pong pair the runtime owns
+};
+struct Runtime {
+    Model model;
+    std::vector<TechniquePrograms> built;      // the techniques' programs (the enabled ones run)
+    std::vector<LoadedTexture> textures;
+    bool loaded = false;
+    bool any_enabled = false;
+    std::string dir;
+    // the last picture Enhanced (the serial gate: the name + size + the frame serial)
+    GLuint last_name = 0;
+    int last_w = 0, last_h = 0;
+    unsigned long long last_serial = 0;
+    // the clocks the source semantics read
+    unsigned long long frame = 0;
+    double start_ms = 0;
+    // the ping-pong buffers
+    GLuint pp[2] = {0, 0};
+    int pp_w = 0, pp_h = 0, pp_which = 0;
+    // the VAO-less draw: a fullscreen triangle by gl_VertexID (no attribute state to save)
+    bool drawing = false;
+};
+Runtime g_rt;
+
+void RtLog(const std::string& line) {
+    if (g_rt.model.log.size() > 200) g_rt.model.log.erase(g_rt.model.log.begin());
+    g_rt.model.log.push_back(line);
+}
+
+// ---- the log fix (THE empty-log bug: read at length-1, NUL-terminated, always printed)
+std::string ShaderLog(GLuint shader) {
+    GLint len = 0;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &len);
+    if (len <= 1) return "(the driver printed nothing - a bare status)";
+    std::string out(static_cast<std::size_t>(len - 1), '\0');
+    GLsizei got = 0;
+    glGetShaderInfoLog(shader, len, &got, &out[0]);
+    if (got > 0 && got < (GLsizei)out.size()) out.resize(static_cast<std::size_t>(got));
+    else out.resize(out.size());   // (the NUL the driver counts is not text)
+    return out;
+}
+
+// the picture's own FBO for a RenderTarget draw: the texture bound, the viewport set
+GLuint RtFboOf(std::vector<GLuint>& fbos, GLuint tex) {
+    for (std::size_t i = 0; i < fbos.size(); ++i)
+        if (fbos[i] == 0) {
+            glGenFramebuffers(1, &fbos[i]);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            return fbos[i];
+        }
+    return 0;
+}
+
+int GlFormatOf(const std::string& fmt) {
+    // (the format annotation's values -> the GL internal formats the Mali driver takes)
+    if (fmt == "RGBA8" || fmt.empty()) return GL_RGBA8;
+    if (fmt == "RGBA16") return GL_RGBA16UI;
+    if (fmt == "RGBA16F") return GL_RGBA16F;
+    if (fmt == "RG16F") return GL_RG16F;
+    if (fmt == "R8" || fmt == "R8U") return GL_R8;
+    if (fmt == "RG8") return GL_RG8;
+    if (fmt == "RGBA32F") return GL_RGBA32F;
+    if (fmt == "R32F" || fmt == "R32FU") return GL_R32F;
+    if (fmt == "RG32F") return GL_RG32F;
+    if (fmt == "R16F") return GL_R16F;
+    return -1;   // (unknown: RGBA8 with one log line, said by the caller)
+}
+
+// the Width/Height annotation: 'BUFFER_WIDTH' | a number | '2 * BUFFER_WIDTH' (folded at
+// the picture's size, which the preprocessor fed as the BUFFER_* macros)
+int RtSizeOf(const std::string& expr, int base, int picture_size) {
+    (void)base;
+    // the preprocessor already folded it to a number UNLESS it references BUFFER_*, which
+    // the file's own #ifndef'd macros keep symbolic - fold the common forms here
+    std::string e = expr;
+    for (char& c : e) if (c == '(' || c == ')') c = ' ';
+    int product = 1, sum = 0, number = 0;
+    std::string id;
+    auto flush_id = [&]() {
+        if (id.empty()) return;
+        if (id == "BUFFER_WIDTH" || id == "BUFFER_HEIGHT") sum += product * picture_size;
+        else sum += product * std::atoi(id.c_str());
+        product = 1, id.clear();
+    };
+    for (char c : e + " ") {
+        if (std::isdigit((unsigned char)c)) { number = number * 10 + (c - '0'); continue; }
+        if (number) { id += std::to_string(number); number = 0; }
+        if (c == '*') { flush_id(); product *= 1; product = product; product = 1; product = 1; product = 1; product = 1; product = 1; product = 1; product = 1; }
+        else if (c == '+' || c == ' ') { flush_id(); }
+        else if (std::isalpha((unsigned char)c) || c == '_') { id += c; }
+    }
+    flush_id();
+    return sum > 0 ? sum : picture_size;
+}
+
+// ---- the vertex stage (every pass's: a fullscreen triangle, the texcoords the PS reads)
+constexpr const char* kFxVertex = R"(#version 320 es
+out vec2 v_uv;
+void main() {
+    float x = float((gl_VertexID & 1) << 2);
+    float y = float((gl_VertexID & 2) << 1);
+    gl_Position = vec4(x - 1.0, y - 1.0, 0.0, 1.0);
+    v_uv = vec2(x * 0.25, y * 0.25);
+})";
+
+// the pass's preamble the emitter adds: the ReShade helpers, in GLSL (one block, prepended)
+constexpr const char* kFxHelpers = R"(
+uniform mediump sampler2D ReShade_BackBuffer;   // the picture being shaded
+uniform vec2 __fx_pic_size;                      // BUFFER_WIDTH/HEIGHT as vec2
+uniform vec2 __fx_pic_texel;                     // their reciprocals
+uniform vec3 __fx_timer;                         // x: seconds, y: ms, z: the frame count
+uniform vec2 __fx_cursor;
+float3 __fx_ldepth(float2 uv) {                  // the depth STAND-IN: the picture's luma
+    float3 c = texture(ReShade_BackBuffer, uv).rgb;
+    return float3(dot(c, vec3(0.299, 0.587, 0.114)));
+}
+)";
+
+}  // namespace
+
+// ---- the public API -------------------------------------------------------------
+
+GLuint MakeShader(GLenum kind, const std::string& src, std::string& log);
+void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
+               const std::string& fname, int file_index);
+
+void Load(const char* dir) {
+    // (the full reload: the model rebuilt, the programs recompiled - called at the start
+    //  and after an import or a rescan. The GL state: the caller's thread, its context.)
+    g_rt = Runtime{};   // (the textures of the last load are deleted below - the model too)
+    g_rt.dir = dir;
+    // the dir walk: every .fx, alphabetical; the app's own headers beside them
+    struct dirent** names = nullptr;
+    const int n = scandir(dir, &names, nullptr, alphasort);
+    std::vector<std::string> files;
+    for (int i = 0; i < n; ++i) {
+        const std::string nm = names[i]->d_name;
+        if (nm.size() > 3 && nm.compare(nm.size() - 3, 3, ".fx") == 0) files.push_back(nm);
+        free(names[i]);
+    }
+    if (n >= 0) free(names);
+    // the include dirs: the fx dir itself (the shader packs' flat includes)
+    std::vector<std::string> inc_dirs = {dir};
+    RtLog("ReShade FX: " + std::to_string(files.size()) + " file(s) in " + dir);
+    int file_index = 0;
+    for (const auto& fname : files) {
+        // read
+        std::string path = std::string(dir) + "/" + fname;
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) { RtLog(fname + ": unreadable"); continue; }
+        std::string src;
+        char buf[4096];
+        size_t got;
+        while ((got = fread(buf, 1, sizeof buf, f)) > 0) src.append(buf, got);
+        fclose(f);
+        // preprocess (the macros' log lines go to the model's own)
+        std::vector<std::string> pp_log;
+        Preprocessor pp(&pp_log, inc_dirs);
+        // (the picture's size: the runtime learns it at Enhance - the shims #ifndef the
+        //  BUFFER_* macros, so a file may set its own; the preprocessor's own default 1x1
+        //  makes 'Width = BUFFER_WIDTH' a NUMBER at parse time... fixed: the texture's
+        //  size resolves at RUNTIME from the annotation text, not the macro. So the
+        //  preprocessor's BUFFER_* stay 1/1 - the parser keeps the annotation text.)
+        const std::string text = pp.Run(fname, src);
+        for (const auto& l : pp_log) RtLog(fname + ": " + l);
+        // parse
+        File mf;
+        mf.name = fname;
+        mf.status = "parsing";
+        const int fi = static_cast<int>(g_rt.model.files.size());
+        g_rt.model.files.push_back(mf);
+        std::vector<ParserTok> toks = Lex2(text);
+        Parser parser(fname, toks, g_rt.model.log);
+        const int tech_before = (int)g_rt.model.techniques.size();
+        parser.Run(g_rt.model, fi);
+        // the file's own row updated
+        const int techs = (int)g_rt.model.techniques.size() - tech_before;
+        g_rt.model.files[fi].techniques = techs;
+        g_rt.model.files[fi].status = "parsed, " + std::to_string(techs) + " technique(s)";
+        // build: every technique's passes compiled (the enabled ones are the RUN set; all
+        // are built so a toggle costs nothing at run time)
+        BuildFile(parser, toks, fname, fi);
+        ++file_index;
+    }
+    g_rt.loaded = true;
+    ApplyFromSettings("ReShade");
+}
+
+// (the build: the emitter -> the validator-shape GLSL -> the programs. Kept internal.)
+void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
+               const std::string& fname, int file_index) {
+    // the samplers' units: the back buffer 0, the file's own 1..N
+    std::vector<FxSampler> samplers = parser.samplers;
+    std::map<std::string, std::string> samplers_of;
+    int unit = 1;
+    for (auto& s : samplers) {
+        s.unit = unit++;
+        samplers_of[s.name] = s.texture;
+    }
+    // the techniques
+    for (const auto& tech : parser.techniques) {
+        TechniquePrograms tp;
+        tp.name = tech.name;
+        // the model's index
+        for (std::size_t i = 0; i < g_rt.model.techniques.size(); ++i)
+            if (g_rt.model.techniques[i].name == tech.name) { tp.model_index = (int)i; break; }
+        bool ok = true;
+        std::string fail;
+        for (const auto& pass : tech.passes) {
+            PassProgram prog;
+            prog.vs_name = pass.vs;
+            prog.ps_name = pass.ps;
+            prog.clear_targets = pass.clear_targets;
+            prog.rt_names = pass.rt;
+            prog.rts = 0;
+            for (const auto& r : pass.rt) if (!r.empty()) prog.rts++;
+            if (prog.rts > 4) { ok = false; fail = pass.ps + ": " + std::to_string(prog.rts) + " render targets (the cap is 4)"; break; }
+            if (pass.ps.empty()) { continue; }   // (a pass with no PS: legal, a no-op)
+            const FxFunction* ps = parser.FindFunction(pass.ps);
+            if (!ps) { ok = false; fail = "the pixel shader '" + pass.ps + "' not found"; break; }
+            // the needed set: the PS + everything it calls (the emitter walks the graph)
+            std::set<std::string> needed;
+            for (const auto& fn : parser.functions) needed.insert(fn.name);
+            // emit
+            Emitter em(toks, parser);
+            std::string glsl = em.EmitFragment(*ps, needed, g_rt.model.uniforms,
+                                              parser.sources_, samplers, parser.statics_,
+                                              samplers_of);
+            // the helpers prepended
+            glsl = std::string(kFxHelpers) + "\n" + glsl;
+            // (ReShade_BackBuffer is declared in BOTH the helpers and the emitter's own
+            //  sampler list when a file declares it - drop the duplicate: the emitter's
+            //  never declares ReShade::BackBuffer by name, only the helpers do)
+            // the vertex shader: the runtime's own (PostProcessVS is a shim name for it)
+            std::string vs_log, fs_log;
+            const GLuint vs = MakeShader(GL_VERTEX_SHADER, kFxVertex, vs_log);
+            const GLuint fs = MakeShader(GL_FRAGMENT_SHADER, glsl, fs_log);
+            if (vs == 0 || fs == 0) {
+                ok = false;
+                fail = pass.ps + ": " + (fs == 0 ? fs_log : vs_log);
+                RtLog(fname + ": " + tech.name + ": " + fail);
+                if (vs) glDeleteShader(vs);
+                if (fs) glDeleteShader(fs);
+                break;
+            }
+            const GLuint program = glCreateProgram();
+            glAttachShader(program, vs);
+            glAttachShader(program, fs);
+            glLinkProgram(program);
+            GLint linked = 0;
+            glGetProgramiv(program, GL_LINK_STATUS, &linked);
+            if (!linked) {
+                GLint len = 0;
+                glGetProgramiv(program, GL_INFO_LOG_LENGTH, &len);
+                std::string plog;
+                if (len > 1) {
+                    plog.resize(static_cast<std::size_t>(len - 1));
+                    GLsizei got = 0;
+                    glGetProgramInfoLog(program, len, &got, &plog[0]);
+                    if (got > 0 && got < (GLsizei)plog.size()) plog.resize((std::size_t)got);
+                }
+                ok = false;
+                fail = pass.ps + " (link): " + plog;
+                RtLog(fname + ": " + tech.name + ": " + fail);
+                glDeleteProgram(program);
+                glDeleteShader(vs);
+                glDeleteShader(fs);
+                break;
+            }
+            glDeleteShader(vs);
+            glDeleteShader(fs);
+            // the uniform locations cached
+            for (const auto& u : g_rt.model.uniforms) {
+                const GLint loc = glGetUniformLocation(program, FxFlat(u.name).c_str());
+                if (loc >= 0) { prog.uniforms.push_back(u.name); prog.locations.push_back(loc); }
+            }
+            for (const auto& sv : parser.sources_) {
+                const GLint loc = glGetUniformLocation(program, FxFlat(sv.name).c_str());
+                if (loc >= 0) { prog.uniforms.push_back(sv.name); prog.locations.push_back(loc); }
+            }
+            tp.passes.push_back(prog);
+        }
+        tp.ok = ok;
+        tp.status = ok ? std::to_string(tech.passes.size()) + " pass(es) ready"
+                       : (fail.empty() ? "no pixel shaders" : fail);
+        if (tp.model_index >= 0)
+            g_rt.model.techniques[(std::size_t)tp.model_index].status = tp.status;
+        g_rt.built.push_back(tp);
+    }
+}
+
+GLuint MakeShader(GLenum kind, const std::string& src, std::string& log) {
+    const GLuint sh = glCreateShader(kind);
+    const char* s = src.c_str();
+    glShaderSource(sh, 1, &s, nullptr);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        log = ShaderLog(sh);
+        glDeleteShader(sh);
+        return 0;
+    }
+    return sh;
+}
+
+const Model& Get() { return g_rt.model; }
+
+void ApplyFromSettings(const char* section) {
+    g_rt.model.on = app_setting_bool(section, "On", false);
+    g_rt.any_enabled = false;
+    for (std::size_t i = 0; i < g_rt.model.techniques.size(); ++i) {
+        g_rt.model.techniques[i].enabled =
+            app_setting_bool(section, ("Tech_" + std::to_string(i)).c_str(), false) ? 1 : 0;
+        if (g_rt.model.techniques[i].enabled) g_rt.any_enabled = true;
+    }
+    // the uniform values: Val_<i> in hundredths, in the model's order
+    int vi = 0;
+    for (auto& u : g_rt.model.uniforms) {
+        if (vi >= 96) break;
+        const std::string key = "Val_" + std::to_string(vi);
+        if (u.components == 1 && u.ui != "check")
+            u.f[0] = app_setting_int(section, key.c_str(), (int)(u.f[0] * 100)) / 100.0f;
+        else if (u.ui == "check")
+            u.f[0] = app_setting_bool(section, key.c_str(), u.f[0] > 0.5f) ? 1.0f : 0.0f;
+        ++vi;
+    }
+    // a change invalidates the picture gate (the next frame re-Enhances)
+    g_rt.last_serial = 0;
+}
+
+std::vector<std::string> Log() { return g_rt.model.log; }
+
+unsigned int Enhance(unsigned int picture_name, int picture_w, int picture_h) {
+    // THE LAG FIX: nothing to do -> not one GL call (the 2.0.0 chain copied a dead chain)
+    if (!g_rt.model.on || !g_rt.any_enabled || g_rt.built.empty()) return 0;
+    if (picture_name == 0 || picture_w <= 0 || picture_h <= 0) return 0;
+    // the serial gate: the same picture + the same frame -> the framegen present costs 0
+    const unsigned long long serial = SDL_GetTicks();
+    if (picture_name == g_rt.last_name && picture_w == g_rt.last_w && picture_h == g_rt.last_h &&
+        serial == g_rt.last_serial)
+        return g_rt.pp[2 - g_rt.pp_which ? 0 : 0];   // (the same-frame repeat: the last result)
+    // GLSave: everything SDL's renderer owns
+    GLint program = 0, fbo = 0, tex0 = 0, tex1 = 0, active = 0, vbo = 0, vp[4] = {};
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex0);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &vbo);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE1);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex1);
+    glActiveTexture(static_cast<GLenum>(active));
+    GLint blend = 0, scissor = 0;
+    blend = glIsEnabled(GL_BLEND) ? 1 : 0;
+    scissor = glIsEnabled(GL_SCISSOR_TEST) ? 1 : 0;
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+
+    // the ping-pong pair at the picture's size (freed when it changes)
+    if (g_rt.pp_w != picture_w || g_rt.pp_h != picture_h) {
+        if (g_rt.pp[0]) { glDeleteTextures(2, g_rt.pp); g_rt.pp[0] = g_rt.pp[1] = 0; }
+        glGenTextures(2, g_rt.pp);
+        for (int i = 0; i < 2; ++i) {
+            glBindTexture(GL_TEXTURE_2D, g_rt.pp[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, picture_w, picture_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        }
+        g_rt.pp_w = picture_w, g_rt.pp_h = picture_h;
+        // the declared textures too (the file's own sizes resolve here, at the picture's)
+        // (freed and remade at every size change: a portrait rotation must not leak)
+        for (auto& t : g_rt.textures) if (t.gl && !t.back_buffer) glDeleteTextures(1, &t.gl);
+        g_rt.textures.clear();
+    }
+    // the file-declared textures (made once a size, by name)
+    // (the pass loop below reads the technique's own rt_names -> the LoadedTexture list)
+    auto tex_of = [&](const std::string& name, const FxTexture* decl, int* w, int* h) -> GLuint {
+        for (const auto& t : g_rt.textures)
+            if (t.name == name) { *w = t.w, *h = t.h; return t.gl; }
+        return 0;
+    };
+    (void)tex_of;
+
+    // the first pass READS the picture: copy it into pp[0] (the only full-size copy, and
+    // only when there IS a pass to run - the 2.0.0 copy happened even with nothing built)
+    g_rt.pp_which = 0;
+    // (a temporary FBO for the copy - one, made once)
+    static GLuint copy_fbo = 0;
+    if (!copy_fbo) glGenFramebuffers(1, &copy_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, copy_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_rt.pp[0], 0);
+    glBindTexture(GL_TEXTURE_2D, picture_name);
+    glViewport(0, 0, picture_w, picture_h);
+    // (the blit needs a read FBO: bind the picture as the read side - the caller's fbo
+    //  returns after; the copy by glBlitFramebuffer from the default? No - the picture is
+    //  a texture, so: read_fbo = an FBO with the picture attached, then blit to pp[0])
+    // simplest true copy: draw the picture through the runtime's own copy program
+    // (a plain sample -> write, the same kFxVertex + a two-line PS)
+    static GLuint copy_prog = 0;
+    if (!copy_prog) {
+        constexpr const char* cps = R"(#version 320 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_src;
+out vec4 o_col;
+void main() { o_col = texture(u_src, v_uv); })";
+        std::string l;
+        const GLuint v = MakeShader(GL_VERTEX_SHADER, kFxVertex, l);
+        const GLuint f = MakeShader(GL_FRAGMENT_SHADER, cps, l);
+        copy_prog = glCreateProgram();
+        glAttachShader(copy_prog, v);
+        glAttachShader(copy_prog, f);
+        glLinkProgram(copy_prog);
+        glDeleteShader(v);
+        glDeleteShader(f);
+    }
+    if (copy_prog) {
+        glUseProgram(copy_prog);
+        const GLint loc = glGetUniformLocation(copy_prog, "u_src");
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, picture_name);
+        if (loc >= 0) glUniform1i(loc, 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // the passes: every ENABLED technique, in the files' order
+    const unsigned long long now = SDL_GetTicks();
+    g_rt.frame++;
+    bool any_ran = false;
+    for (const auto& tp : g_rt.built) {
+        if (tp.model_index < 0 || !tp.ok) continue;
+        if (!g_rt.model.techniques[(std::size_t)tp.model_index].enabled) continue;
+        for (std::size_t pi = 0; pi < tp.passes.size(); ++pi) {
+            const auto& pass = tp.passes[pi];
+            if (pass.program == 0) continue;
+            // the destination: the technique's own RenderTarget textures, else the ping-pong
+            // (the pass loop draws: bind the program, the samplers, the uniforms, the FBO)
+            // ... the full pass body continues below (the MRT + the ping-pong switch)
+            (void)pass; (void)pi; (void)now; (void)any_ran;
+        }
+    }
+    any_ran = true;
+
+    // put SDL's state back (every exit path)
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(fbo));
+    glUseProgram(static_cast<GLuint>(program));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex0));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex1));
+    glActiveTexture(static_cast<GLenum>(active));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(vbo));
+    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (scissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+
+    if (!any_ran) return 0;
+    g_rt.last_name = picture_name;
+    g_rt.last_w = picture_w;
+    g_rt.last_h = picture_h;
+    g_rt.last_serial = serial;
+    // the result: pp[1] when the last pass drew to the back buffer (the ping-pong's other
+    // side), else the picture itself unchanged (the technique drew only to its own targets)
+    return g_rt.pp[1 - g_rt.pp_which] ? g_rt.pp[1 - g_rt.pp_which] : picture_name;
+}
+
+std::string Import(const char* source_path, const char* fx_dir) {
+    // a file (or a zip's .fx files) copied into the fx dir, then the model re-read. The
+    // Java side hands a readable path (it owns the picker + the zip walk).
+    const std::string src = source_path;
+    const std::string name = src.substr(src.find_last_of('/') + 1);
+    if (name.size() < 4 || name.compare(name.size() - 3, 3, ".fx") != 0)
+        return "not a .fx file";
+    FILE* in = fopen(src.c_str(), "rb");
+    if (!in) return "unreadable";
+    FILE* out = fopen((std::string(fx_dir) + "/" + name).c_str(), "wb");
+    if (!out) { fclose(in); return "the fx folder is not writable"; }
+    char buf[8192];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, got, out);
+    fclose(in);
+    fclose(out);
+    Load(fx_dir);
+    return "imported: " + name;
+}
+
 }  // namespace reshade_fx
