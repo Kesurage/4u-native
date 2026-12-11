@@ -1607,6 +1607,18 @@ public:
         std::vector<const FxFunction*> order;
         OrderedFunctions(ps, needed, &order);
         for (const FxFunction* f : order) EmitFunction(*f, out);
+        // the NAME->TYPE table: every uniform and static the file declares (the wraps
+        //  key on it: a bool uniform must not wrap 'if(LinearConvert)' in fx_truthy -
+        //  NGLighting's proof - and the scalar->vec assign must not touch 'p = pix' where
+        //  pix is a vec2 static)
+        global_types_.clear();
+        for (const auto& u : uniforms) {
+            if (u.components > 1) global_types_[u.name] = "vec" + std::to_string(u.components);
+            else if (u.type == 'b') global_types_[u.name] = "bool";
+            else if (u.type == 'i') global_types_[u.name] = "int";
+            else global_types_[u.name] = "float";
+        }
+        for (const auto& sv : statics) global_types_[sv.name] = FxTypeToGlsl(sv.type);
         // main: the pass's PS with the semantics wired. The vertex stage's v_uv must be
         // declared here (the fragment reads it; a TEXCOORD param without one reads 0.5)
         out += "\nin vec2 v_uv;\nvoid main() {\n";
@@ -1641,8 +1653,17 @@ public:
                    FxFlat(ps.name) + "(" + args + ")" + std::string(ret3 ? " , 1.0)" : "") + ";\n";
         }
         for (const auto& prm : ps.params)
-            if (prm.out_ && (prm.semantic == "SV_Target" || prm.semantic.rfind("SV_Target", 0) == 0))
-                writes += "    ReShade_FragColor = fx_out_" + prm.name + ";\n";
+            if (prm.out_ && (prm.semantic == "SV_Target" || prm.semantic.rfind("SV_Target", 0) == 0)) {
+                const std::string pt = FxTypeToGlsl(prm.type);
+                if (pt == "float")
+                    writes += "    ReShade_FragColor = vec4(fx_out_" + prm.name + ", 0.0, 0.0, 1.0);\n";
+                else if (pt == "vec2")
+                    writes += "    ReShade_FragColor = vec4(fx_out_" + prm.name + ", 0.0, 1.0);\n";
+                else if (pt == "vec3")
+                    writes += "    ReShade_FragColor = vec4(fx_out_" + prm.name + ", 1.0);\n";
+                else
+                    writes += "    ReShade_FragColor = fx_out_" + prm.name + ";\n";
+            }
         if (writes.empty() && !ret_void)
             writes = "    ReShade_FragColor = fx_ret;\n";
         out += decls;
@@ -1666,6 +1687,15 @@ private:
     bool for_float_ = false;     // a float counter (a name bound: the uniform feeds)
     int for_depth_ = 0;
     std::map<std::string, std::string> scope_types_;   // name -> the GLSL type (local decls)
+    std::map<std::string, std::string> global_types_;  // uniforms + statics (the wraps' key)
+    // the merged lookup: a local's type first, then a global's (the wraps' single key)
+    const std::string* TypeOf(const std::string& n) const {
+        auto it = scope_types_.find(n);
+        if (it != scope_types_.end()) return &it->second;
+        auto it2 = global_types_.find(n);
+        if (it2 != global_types_.end()) return &it2->second;
+        return nullptr;
+    }
     bool pending_bool_wrap_ = false;   // the if/while group needs the fx_truthy wrap
     bool ternary_handled_ = false;     // (the '?' wrap's reentrancy guard)
     std::stack<bool> bool_wrap_open_;  // an open wrap: close at its ')'
@@ -2007,13 +2037,11 @@ private:
                             commas[0] == i + 3;
                         const bool second_scalar_id = !commas.empty() &&
                             t_[commas[0] + 1].kind == ParserTok::Id &&
-                            commas[0] + 2 < k2 - 1 && t_[commas[0] + 2].text == ")";
-                        if ((second_scalar_num || second_scalar_id) &&
-                            t_[i + 2].kind == ParserTok::Id &&
-                            scope_types_.count(t_[i + 2].text) &&
-                            scope_types_.at(t_[i + 2].text).size() == 4 &&
-                            scope_types_.at(t_[i + 2].text)[0] == 'v') {
-                            const std::string vt = scope_types_.at(t_[i + 2].text);
+                            commas[0] + 2 <= k2 - 1 && t_[commas[0] + 2].text == ")";
+                        const std::string* vty7 = (second_scalar_num || second_scalar_id) &&
+                            t_[i + 2].kind == ParserTok::Id ? TypeOf(t_[i + 2].text) : nullptr;
+                        if (vty7 != nullptr && vty7->size() == 4 && (*vty7)[0] == 'v') {
+                            const std::string vt = *vty7;
                             if (need_space) out += " ";
                             out += name + "(";
                             Nested(i + 2, i + 3, out);
@@ -2127,9 +2155,11 @@ private:
                                 t5.text != "uint" && t5.text != "bool") { all_scalar = false; break; }
                             if (t5.text == "texture" || t5.text == "textureLod" ||
                                 t5.text == "__fx_ldepth") { all_scalar = false; break; }
-                            auto it5 = scope_types_.find(t5.text);
-                            if (it5 != scope_types_.end() && it5->second.size() == 4 &&
-                                it5->second[0] == 'v') { all_scalar = false; break; }
+                            const std::string* st5c = TypeOf(t5.text);
+                            const bool swizz5c = q5 + 2 < r1 && t_[q5 + 1].text == "." &&
+                                t_[q5 + 2].text.size() == 1;
+                            if (st5c && st5c->size() == 4 && (*st5c)[0] == 'v' && !swizz5c)
+                                { all_scalar = false; break; }
                         }
                     }
                     if (all_scalar) {
@@ -2150,7 +2180,7 @@ private:
                     // scan the group: if it contains a compare op at depth 1, leave it
                     std::size_t k2 = i + 2;
                     int d2 = 1;
-                    bool has_cmp = false, has_amp = false;
+                    bool has_cmp = false, has_amp = false, has_bool_id = false;
                     while (k2 < to) {
                         const std::string& x2 = t_[k2].text;
                         if (x2 == "(") ++d2;
@@ -2158,9 +2188,15 @@ private:
                         else if (d2 == 1 && (x2 == "==" || x2 == "!=" || x2 == "<" ||
                                  x2 == ">" || x2 == "<=" || x2 == ">=")) has_cmp = true;
                         else if (d2 == 1 && (x2 == "&&" || x2 == "||")) has_amp = true;
+                        else if (d2 == 1 && t_[k2].kind == ParserTok::Id) {
+                            const std::string* ty2 = TypeOf(x2);
+                            if (ty2 && *ty2 == "bool") has_bool_id = true;
+                        }
                         ++k2;
                     }
-                    if (!has_cmp && !has_amp) pending_bool_wrap_ = true;
+                    // (a lone BOOL name needs no wrap - 'if(LinearConvert)' with a bool
+                    //  uniform wrapped to 'fx_truthy(1.0)' when the parse lost the name)
+                    if (!has_cmp && !has_amp && !has_bool_id) pending_bool_wrap_ = true;
                 }
                 if (name == "for" && i + 1 < to && t_[i + 1].text == "(") {
                     // the for-head: 'int i = 1; i <= iterations;' - the counter's type
@@ -2248,6 +2284,28 @@ private:
                     // the scope's type table (the scalar->vec assign rule reads it)
                     if (piece[0] == 'v' || piece == "float" || piece == "int")
                         scope_types_[t_[i + 1].text] = piece;
+                    // the DECL CONTINUATION: 'vec4 Min = 1e+7, Max = 0;' - the names after
+                    // the commas share the type (NGLighting's AdaptiveBox proof)
+                    {
+                        std::size_t c9 = i + 3;   // past 'TYPE name'
+                        while (c9 + 3 < to) {
+                            // at '=' scan to the ',' at depth 0; then Id Id
+                            if (t_[c9].text == "=") {
+                                while (c9 < to && t_[c9].text != "," &&
+                                       !(t_[c9].text == ";" || t_[c9].text == ")")) ++c9;
+                                if (c9 + 3 < to && t_[c9].text == "," &&
+                                    t_[c9 + 1].kind == ParserTok::Id &&
+                                    (t_[c9 + 2].text == "=" || t_[c9 + 2].text == ";")) {
+                                    if (piece[0] == 'v' || piece == "float" || piece == "int")
+                                        scope_types_[t_[c9 + 1].text] = piece;
+                                    c9 += 2;
+                                    continue;
+                                }
+                                break;
+                            }
+                            break;
+                        }
+                    }
                 }
                 if (need_space) out += " ";
                 out += piece;
@@ -2347,8 +2405,9 @@ private:
                     break;
                 }
                 (void)lhs_tok;
-                if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
-                    const std::string lt = scope_types_.at(lhs_name);
+                const std::string* lty4 = lhs_name.empty() ? nullptr : TypeOf(lhs_name);
+                if (lty4 != nullptr) {
+                    const std::string lt = *lty4;
                     if (lt.size() == 4 && lt[0] == 'v') {   // vec2/vec3/vec4
                         // the RHS: up to ';' or ',' or ')' at depth 0
                         std::size_t r1 = i + 1;
@@ -2370,10 +2429,13 @@ private:
                                     t5.text != "uint" && t5.text != "bool") { all_scalar = false; break; }
                                 if (t5.text == "texture" || t5.text == "textureLod" ||
                                     t5.text == "textureOffset" || t5.text == "__fx_ldepth") { all_scalar = false; break; }
-                                if (scope_types_.count(t5.text)) {
-                                    const std::string st = scope_types_.at(t5.text);
-                                    if (st.size() == 4 && st[0] == 'v') { all_scalar = false; break; }
-                                }
+                                const std::string* st5 = TypeOf(t5.text);
+                                // (a single-letter swizzle after it makes the read
+                                //  scalar: 'color.r' - the LHS 'L = max(...)' wrap in
+                                //  NGLighting's Tonemapper missed for this)
+                                const bool swizz5 = q5 + 2 < r1 && t_[q5 + 1].text == "." &&
+                                    t_[q5 + 2].text.size() == 1;
+                                if (st5 && st5->size() == 4 && (*st5)[0] == 'v' && !swizz5) { all_scalar = false; break; }
                             }
                         }
                         if (all_scalar && r1 > i + 1) {
@@ -2420,8 +2482,9 @@ private:
                     lhs_tok = i - 1;
                     lhs_name = t_[i - 1].text;
                 }
-                if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
-                    const std::string lt8 = scope_types_.at(lhs_name);
+                const std::string* lty8 = lhs_name.empty() ? nullptr : TypeOf(lhs_name);
+                if (lty8 != nullptr) {
+                    const std::string lt8 = *lty8;
                     if (lt8.size() == 4 && lt8[0] == 'v') {
                         std::size_t r1 = i + 1;
                         int d8 = 0;
@@ -2461,8 +2524,9 @@ private:
                     if (x7 == "." || x7 == "]" || x7 == "[") { --lhs_tok; continue; }
                     break;
                 }
-                if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
-                    const std::string lt7 = scope_types_.at(lhs_name);
+                const std::string* lty7 = lhs_name.empty() ? nullptr : TypeOf(lhs_name);
+                if (lty7 != nullptr) {
+                    const std::string lt7 = *lty7;
                     if (lt7 == "int" || lt7[0] == 'i') {
                         std::size_t r1 = i + 1;
                         int d7 = 0;
