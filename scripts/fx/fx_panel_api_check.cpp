@@ -69,8 +69,50 @@ int main() {
     return 0;
 }
 
+// (the whole GL surface the runtime touches, stubbed for the offline check)
 void glDrawBuffers(int, const unsigned int*) {}
 void glClear(unsigned int) {}
+void glGetShaderiv(unsigned int, unsigned int, int*) {}
+void glGetShaderInfoLog(unsigned int, int, int*, char*) {}
+void glGetProgramiv(unsigned int, unsigned int, int*) {}
+void glGetProgramInfoLog(unsigned int, int, int*, char*) {}
+void glGenFramebuffers(int, unsigned int*) {}
+void glDeleteFramebuffers(int, const unsigned int*) {}
+void glBindFramebuffer(unsigned int, unsigned int) {}
+void glFramebufferTexture2D(unsigned int, unsigned int, unsigned int, unsigned int, int) {}
+void glBlitFramebuffer(int, int, int, int, int, int, int, int, unsigned int, unsigned int) {}
+unsigned int glCreateShader(unsigned int) { return 1; }
+void glShaderSource(unsigned int, int, const char* const*, const int*) {}
+void glCompileShader(unsigned int) {}
+unsigned int glCreateProgram() { return 1; }
+void glAttachShader(unsigned int, unsigned int) {}
+void glLinkProgram(unsigned int) {}
+void glDeleteShader(unsigned int) {}
+void glDeleteProgram(unsigned int) {}
+void glGetIntegerv(unsigned int, int*) {}
+int glGetUniformLocation(unsigned int, const char*) { return 0; }
+void glUniform1i(int, int) {}
+void glUniform1f(int, float) {}
+void glUniform2f(int, float, float) {}
+void glUniform3f(int, float, float, float) {}
+void glUniform1fv(int, int, const float*) {}
+void glUniform4fv(int, int, const float*) {}
+void glActiveTexture(unsigned int) {}
+void glDrawArrays(unsigned int, int, int) {}
+void glViewport(int, int, int, int) {}
+void glDisable(unsigned int) {}
+void glEnable(unsigned int) {}
+unsigned char glIsEnabled(unsigned int) { return 0; }
+void glGenTextures(int, unsigned int*) {}
+void glDeleteTextures(int, const unsigned int*) {}
+void glBindTexture(unsigned int, unsigned int) {}
+void glTexImage2D(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void*) {}
+void glTexParameteri(unsigned int, unsigned int, int) {}
+void glUseProgram(unsigned int) {}
+void glBindBuffer(unsigned int, unsigned int) {}
+void glFinish() {}
+void glClearColor(float, float, float, float) {}
+extern "C" unsigned long long SDL_GetTicks() { return 12345; }
 
 // the app settings stubs (the harness runs no panel)
 bool app_setting_bool(const char* s, const char* k, bool d) { (void)s; (void)k; return d; }
