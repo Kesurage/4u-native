@@ -83,6 +83,9 @@ void glDisableVertexAttribArray(GLuint) {}
 void glEnableVertexAttribArray(GLuint) {}
 void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*) {}
 void glFinish(void) {}
+void glDrawBuffers(GLsizei, const GLenum*) {}
+void glClear(GLbitfield) {}
+
 
 // the app settings: the defaults (the harness runs no panel)
 std::string app_setting(const char* s, const char* k, const char* d) { (void)s; (void)k; return d; }

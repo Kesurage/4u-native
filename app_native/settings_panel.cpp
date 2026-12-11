@@ -980,7 +980,7 @@ Draft load() {
         // the uniform values in the model's order: Val_<i> in hundredths (the fx files'
         // own defaults when the ini has none)
         int vi = 0;
-        for (const auto& u : reshade_fx::Uniforms()) {
+        for (const auto& u : reshade_fx::Get().uniforms) {
             if (vi >= Draft::kFxValuesMax) break;
             if (u.ui == "slider")
                 d.fx_val[vi] = app_setting_int(reshade_fx::kSection, ("Val_" + std::to_string(vi)).c_str(),
@@ -4012,8 +4012,8 @@ void rows_graphics_reshade(std::vector<Row>& r) {
         "la imagen, una vez por frame del juego; el desenfoque corre a un cuarto de la "
         "imagen, el mismo truco que el bloom propio de la app. Si el FPS baja mas de lo que "
         "quieres, apaga una tecnica; ninguna hace falta para jugar.");
-    const auto& techs = reshade_fx::Techniques();
-    const auto& unis = reshade_fx::Uniforms();
+    const auto& techs = reshade_fx::Get().techniques;   // (the 2.1.0 API: Get(), not the old tables)
+    const auto& unis = reshade_fx::Get().uniforms;
     int val_i = 0;
     for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
         add_bool(r, ("fx_tech_" + std::to_string(ti)).c_str(),
@@ -4036,6 +4036,33 @@ void rows_graphics_reshade(std::vector<Row>& r) {
                          &c.fx_check[val_i]);
             }
             ++val_i;
+        }
+    }
+    // (2.1.0) the technique STATUS lines: the honest per-shader verdicts (the same
+    //  glslang-class checks the harness ran) - a technique whose pass failed compiles shows
+    //  its reason; one that passes shows its pass count
+    for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
+        Row st;
+        st.id = "fx_status_" + std::to_string(ti);
+        st.name = techs[ti].status.empty() ? std::string("not run yet") : techs[ti].status;
+        r.push_back(std::move(st));
+    }
+    // (2.1.0) the FILES the chain loaded: each with its technique count and state
+    for (const auto& f : reshade_fx::Get().files) {
+        Row fr;
+        fr.id = "fx_file_" + f.name;
+        fr.name = f.name + ": " + (f.status.empty() ? std::string("loaded") : f.status);
+        r.push_back(std::move(fr));
+    }
+    // (2.1.0) the LOG tail: the chain's own lines (a compile error's real text)
+    {
+        const auto& lg = reshade_fx::Get().log;
+        const std::size_t from = lg.size() > 6 ? lg.size() - 6 : 0;
+        for (std::size_t li = from; li < lg.size(); ++li) {
+            Row lr;
+            lr.id = "fx_log_" + std::to_string(li);
+            lr.name = lg[li].size() > 200 ? lg[li].substr(0, 200) + "..." : lg[li];
+            r.push_back(std::move(lr));
         }
     }
 }
