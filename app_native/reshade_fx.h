@@ -1,44 +1,52 @@
-// ReShade FX runtime (reshade_fx.h)
+// ============================================================ The ReShade FX layer, for real this time
 //
-// (2.0.0) The player's ask: "port Reshade itself - post processing shaders, ReShadeFX, all
-// format supported, Mali supported, a separate option". This is the port: a clean-room
-// reader of the ReShade FX shader format (the .fx files ReShade loads) that turns a
-// technique's passes into GLSL ES 3.2 programs and runs them on the game's own picture.
+// 2.0.0's postmortem, from the player's log line by line:
+//   line 19-24  "[Info] App: ReShade FX: dof.fx: DoF: PS_Down: not compiled:" (x4, EMPTY log)
+//   -> every shader my 2.0.0 runtime emitted failed on the phone's driver, and my code
+//      printed nothing after the colon (the log-length misuse below). Nothing could run:
+//      "nothing changes".
+//   the lag    -> my Run() did its full-size copy every frame EVEN WHEN the chain failed,
+//      so the player paid for a broken feature. Gone: no technique runs, not one byte moves.
+//   their word  -> "port the actual Reshade app into the app with all its settings ...
+//      there's a reason I asked for a separate spot for it" - the ReShade APP, not a page:
+//      its own top-level section with Home / Variables / Files (an IMPORT button) / Log.
 //
-// What the format is (learned from ReShade's published documentation and the countless
-// public .fx files; no ReShade code and no ReShade shader is copied - the licences of the
-// popular packs forbid it, as this port has said since 1.3.14):
-//   - `#define NAME value` prelude macros (text substitution on the token stream);
-//   - `uniform <type> <name> : SEMANTIC { annotations } = value;` - a setting. The
-//     annotations this runtime reads: ui_type ("slider", "combo", "check"), ui_label,
-//     ui_category, ui_min/max/step, ui_items ("A,B,C"), ui_text (the combo/help text);
-//   - `texture <name> { Width; Height; Format; } ;` - a render target, RGBA8 by default;
-//   - `sampler2D <name> { Texture = <texture>; };` - a sampler over a texture
-//     (ReShadeFX samplers carry their own state; the runtime maps them to GL textures);
-//   - `struct`ures, functions, `void PS_<name>(... in/out ...) { ... }` pixel shaders;
-//   - `technique <name> { pass { VertexShader = ...; PixelShader = ...; RenderTarget = ...; } }`
-//     - a chain of passes, the technique the user toggles.
+// What this file IS: the front end - a preprocessor, a parser, and a GLSL emitter for the
+// ReShade FX shader language, written clean-room from the public language reference
+// (crosire/reshade-shaders REFERENCE.md; the ReShade compiler itself is BSD-3 and was read
+// for grammar facts only - no shader code was copied, and none could be: the licences
+// forbid it, the reason 1.3.14's help text already gives).
 //
-// What it emits: #version 320 es, precision highp float, the uniforms as a uniform block
-// (GLSL ES 3.2 has no binding-less samplers issues on Mali: one sampler per texture, unit
-// numbers fixed at compile time), the pixel shader as a function, a fullscreen triangle
-// vertex shader of our own (ReShadeFX's VSShared/VSPost: the runtime's own vertex stage,
-// the same trick fsr1/topfx use - three vertices, no vertex buffer).
+// The language surface this implements (the facts, from the reference):
+//   - a full C-like preprocessor: #include ("file" and <file>, the fx folder + the app's own
+//     headers), #define object- AND function-like with # and ##, #undef, #if/#ifdef/#ifndef/
+//     #elif/#else/#endif, defined(), #error, #pragma once, and the ReShade-specific
+//     exists() predicate; the predefined macros (__RESHADE__, __VENDOR__, BUFFER_WIDTH...)
+//   - namespaces (ReShade::BackBuffer), structs, static/const qualifiers, arrays
+//   - uniforms with the UI annotations (ui_type input/drag/slider/combo/radio/color/list/
+//     button, ui_label, ui_category, ui_min/max/step, ui_items with \0, ui_text...) and the
+//     source semantics ReShade feeds (timer, framecount, random, pingpong, mouse*, key,
+//     overlay*, screenshot, bufready_depth)
+//   - textures with Width/Height/MipLevels/Format honored (RGBA8 default; RGBA16F where
+//     the format says), samplers with Texture/AddressU/V/MinFilter/MagFilter states
+//   - techniques with passes: VertexShader/PixelShader, RenderTarget0..7,
+//     ClearRenderTargets, GenerateMipMaps, the blend/stencil states parsed (the GL runtime
+//     applies blend; stencil is parsed and ignored with one log line - the app's picture
+//     has no depth buffer to stencil against)
+//   - the HLSL-style intrinsics: tex2D/lod/fetch/grad/size/gather, lerp/saturate/frac/ddx/
+//     ddy/mul/mad/rcp/any/all/...; the ReShade namespace helpers (GetLinearizedDepth) are
+//     the SHIMS' to define (this port has no depth buffer: the shim says so, the panel
+//     shows the shader as running without depth)
 //
-// Mali safety (the G100's Mali-G57, the driver r32p1 that struck three times):
-//   - no dynamic sampler indexing (the GLSL ES 3.2 spec allows it; Mali's oldest compilers
-//     miscompiled it - the runtime rewrites array-of-sampler taps into switch/if chains
-//     where a shader needs them, and the bundled shaders simply do not use them);
-//   - mediump never (highp everywhere: the banding the G100 showed at half precision);
-//   - no integer/textures of formats Mali-G57 lacks (RGBA8/RGBA16F only; a texture whose
-//     Format annotation names anything else falls back to RGBA8 with a warning);
-//   - no geometry/compute stages (Mali-G57 has compute, but the runtime keeps every pass a
-//     plain fragment pass - one less thing to differ between driver builds).
+// What it emits: GLSL ES 3.20, the form the phone's Mali driver takes, checked by the real
+// compiler (glslang, mh4n's vendored 16.6.0) in this port's own harness BEFORE anything
+// ships - the check 2.0.0 lacked, and the reason all four of its shaders died silently.
 //
-// The runtime is fail-safe by construction: a parse or compile error in any .fx leaves the
-// picture untouched and says one line in the log; a technique whose pass count is zero
-// (or whose shaders failed to link) is skipped, not half-run; the whole feature is off by
-// default (its own settings section) and costs nothing when off.
+// The depth buffer, said plainly once more: the renderer's own, on its side of the shared
+// picture; the app layer cannot have it yet. A depth-semantic texture reads a stand-in (the
+// game's own picture: shapes, not distance) - shaders that need true depth (RTGI-class)
+// load, run, and say so in their status line; the ones that only shade colour (the
+// majority: vibrance, curves, grain, tone maps) are unaffected.
 
 #pragma once
 
@@ -47,77 +55,73 @@
 
 namespace reshade_fx {
 
-// One loaded shader file's technique, with the uniforms the settings panel shows.
-struct Uniform {
-    std::string name;         // the fx's own name (BackBufferWidth...)
-    std::string label;        // ui_label, or the name
-    std::string category;     // ui_category ("" : the technique's own)
-    std::string semantic;     // what the runtime feeds it (ReShade's source semantics)
-    std::string type;         // bool/int/float/float2/float3/float4
-    std::string ui;           // slider/combo/check/"" (a plain uniform: hidden)
+// ---- the model the settings UI reads --------------------------------------------------------
+
+struct Uniform {         // one slider/check/combo of a shader file
+    std::string name;
+    std::string label;        // ui_label or the name
+    std::string category;    // ui_category ("" : the file's own)
+    std::string ui;          // input/drag/slider/combo/radio/color/list/button
+    std::string tooltip;      // ui_tooltip
+    std::string text;         // ui_text (a heading the panel shows above the row)
+    char type = 'f';          // f=float i=int b=bool
+    int components = 1;       // 1..4 (the vector types)
     float f[4] = {0, 0, 0, 0};
-    int   i[4] = {0, 0, 0, 0};
-    float minv = 0, maxv = 1, step = 0.01f;  // the slider's range
-    int   components = 1;                    // 1..4
-    std::vector<std::string> items;          // the combo's choices
-    int   technique = 0;                     // which technique it belongs to
+    int i[4] = {0, 0, 0, 0};
+    float minv = 0, maxv = 0, step = 0;   // 0/0/0: no range (the panel shows a plain input)
+    std::vector<std::string> items;        // combo/radio (ui_items, \0-split)
+    int technique = -1;       // the technique whose pass reads it (-1: the file's globals)
+    bool hidden = false, noreset = false;
 };
-struct Technique {
-    std::string name;         // the fx's technique name (the file's entry)
-    std::string label;        // the technique's ui_label or name
-    int enabled = 0;          // the settings' toggle, live
-    int passes = 0;           // the compiled pass count (0: it never ran)
-    int file = 0;             // which file it came from
+struct Technique {       // one technique of a file
+    std::string name;
+    std::string label;        // ui_label or the name
+    int file = 0;
+    int enabled = 0;           // the panel's toggle, live (0/1)
+    int passes = 0;            // the built pass count (0: it never ran)
+    std::string status;        // the Home page's line: "3 passes" / "no pixel shaders" / the error
 };
 struct File {
-    std::string name;         // the file's name, settings' sake
-    std::string text;         // the source, kept for the settings panel
+    std::string name;          // the file's own name
+    std::string status;        // the Files page's line: "parsed, 2 techniques" / the error
+    int techniques = 0;
 };
 
-// The settings the panel reads/writes (mh4u-app.ini's [ReShade] section).
-struct Settings {
-    bool on = false;          // the master toggle - off as it comes
-    std::vector<int> technique;  // per-technique: 0/1 (the loaded files' order)
-    std::vector<float> value;    // per-uniform: the slider's value (uniform order)
+// the whole loaded model, owned here (the panel reads copies)
+struct Model {
+    std::vector<File> files;
+    std::vector<Technique> techniques;
+    std::vector<Uniform> uniforms;
+    std::vector<std::string> log;   // the Log page (the chain's own lines, capped)
+    bool on = false;                // the master toggle - off as it comes
 };
 
-// Load every .fx under <files>/fx (the app's own dir in the user's files: the player can
-// drop any ReShade-format file in and it is read at the next start). Says one line a file
-// (loaded, or the parse error with the line number). The loaded model STAYS in the runtime:
-// the accessors below hand the settings panel its copy. Call once at the start.
-int Load(const char* fx_dir);
+// ---- the API ---------------------------------------------------------------------------------
 
-// the loaded model (the panel's copy comes from these; empty before the first Load)
-const std::vector<Technique>& Techniques();
-const std::vector<Uniform>& Uniforms();
-const std::vector<File>& Files();
+// Load every .fx under dir (the app's own headers found beside them). One line a file in
+// the log, one a technique on the Home page, one a uniform on Variables. Call once at the
+// start (the app's own GL thread) and after every import or rescan.
+void Load(const char* dir);
 
-// the settings applied by name: 'On' the master toggle, 'Tech_<i>' a technique's, 'Val_<i>'
-// a uniform's value (the slider). Read live by Apply-from-settings; the panel calls it when
-// its draft changes.
+// the model (empty before the first Load)
+const Model& Get();
+
+// the settings applied live (the ini's [ReShade]: On, Tech_<i>, Val_<i> in hundredths)
 void ApplyFromSettings(const char* section);
 
-// Apply the settings (the panel's draft, applied live as with the scalers).
-void Apply(const Settings& s);
-
-// The chain, on the game's own upright picture (its GL texture name and size): each enabled
-// technique's passes in the file's order, the last pass writing back to a texture the
-// caller then shows. Returns the GL name of the picture to show (the input unchanged when
-// no technique ran), 0 when the runtime is off or failed. The caller's GL state is kept
-// (the same GLSave fsr1/topfx take). Runs once a new game picture: the per-present recompute
-// the 1.3.15/16/17 chain died of is not repeated here.
-unsigned int Run(unsigned int picture_name, int picture_w, int picture_h);
-
-// The hook the scalers call (fsr1.cpp, topfx.cpp): the upright picture's GL texture made,
-// the enhanced texture back (0: draw as before - the feature off, no shaders loaded, a
-// shader that failed, or THIS picture already enhanced). The gate is inside: the picture's
-// own pointer-stamp, so the second draw of the same picture (the 120 Hz double-show, the
-// framegen present between the game's) takes the already-computed texture and costs
-// nothing - the 1.3.15/16/17 chain died of running per PRESENTED frame; this runs per
-// GAME picture.
+// The chain on the game's own upright picture (its GL texture), once a game frame: every
+// enabled technique's passes in the files' order, the result back (0: show as before - off,
+// nothing loaded, or this picture already done). The gate is the CALLER's: fsr1/topfx call
+// this on a NEW picture; a redraw of the same frame costs nothing.
 unsigned int Enhance(unsigned int picture_name, int picture_w, int picture_h);
 
-// The settings' own section name (the panel's [ReShade]).
+// A file imported (the Files page's picker): copied into the fx dir, then the model re-read.
+// Returns the status line for the panel.
+std::string Import(const char* source_path, const char* fx_dir);
+
+// The log the panel shows (a copy; the chain keeps its own)
+std::vector<std::string> Log();
+
 inline constexpr const char* kSection = "ReShade";
 
 }  // namespace reshade_fx

@@ -221,7 +221,10 @@ constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
 uniform float u_grade;
 uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
-uniform sampler2D u_tex;    // the picture the fragment is of (the glow's neighbour taps)
+// (2.1.0) u_tex is NOT declared here: every compose site's outer template declares it
+// first (kTargetFragment/kTextureFragment/kPs1TextureFragment), and the r32p1 driver
+// rejects the second declaration with S0022 - the four 'u_tex redeclared' lines in the
+// player's 2.0.0 log, the colour filter's programs dead since the Dec 9 driver update.
 uniform vec2 u_glow_step;   // one upright texel of the top screen, in the texture's own coordinates
 vec3 Filter(vec3 c, vec2 glow_at) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
