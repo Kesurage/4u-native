@@ -19,6 +19,7 @@
 
 #include "reshade_fx.h"
 
+#include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <SDL3/SDL.h>
 
@@ -3697,10 +3698,20 @@ void ApplyFromSettings(const char* section) {
 
 std::vector<std::string> Log() { return g_rt.model.log; }
 
+// glDrawBuffers is an ES3-core symbol Android's libGLESv2 does not export (the NDK's
+// rule: core-from-ES3 comes through eglGetProcAddress - frame_gen.cpp's samplers and
+// queries the same): resolved once, the first Enhance() call that needs MRT.
+static void (*p_glDrawBuffers)(GLsizei, const GLenum*) = nullptr;
+static void ResolveDrawBuffers() {
+    if (p_glDrawBuffers == nullptr)
+        p_glDrawBuffers = reinterpret_cast<void (*)(GLsizei, const GLenum*)>(eglGetProcAddress("glDrawBuffers"));
+}
+
 unsigned int Enhance(unsigned int picture_name, int picture_w, int picture_h) {
     // THE LAG FIX: nothing to do -> not one GL call (the 2.0.0 chain copied a dead chain)
     if (!g_rt.model.on || !g_rt.any_enabled || g_rt.built.empty()) return 0;
     if (picture_name == 0 || picture_w <= 0 || picture_h <= 0) return 0;
+    ResolveDrawBuffers();   // (once: the MRT pass below needs it, the ES3 core's own rule)
     // the serial gate: the same picture + the same frame -> the framegen present costs 0
     const unsigned long long serial = SDL_GetTicks();
     if (picture_name == g_rt.last_name && picture_w == g_rt.last_w && picture_h == g_rt.last_h &&
@@ -3865,7 +3876,7 @@ void main() { o_col = texture(u_src, v_uv); })";
                     for (int k = 0; k < found; ++k)
                         glFramebufferTexture2D(GL_FRAMEBUFFER, kAttachments[k],
                                                GL_TEXTURE_2D, targets[k], 0);
-                    glDrawBuffers(found, kAttachments);
+                    if (p_glDrawBuffers != nullptr) p_glDrawBuffers(found, kAttachments);
                     if (pass.clear_targets)
                         for (int k = 0; k < found; ++k)
                             glClear(GL_COLOR_BUFFER_BIT);
@@ -3880,7 +3891,7 @@ void main() { o_col = texture(u_src, v_uv); })";
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                        GL_TEXTURE_2D, dst, 0);
                 const GLenum attach0 = GL_COLOR_ATTACHMENT0;
-                glDrawBuffers(1, &attach0);
+                if (p_glDrawBuffers != nullptr) p_glDrawBuffers(1, &attach0);
                 glViewport(0, 0, picture_w, picture_h);
                 g_rt.pp_which = 1 - g_rt.pp_which;
                 src_tex = dst;

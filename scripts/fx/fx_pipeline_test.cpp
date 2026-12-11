@@ -84,6 +84,10 @@ void glEnableVertexAttribArray(GLuint) {}
 void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*) {}
 void glFinish(void) {}
 void glDrawBuffers(GLsizei, const GLenum*) {}
+// (EGL's resolver, the ES3-core rule - reshade_fx resolves glDrawBuffers through it)
+typedef void (*EGLProc_stub)(void);
+extern "C" EGLProc_stub eglGetProcAddress(const char*);
+EGLProc_stub eglGetProcAddress(const char*) { return nullptr; }
 void glClear(GLbitfield) {}
 
 
