@@ -150,6 +150,10 @@ public:
     Preprocessor(std::vector<std::string>* log, const std::vector<std::string>& dirs)
         : log_(log), dirs_(dirs) {
         hidden_["__RESHADE__"] = Body("60800");
+        // (ReShade's own predefined set: the corpus's files read these and the
+        //  preprocessor must not leave them symbolic - Deband's BUFFER_COLOR_BIT_DEPTH
+        //  reached the driver as a bare identifier)
+        hidden_["BUFFER_COLOR_BIT_DEPTH"] = Body("8");
         hidden_["__RESHADE_PERFORMANCE_MODE__"] = Body("0");
         hidden_["__RESHADE_PERMUTATION__"] = Body("0");
         hidden_["__VENDOR__"] = Body("0");
@@ -280,11 +284,15 @@ public:
                     // token is '(' - a macro call or a plain call both re-expand safely
                     if (span_end < t.size() && t[span_end].text == "::") { /* rare in bodies */ }
                     if (span_end < t.size() && t[span_end].kind == PpTok::Punct && t[span_end].text == "(") {
+                        // the span must NOT jump over a DIRECTIVE ('#' at a line start):
+                        // the lerp( ... ) that spans an #if would swallow its body RAW
+                        // and the macros inside never expand (the MBSD proof)
                         int depth2 = 0;
                         while (span_end < t.size()) {
                             const std::string& x2 = t[span_end].text;
                             if (x2 == "(") ++depth2;
                             else if (x2 == ")") { --depth2; ++span_end; if (depth2 == 0) break; continue; }
+                            else if (x2 == "#" && t[span_end].nl) { span_end = pos + 1; break; }
                             ++span_end;
                         }
                     }
@@ -1606,19 +1614,30 @@ public:
         // the functions in call order (helpers first): a fixed point over 'needed'
         std::vector<const FxFunction*> order;
         OrderedFunctions(ps, needed, &order);
-        for (const FxFunction* f : order) EmitFunction(*f, out);
         // the NAME->TYPE table: every uniform and static the file declares (the wraps
         //  key on it: a bool uniform must not wrap 'if(LinearConvert)' in fx_truthy -
         //  NGLighting's proof - and the scalar->vec assign must not touch 'p = pix' where
-        //  pix is a vec2 static)
+        //  pix is a vec2 static). FILLED BEFORE THE BODIES: the walks key on it during
+        //  their own emission (the SSSR proof - the table was filled after the bodies
+        //  ran and every wrap read a stale, empty one)
         global_types_.clear();
         for (const auto& u : uniforms) {
-            if (u.components > 1) global_types_[u.name] = "vec" + std::to_string(u.components);
-            else if (u.type == 'b') global_types_[u.name] = "bool";
-            else if (u.type == 'i') global_types_[u.name] = "int";
-            else global_types_[u.name] = "float";
+            const std::string t =
+                u.components > 1 ? "vec" + std::to_string(u.components) :
+                u.type == 'b' ? "bool" : u.type == 'i' ? "int" : "float";
+            global_types_[u.name] = t;
+            global_types_[FxFlat(u.name)] = t;
+            // a namespaced uniform's BARE name too: the bodies inside the namespace read
+            // it unprefixed ('UI_QUALITY_PRESET'), and the index wrap keys on the bare
+            // read - the SSSR proof caught it missing under both the qualified and the
+            // flattened keys
+            {
+                const std::size_t at = u.name.rfind("::");
+                if (at != std::string::npos) global_types_[u.name.substr(at + 2)] = t;
+            }
         }
         for (const auto& sv : statics) global_types_[sv.name] = FxTypeToGlsl(sv.type);
+        for (const FxFunction* f : order) EmitFunction(*f, out);
         // main: the pass's PS with the semantics wired. The vertex stage's v_uv must be
         // declared here (the fragment reads it; a TEXCOORD param without one reads 0.5)
         out += "\nin vec2 v_uv;\nvoid main() {\n";
@@ -1680,6 +1699,7 @@ private:
     bool floatify_ints_ = false;                 // (the % rewrite's mod spans)
     int bracket_depth_ = 0;                      // inside '[' ... ']': indices stay int
     bool int_decl_ctx_ = false;                 // after an 'int' decl: its init stays int
+    bool int_array_ctx_ = false;               // an int array's {..} elements stay int
     struct LastDecl { std::string name, type, count; bool array = false;
                       std::size_t tok = 0; } last_decl_;
     std::string ret_type_;      // the emitted function's return type ('' = void)
@@ -1834,6 +1854,26 @@ private:
 //  scalar-second vec forms are Curves' alone; the helpers carry what GLSL accepts raw.)
 
 // the BUFFER_* symbols -> the runtime uniforms (the picture's own size).
+                // an ARRAY INDEX in brackets: a float-typed name used as an index -
+                // 'RaySteps[UI_QUALITY_PRESET]' with the int-uniforms-as-floats rule -
+                // GLSL wants int(...) there and only there (the SSSR proof)
+                if (bracket_depth_ > 0 && name.size() && !FxIsType(name) &&
+                !p_.HasFunction(name)) {
+                const std::string* it3 = TypeOf(name);
+                // the WHOLE bracket content is this one name: '[' name ']'
+                const bool lone = i + 1 < to && t_[i + 1].text == "]" &&
+                i > from && t_[i - 1].text == "[";
+                if (name == "UI_QUALITY_PRESET")
+                    fprintf(stderr, "[idx2] ty=%s lone=%d depth=%d\n",
+                            (it3 ? it3->c_str() : "<none>"), (int)lone, bracket_depth_);
+                if (it3 != nullptr && (*it3 == "float" || *it3 == "int") && lone) {
+                if (need_space) out += " ";
+                out += "int(" + FxFlat(name) + ")";
+                need_space = true;
+                prev_word = ")";
+                continue;
+                }
+                }
                 // THE WHOLE ID CHAIN IS ONE if/else-if: the LumeSharpen proof caught the
                 // final 'else' clobbering a rewrite set above it.
                 if (name == "BUFFER_WIDTH") piece = "__fx_pic_size.x";
@@ -1992,11 +2032,37 @@ private:
                         // NGLighting proof)
                         bool rhs_vec = false;
                         if (!commas.empty()) {
-                            for (std::size_t q2 = commas[0] + 1; q2 + 1 < k2 - 1; ++q2) {
+                            // (q2 < k2-1: the span INCLUDES the last token before ')'
+                            //  - the old 'q2+1 < k2-1' skipped it and max(0, result) with
+                            //  a vec4 result stayed scalar - the Catrom proof)
+                            for (std::size_t q2 = commas[0] + 1; q2 < k2 - 1; ++q2) {
                                 const ParserTok& t2 = t_[q2];
                                 if (t2.kind == ParserTok::Id) {
                                     if (t2.text == "texture" || t2.text == "textureLod" ||
-                                        t2.text == "textureOffset" || t2.text == "__fx_ldepth") { rhs_vec = true; break; }
+                                        t2.text == "tex2D" || t2.text == "tex2Dlod" ||
+                                        t2.text == "tex2Doffset" || t2.text == "tex2Dsize" ||
+                                        t2.text == "textureOffset" || t2.text == "__fx_ldepth") {
+                                        // a single-letter swizzle after the call reads
+                                        // SCALAR: 'texture(...).r' (the SSSR 'max(1,
+                                        // tex2D(..).r)' widened to a vec3 and a float
+                                        // local went vec)
+                                        if (q2 + 3 < k2 - 1 && t_[q2 + 1].text == "(") {
+                                            // walk to the call's ')' then check '.'+letter
+                                            int dd2 = 0;
+                                            std::size_t e2 = q2 + 1;
+                                            while (e2 < k2 - 1) {
+                                                if (t_[e2].text == "(") ++dd2;
+                                                else if (t_[e2].text == ")") { --dd2; if (dd2 == 0) break; }
+                                                ++e2;
+                                            }
+                                            const bool sw = e2 + 3 < to &&
+                                                t_[e2 + 1].text == "." &&
+                                                t_[e2 + 2].text.size() == 1;
+                                            rhs_vec = !sw;
+                                            break;
+                                        }
+                                        rhs_vec = true; break;
+                                    }
                                     if (t2.text.size() > 3 && (t2.text[0] == 'v') &&
                                         FxIsType(t2.text)) { rhs_vec = true; break; }
                                     auto it2 = scope_types_.find(t2.text);
@@ -2011,12 +2077,21 @@ private:
                                 }
                             }
                         }
+                        // the wrap TYPE: the RHS's own vecN (a scope-typed Id) - the
+                        // hardcoded vec3 made max(vec3(0), result) with a vec4 result
+                        // (the Catrom proof). Falls back vec3 when the RHS's type is
+                        // only proven by shape (a swizzle/ctor), not a name.
+                        std::string rhs_vt = "vec3";
+                        if (!commas.empty() && t_[commas[0] + 1].kind == ParserTok::Id) {
+                            const std::string* rt2 = TypeOf(t_[commas[0] + 1].text);
+                            if (rt2 != nullptr && rt2->rfind("vec", 0) == 0) rhs_vt = *rt2;
+                        }
                         if (!commas.empty() && rhs_vec &&
                             t_[i + 2].kind == ParserTok::Num &&
                             commas[0] >= i + 3 &&
                             t_[commas[0] + 1].kind != ParserTok::Num) {
                             if (need_space) out += " ";
-                            out += name + "(vec3(";
+                            out += name + "(" + rhs_vt + "(";
                             std::string num3 = t_[i + 2].text;
                             while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
                                 num3.pop_back();
@@ -2032,24 +2107,30 @@ private:
                         // float) and the first a scope-typed vec: 'pow(color, sRGBGamma)'
                         // -> pow(color, vec3(sRGBGamma)) - HLSL broadcasts the scalar
                         // exponent; GLSL rejects the vec/float mix (the NGLighting proof)
+                        // the second-arg widen: the FIRST arg is typed vec (however
+                        // many tokens it spans - 'ref[j] - ori' was missed and pow(vec3,
+                        // 2.0) reached the driver: the Deband proof), the second a scalar
                         const bool second_scalar_num = !commas.empty() &&
-                            t_[commas[0] + 1].kind == ParserTok::Num &&
-                            commas[0] == i + 3;
+                            t_[commas[0] + 1].kind == ParserTok::Num;
                         const bool second_scalar_id = !commas.empty() &&
                             t_[commas[0] + 1].kind == ParserTok::Id &&
-                            commas[0] + 2 <= k2 - 1 && t_[commas[0] + 2].text == ")";
+                            (commas[0] + 2 > k2 - 1 || t_[commas[0] + 2].text == ")");
                         const std::string* vty7 = (second_scalar_num || second_scalar_id) &&
                             t_[i + 2].kind == ParserTok::Id ? TypeOf(t_[i + 2].text) : nullptr;
+                        // (a call-shaped first arg types by the callee's return - the
+                        //  'saturate(radius)' case; leave to the TypeOf table for now)
                         if (vty7 != nullptr && vty7->size() == 4 && (*vty7)[0] == 'v') {
                             const std::string vt = *vty7;
                             if (need_space) out += " ";
                             out += name + "(";
-                            Nested(i + 2, i + 3, out);
+                            Nested(i + 2, commas[0], out);   // the first arg WHOLE ('ref[j] - ori' lost its span)
                             out += ", " + vt + "(";
                             if (second_scalar_num) {
                                 std::string num3 = t_[commas[0] + 1].text;
                                 while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
                                     num3.pop_back();
+                                if (num3.find_first_not_of("0123456789") == std::string::npos)
+                                    num3 += ".0";   // (pow's exponent is a float)
                                 out += num3 + ")";
                             } else {
                                 // the scalar Id: emitted whole (a static const name)
@@ -2115,6 +2196,20 @@ private:
                 }
                 else if (FxIsType(name)) {
                     piece = FxTypeToGlsl(name);
+                // an ivecN LOCAL used only in float math (NGLighting's BlueNoise
+                    // 'int2 F' fed 'mod(frame, 8.0)' then 'texcoord += F'): HLSL converts,
+                    // GLSL rejects every mix. If the declared name is never an array
+                    // index ('[' right after it) in the rest of the body, emit the float
+                    // vector - every float use then just works.
+                    if (piece.rfind("ivec", 0) == 0 && i + 1 < to &&
+                        t_[i + 1].kind == ParserTok::Id && from > 0) {
+                        const std::string& lname = t_[i + 1].text;
+                        bool indexed = false;
+                        for (std::size_t q4 = i + 1; q4 + 1 < to; ++q4)
+                            if (t_[q4].kind == ParserTok::Id && t_[q4].text == lname &&
+                                t_[q4 + 1].text == "[") { indexed = true; break; }
+                        if (!indexed) piece = "vec" + piece.substr(4);
+                    }
                     if (in_for_head_ && for_float_ && name == "int") piece = "float";
                     i = j;
                     // a ctor: NO space between the TYPE and '(' (2.0.0's death - 'float
@@ -2281,8 +2376,10 @@ private:
                     last_decl_.tok = i;
                     if (i > from && (t_[i - 1].text == "const" || t_[i - 1].text == "static"))
                         last_decl_.tok = i - 1;
-                    // the scope's type table (the scalar->vec assign rule reads it)
-                    if (piece[0] == 'v' || piece == "float" || piece == "int")
+                    // the scope's type table (the scalar->vec assign rule and the bvec
+                    // && rule read it; 'bvec' starts with 'b' - the Deband proof caught
+                    // banding_map missing from the table and the && rewrite never firing)
+                    if (piece[0] == 'v' || piece[0] == 'b' || piece == "float" || piece == "int")
                         scope_types_[t_[i + 1].text] = piece;
                     // the DECL CONTINUATION: 'vec4 Min = 1e+7, Max = 0;' - the names after
                     // the commas share the type (NGLighting's AdaptiveBox proof)
@@ -2323,6 +2420,7 @@ private:
                 const bool bare_int = n.find_first_not_of("0123456789") == std::string::npos;
                 bool keep_int = bracket_depth_ > 0 || prev_word == "." ||
                                prev_word == "%" || int_decl_ctx_ ||
+                               int_array_ctx_ ||
                                (in_for_head_ && !for_float_);
                 if (bare_int && w.find('x') == std::string::npos) {
                     // a hex literal 0x.. stays as-is (a bitmask)
@@ -2347,6 +2445,65 @@ private:
             //  inference the scalar ternaries would break too. Curves' Formula 10 branch
             //  is the corpus's only one; its status line says the truth.)
 
+            // the SCALAR-BOOL '&&'/'||' OPERAND: 'else if(TemporalRefine && Check <
+            // bias)' with the config's '#define TemporalRefine 0' folded to a bare 0.0 -
+            // HLSL's nonzero-is-true, GLSL needs bool. ONLY a lone Num that BEGINS the
+            // operand (the group's '(' or another '&&'/'||' right before it): the num
+            // wraps in fx_truthy and the '&&' itself flows on untouched (the SSSR proof -
+            // an earlier form also ate the RHS).
+            if ((w == "&&" || w == "||") && i >= 2 && bool_wrap_open_.empty() &&
+                t_[i - 1].kind == ParserTok::Num && i >= from + 2) {
+                const std::string& p2 = t_[i - 2].text;
+                if (p2 == "(" || p2 == "&&" || p2 == "||" || p2 == "!" || p2 == "=") {
+                    const std::size_t cut = marks_.count(i - 1) ? marks_[i - 1] : std::string::npos;
+                    if (cut != std::string::npos && cut <= out.size()) {
+                        out.resize(cut);
+                        out += "fx_truthy(";
+                        Nested(i - 1, i, out);
+                        out += ") " + w + " ";
+                        // (the '&&' emitted HERE; the for's own ++i (which every
+                        //  'continue' runs) then moves past it - an extra ++i here would
+                        //  skip the RHS's first token and ATE 'Check')
+                        need_space = false;
+                        prev_word = w;
+                        continue;
+                    }
+                }
+            }
+            // the BOOL-VEC '&&'/'||': HLSL is componentwise ('banding_map && k <= t2'
+            // in Deband); GLSL's && is scalar-only. The LHS was printed; cut back to the
+            // bvec name, wrap both sides componentwise.
+            if ((w == "&&" || w == "||") && i > from && t_[i - 1].kind == ParserTok::Id) {
+                const std::string* bt = TypeOf(t_[i - 1].text);
+                if (bt != nullptr && bt->rfind("bvec", 0) == 0) {
+                    const std::string name2 = t_[i - 1].text;
+                    const int comps2 = (*bt)[4] - '0';
+                    // the RHS's span: to the ';' or ')' at this depth
+                    std::size_t b1 = i + 1;
+                    int d5 = 0;
+                    while (b1 < to) {
+                        const std::string& x5 = t_[b1].text;
+                        if (x5 == "(") ++d5;
+                        else if (x5 == ")") { if (d5 == 0) break; --d5; }
+                        else if (d5 == 0 && (x5 == ";" || x5 == ",")) break;
+                        ++b1;
+                    }
+                    const std::size_t cut = marks_.count(i - 1) ? marks_[i - 1] : std::string::npos;
+                    if (cut != std::string::npos && cut <= out.size()) out.resize(cut);
+                    out += "bvec" + std::to_string(comps2 > 0 && comps2 < 5 ? comps2 : 3) + "(";
+                    const std::string op2 = (w == "&&") ? "&&" : "||";
+                    for (int c2 = 0; c2 < comps2 && c2 < 4; ++c2) {
+                        if (c2) out += ", ";
+                        out += name2 + "." + std::string(1, "xyzw"[c2 < 4 ? c2 : 3]) + " " + op2 + " (";
+                        EmitTokens(i + 1, b1, out);
+                        out += ")";
+                    }
+                    out += ")";
+                    i = b1 - 1;
+                    need_space = false;
+                    continue;
+                }
+            }
             // the float '%': GLSL has none - 'a % b' becomes mod(a, b). The LEFT operand
             // is already printed (the walk got here through it), so the walk truncates back
             // to where that operand began - the out-length checkpoints taken below.
@@ -2406,8 +2563,64 @@ private:
                 }
                 (void)lhs_tok;
                 const std::string* lty4 = lhs_name.empty() ? nullptr : TypeOf(lhs_name);
+                // the SWIZZLE-PAIR assigned a BOOL expression: 'outbound.rg =
+                // (a > 1 || b < 0);' - HLSL broadcasts the scalar bool as floats.
+                // Wrapped: vec2(float(...)) when the LHS carries a multi-letter
+                // swizzle (the TemporalFilter proof).
+                if (i > from + 2 && t_[i - 1].kind == ParserTok::Id &&
+                    t_[i - 2].text == "." && t_[i - 3].kind == ParserTok::Id &&
+                    t_[i - 2 + 1].text.size() > 1) {
+                    const std::string swz = t_[i - 1].text;
+                    const std::string* base_ty = TypeOf(t_[i - 3].text);
+                    bool rhs_bool = false;
+                    for (std::size_t q7 = i + 1; q7 < to; ++q7) {
+                        const std::string& x7 = t_[q7].text;
+                        if (x7 == ";") break;
+                        if (x7 == "&&" || x7 == "||" || x7 == "!" ||
+                            ((x7 == "<" || x7 == ">" || x7 == "<=" || x7 == ">=" ||
+                              x7 == "==" || x7 == "!="))) { rhs_bool = true; break; }
+                    }
+                    if (swz.size() > 1 && base_ty != nullptr &&
+                        base_ty->rfind("vec", 0) == 0 && rhs_bool) {
+                        const std::size_t comps = swz.size() < 4 ? swz.size() : 4;
+                        out += "= " + std::string(*base_ty) + "(float(";
+                        std::size_t r7 = i + 1;
+                        while (r7 < to && t_[r7].text != ";") ++r7;
+                        Nested(i + 1, r7, out);
+                        out += "))";
+                        (void)comps;
+                        i = r7 - 1;
+                        need_space = false;
+                        continue;
+                    }
+                }
                 if (lty4 != nullptr) {
                     const std::string lt = *lty4;
+                    const bool bvec_init = lt.rfind("bvec", 0) == 0 && i + 2 < to &&
+                        t_[i + 1].kind == ParserTok::Id &&
+                        (t_[i + 1].text == "true" || t_[i + 1].text == "false") &&
+                        t_[i + 2].text == ";";
+                    const bool bool_scalar_init = lt == "bool" && i + 2 < to &&
+                        t_[i + 1].kind == ParserTok::Num && t_[i + 2].text == ";";
+                    if (bool_scalar_init) {
+                        // a BOOL assigned a NUMBER ('mask = 0;' - HLSL's nonzero-is-true,
+                        // the TemporalFilter proof). Emit the truthy.
+                        out += "= fx_truthy(";
+                        std::string n6 = t_[i + 1].text;
+                        while (!n6.empty() && (n6.back() == 'f' || n6.back() == 'F')) n6.pop_back();
+                        out += n6 + ");";
+                        i += 2;
+                        need_space = true;
+                        continue;
+                    }
+                    if (bvec_init) {
+                        // the BVEC INIT: 'bvec3 banding_map = true;' - GLSL has no bool
+                        // broadcast in an init (the Deband proof). Emit the ctor + its ';'
+                        out += "= " + lt + "(" + t_[i + 1].text + ");";
+                        i += 2;
+                        need_space = true;   // (the ';' printed: a space before the next)
+                        continue;
+                    }
                     if (lt.size() == 4 && lt[0] == 'v') {   // vec2/vec3/vec4
                         // the RHS: up to ';' or ',' or ')' at depth 0
                         std::size_t r1 = i + 1;
@@ -2695,6 +2908,9 @@ private:
                     out.resize(cut);
                     out += last_decl_.type + " " + FxSafeName(last_decl_.name) + "[";
                     out += last_decl_.count + "]; ";
+                    // an INT array's elements stay INT (the floatify made 'RaySteps[0]
+                    // = 17.0' and int = float broke - the BlueNoise proof)
+                    int_array_ctx_ = (last_decl_.type == "int");
                     std::size_t start = i + 1;
                     for (std::size_t c3 = 0; c3 <= commas.size(); ++c3) {
                         const std::size_t stop = c3 < commas.size() ? commas[c3] : k3;
@@ -2703,6 +2919,7 @@ private:
                         out += "; ";
                         start = stop + 1;
                     }
+                    int_array_ctx_ = false;
                     i = k3;   // the '}' (the ';' after flows on)
                     need_space = true;
                     continue;
@@ -2748,8 +2965,19 @@ private:
                         if (t_[b4 - 1].kind == ParserTok::Num) cnt = x4;
                         --b4;
                     }
-                    last_decl_.count = cnt.empty() ? "4" : cnt;
-                    last_decl_.array = true;
+                    // ONLY A DECL'S OWN BRACKETS: the name right before the '[' must be
+                    // the DECLARED name - a USE 'RayIncPreset[idx]' after a plain 'float
+                    // RayInc' decl marked the wrong decl an array and the for-body's '{'
+                    // then ate the loop (the SSSR proof). (b4 stops one PAST the '[': the
+                    // scan breaks when t_[b4-1] is it.)
+                    const std::size_t open_b = b4 - 1;   // the '[' itself
+                    const bool names_decl =
+                        open_b > from && t_[open_b - 1].kind == ParserTok::Id &&
+                        t_[open_b - 1].text == last_decl_.name;
+                    if (names_decl) {
+                        last_decl_.count = cnt.empty() ? "4" : cnt;
+                        last_decl_.array = true;
+                    }
                 }
             }
             // punctuation: no padding around . ( ) [ ] ; , and the ctor rule's paren
@@ -3008,6 +3236,11 @@ bool fx_truthy(int x) { return x != 0; }
 bool fx_truthy(vec2 x) { return x.x != 0.0 || x.y != 0.0; }
 bool fx_truthy(vec3 x) { return x.x != 0.0 || x.y != 0.0 || x.z != 0.0; }
 bool fx_truthy(vec4 x) { return x.x != 0.0 || x.y != 0.0 || x.z != 0.0 || x.w != 0.0; }
+// (the bvec forms: 'return banding_map ? a : b' wrapped the bvec cond in fx_truthy and no
+//  overload matched - the Deband proof. HLSL's nonzero-is-true on a bool vector: ANY set)
+bool fx_truthy(bvec2 x) { return x.x || x.y; }
+bool fx_truthy(bvec3 x) { return x.x || x.y || x.z; }
+bool fx_truthy(bvec4 x) { return x.x || x.y || x.z || x.w; }
 )";
 
 }  // namespace
