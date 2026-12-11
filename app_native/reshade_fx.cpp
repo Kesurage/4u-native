@@ -1628,11 +1628,13 @@ private:
     bool int_decl_ctx_ = false;                 // after an 'int' decl: its init stays int
     struct LastDecl { std::string name, type, count; bool array = false;
                       std::size_t tok = 0; } last_decl_;
+    std::string ret_type_;      // the emitted function's return type ('' = void)
     bool in_for_head_ = false;   // inside 'for (' ... ')': the counter rules
     bool for_float_ = false;     // a float counter (a name bound: the uniform feeds)
     int for_depth_ = 0;
     std::map<std::string, std::string> scope_types_;   // name -> the GLSL type (local decls)
     bool pending_bool_wrap_ = false;   // the if/while group needs the fx_truthy wrap
+    bool ternary_handled_ = false;     // (the '?' wrap's reentrancy guard)
     std::stack<bool> bool_wrap_open_;  // an open wrap: close at its ')'
     int bool_paren_depth_ = 0;         // the nested parens inside a wrap
 
@@ -1661,24 +1663,36 @@ private:
         // the call graph: a function's calls = the Ids in its body that are function names.
         // Emit in a DFS post-order from the root (a helper before its caller), the
         // 'needed' set is every function the passes use (a shared helper reaches both).
-        std::set<std::string> done;
+        std::set<std::size_t> done;
         std::function<void(const FxFunction&)> visit = [&](const FxFunction& f) {
-            if (done.count(f.name)) return;
-            done.insert(f.name);
+            // the OVERLOADS: a file may declare two functions of one name (NGLighting's
+            //  UVtoPos x2) - the visit keys by the FUNCTION'S INDEX, not its name, so both
+            //  signatures emit and GLSL's own overload resolution takes the call
+            if (done.count(f.body0 * 131071 + f.params.size() * 7 + f.name.size())) return;
+            done.insert(f.body0 * 131071 + f.params.size() * 7 + f.name.size());
             for (std::size_t i = f.body0; i < f.body1 && i < t_.size(); ++i) {
                 if (t_[i].kind != ParserTok::Id) continue;
                 const std::string& n = t_[i].text;
                 if (!needed.count(n) && !p_.HasFunction(n)) continue;
-                const FxFunction* callee = p_.FindFunction(n);
-                if (callee && callee->name != f.name) visit(*callee);
-                else if (callee && callee->name == f.name) {
-                    // (a recursion: a prototype ahead - GLSL allows it)
-                    protos_.push_back(f.name);
+                // (the OVERLOADS: every function of this name is visited - NGLighting's
+                // UVtoPos x2 both emit, and GLSL's own rules pick the call's match)
+                for (const auto& fn : p_.functions) {
+                    if (fn.name != n) continue;
+                    if (fn.body0 == f.body0 && fn.body1 == f.body1) {
+                        // (a recursion: a prototype ahead - GLSL allows it)
+                        protos_.push_back(f.name);
+                        continue;
+                    }
+                    visit(fn);
                 }
             }
             order->push_back(&f);
         };
         visit(root);
+        // (the overload pairs: a call site reaches BOTH by name and the visit dedups by
+        // the (name, param-count) key, so each signature emits once; a sweep of ALL
+        // 'needed' names was WRONG - it emitted the dead ReShade-namespace helpers whose
+        // bodies reference samplers the pass never declared, and every shader broke)
     }
 
     std::vector<std::string> protos_;
@@ -1702,7 +1716,8 @@ private:
         scope_types_.clear();
         for (const auto& prm : f.params)
             if (prm.name.size()) scope_types_[prm.name] = FxTypeToGlsl(prm.type);
-out += sig + " {\n";
+        out += sig + " {\n";
+        ret_type_ = (f.ret == "void" ? "" : FxTypeToGlsl(f.ret));
         EmitTokens(f.body0, f.body1, out);
         out += "}\n\n";
     }
@@ -1826,6 +1841,118 @@ out += sig + " {\n";
                     }
                     piece = "textureLod";   // (the fallback: a plain 3-arg call)
                 }
+                else if (name == "any" || name == "all") {
+                    // the vec compare inside: 'any(color > saturate(color))' - GLSL's
+                    // any() takes a bvec; the compare becomes greaterThan/lessThan
+                    i = j;
+                    if (i + 1 < to && t_[i + 1].text == "(") {
+                        std::size_t k2 = i + 1;
+                        int d2 = 0;
+                        std::size_t cmp = 0;
+                        std::string cop;
+                        while (k2 < to) {
+                            const std::string& x2 = t_[k2].text;
+                            if (x2 == "(") ++d2;
+                            else if (x2 == ")") { --d2; if (d2 == 0) { ++k2; break; } }
+                            else if (d2 == 1 && (x2 == ">" || x2 == "<" || x2 == "<=" || x2 == ">=")) {
+                                cmp = k2; cop = x2; break;
+                            }
+                            ++k2;
+                        }
+                        if (cmp > 0) {
+                            // the compare found at depth 1 - the scan CONTINUES to the
+                            // group's close so the RHS span is whole (the first break left
+                            // k2 AT the compare and the RHS emitted empty: 'any(greaterThan(
+                            // color, )))' in the Levels proof)
+                            while (k2 < to) {
+                                const std::string& x2 = t_[k2].text;
+                                if (x2 == "(") ++d2;
+                                else if (x2 == ")") { --d2; if (d2 == 0) { ++k2; break; } }
+                                ++k2;
+                            }
+                            const std::string gop = (cop == ">" || cop == ">=") ?
+                                (cop == ">" ? "greaterThan" : "greaterThanEqual") :
+                                (cop == "<" ? "lessThan" : "lessThanEqual");
+                            if (need_space) out += " ";
+                            out += name + "(" + gop + "(";
+                            EmitTokens(i + 2, cmp, out);
+                            out += ", ";
+                            EmitTokens(cmp + 1, k2 - 1, out);
+                            out += "))";
+                            i = k2 - 1;
+                            need_space = false;
+                            continue;
+                        }
+                    }
+                    piece = name;
+                }
+                else if (name == "dot" || name == "pow" || name == "cross" ||
+                         name == "min" || name == "max" || name == "step" ||
+                         name == "distance" || name == "mod") {
+                    // the SCALAR-FIRST mixes: HLSL broadcasts ('dot(0.333, vec3)' in
+                    // NGLighting). The first arg a bare number and the second not -> the
+                    // wrap vec3(num). pow(2, X) the same (Deband's bit depth).
+                    i = j;
+                    if (i + 1 < to && t_[i + 1].text == "(") {
+                        std::size_t k2 = i + 1;
+                        int d2 = 0;
+                        std::vector<std::size_t> commas;
+                        while (k2 < to) {
+                            const std::string& x2 = t_[k2].text;
+                            if (x2 == "(") ++d2;
+                            else if (x2 == ")") { --d2; if (d2 == 0) { ++k2; break; } }
+                            else if (d2 == 1 && x2 == ",") commas.push_back(k2);
+                            ++k2;
+                        }
+                        // the FIRST arg a bare Num and the second arg NOT a bare Num:
+                        // widen the first. (the first round's 'commas[0] > i+3' rejected
+                        // the one-token arg: 'dot(' '0.333' ',' - the comma IS at i+3)
+                        if (!commas.empty() &&
+                            t_[i + 2].kind == ParserTok::Num &&
+                            commas[0] >= i + 3 &&
+                            t_[commas[0] + 1].kind != ParserTok::Num) {
+                            if (need_space) out += " ";
+                            out += name + "(vec3(";
+                            std::string num3 = t_[i + 2].text;
+                            while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
+                                num3.pop_back();
+                            out += num3 + ")";
+                            EmitTokens(i + 3, k2 - 1, out);
+                            out += ")";
+                            i = k2 - 1;
+                            need_space = false;
+                            prev_word = name;
+                            continue;
+                        }
+                        // the SECOND arg a bare Num and the first NOT: 'step(x, 0.5)' -
+                        // the corpus's vec-edge form; only safe when the first arg is a
+                        // NAME that the scope types as a vec (Curves' x)
+                        if (!commas.empty() &&
+                            t_[commas[0] + 1].kind == ParserTok::Num &&
+                            commas[0] == i + 3 &&
+                            t_[i + 2].kind == ParserTok::Id &&
+                            scope_types_.count(t_[i + 2].text) &&
+                            scope_types_.at(t_[i + 2].text).size() == 4 &&
+                            scope_types_.at(t_[i + 2].text)[0] == 'v') {
+                            const std::string vt = scope_types_.at(t_[i + 2].text);
+                            if (need_space) out += " ";
+                            out += name + "(";
+                            EmitTokens(i + 2, i + 3, out);
+                            out += ", " + vt + "(";
+                            std::string num3 = t_[commas[0] + 1].text;
+                            while (!num3.empty() && (num3.back() == 'f' || num3.back() == 'F'))
+                                num3.pop_back();
+                            out += num3 + ")";
+                            EmitTokens(commas[0] + 2, k2 - 1, out);
+                            out += ")";
+                            i = k2 - 1;
+                            need_space = false;
+                            prev_word = name;
+                            continue;
+                        }
+                    }
+                    piece = name;
+                }
                 else if (name == "sincos") {
                     // sincos(a, out s, out c) -> 's = sin(a); c = cos(a);' (HLSL's two-out
                     // intrinsic; GLSL has none - the Deband proof)
@@ -1895,6 +2022,40 @@ out += sig + " {\n";
                     i = j;
                 }
                 if (piece == "int") int_decl_ctx_ = true;
+                if (name == "return" && !ret_type_.empty() && ret_type_[0] == 'v' &&
+                    ret_type_.size() == 4) {
+                    // the scalar RETURN in a vec function (NGLighting's roughness helpers)
+                    std::size_t r1 = i + 1;
+                    int d5 = 0;
+                    while (r1 < to) {
+                        const std::string& x5 = t_[r1].text;
+                        if (x5 == "(") ++d5;
+                        else if (x5 == ")") { if (d5 == 0) break; --d5; }
+                        else if (d5 == 0 && x5 == ";") break;
+                        ++r1;
+                    }
+                    bool all_scalar = r1 > i + 1;
+                    for (std::size_t q5 = i + 1; q5 < r1; ++q5) {
+                        const ParserTok& t5 = t_[q5];
+                        if (t5.kind == ParserTok::Id) {
+                            if (FxIsType(t5.text) && t5.text != "float" && t5.text != "int" &&
+                                t5.text != "uint" && t5.text != "bool") { all_scalar = false; break; }
+                            if (t5.text == "texture" || t5.text == "textureLod" ||
+                                t5.text == "__fx_ldepth") { all_scalar = false; break; }
+                            auto it5 = scope_types_.find(t5.text);
+                            if (it5 != scope_types_.end() && it5->second.size() == 4 &&
+                                it5->second[0] == 'v') { all_scalar = false; break; }
+                        }
+                    }
+                    if (all_scalar) {
+                        out += "return " + ret_type_ + "(";
+                        EmitTokens(i + 1, r1, out);
+                        out += ");";
+                        i = r1;   // the ';'
+                        need_space = false;
+                        continue;
+                    }
+                }
                 // the BOOL CONTEXT: 'if(x)' 'while(x)' with a non-bool x (HLSL's
                 // nonzero-is-true; 'if(!GI)' 'if(mod(Frame, 2))' in the corpus). The wrap
                 // fx_truthy(...) - inserted when the group's content is not a compare.
@@ -1949,8 +2110,37 @@ out += sig + " {\n";
                             break;
                         }
                     }
-                    for_float_ = !bound_tok.empty() &&
-                                 bound_tok.find_first_of("0123456789") == std::string::npos;
+                    // the counter's TYPE: int ONLY when the loop's BODY indexes with it
+                    //  ('offset[i]', 'ref[j]'); the float-math loops ('i * p.x') go float
+                    //  so the int/float mixes vanish (the bound alone decided before: the
+                    //  SNSamples loop folds to 'i <= 1' and still needs a float counter)
+                    std::string counter_name;
+                    for (std::size_t q2 = i + 2; q2 < k2; ++q2) {
+                        if (t_[q2].kind == ParserTok::Id && (t_[q2].text == "int" ||
+                            t_[q2].text == "uint")) {
+                            if (q2 + 1 < k2 && t_[q2 + 1].kind == ParserTok::Id)
+                                counter_name = t_[q2 + 1].text;
+                            break;
+                        }
+                    }
+                    bool indexes_body = false;
+                    if (!counter_name.empty()) {
+                        // the body: the '{' after the head, to its match
+                        std::size_t b6 = k2;
+                        while (b6 < to && t_[b6].text != "{") ++b6;
+                        int d6 = 0;
+                        std::size_t e6 = b6;
+                        while (e6 < to) {
+                            const std::string& x6 = t_[e6].text;
+                            if (x6 == "{") ++d6;
+                            else if (x6 == "}") { --d6; if (d6 == 0) { ++e6; break; } }
+                            ++e6;
+                        }
+                        for (std::size_t q6 = b6 + 1; q6 + 1 < e6 && q6 + 2 < to; ++q6)
+                            if (t_[q6].text == "[" && t_[q6 + 1].text == counter_name &&
+                                t_[q6 + 2].text == "]") { indexes_body = true; break; }
+                    }
+                    for_float_ = !indexes_body;
                     for_depth_ = 0;   // (the '(' count within the head)
                     in_for_head_ = true;
                 }
@@ -2127,6 +2317,123 @@ out += sig + " {\n";
                 if (w == "(") ++bool_paren_depth_;
                 else if (w == ")") { if (bool_paren_depth_ > 0) --bool_paren_depth_; }
             }
+            // the TYPE-SAFE vec compare: 'x < 0.5' with a scope-typed vec x -> 
+            // 'all(lessThan(x, vec3(0.5)))'. (the earlier shape-guess withdraw was about
+            // SCALAR operands; the scope table proves the vec ones now)
+            if (w == "<" || w == "<=" || w == ">" || w == ">=") {
+                std::size_t lhs_tok = i;
+                std::string lhs_name;
+                while (lhs_tok > from) {
+                    const std::string& x8 = t_[lhs_tok - 1].text;
+                    if (t_[lhs_tok - 1].kind == ParserTok::Id) { lhs_name = x8; break; }
+                    if (x8 == "." || x8 == "]" || x8 == "[") { --lhs_tok; continue; }
+                    break;
+                }
+                if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
+                    const std::string lt8 = scope_types_.at(lhs_name);
+                    if (lt8.size() == 4 && lt8[0] == 'v') {
+                        std::size_t r1 = i + 1;
+                        int d8 = 0;
+                        while (r1 < to) {
+                            const std::string& x8 = t_[r1].text;
+                            if (x8 == "(") ++d8;
+                            else if (x8 == ")") { if (d8 == 0) break; --d8; }
+                            else if (d8 == 0 && (x8 == ";" || x8 == "," || x8 == "?" ||
+                                     x8 == ")" || x8 == "&" || x8 == "|")) break;
+                            ++r1;
+                        }
+                        const std::string gop8 = (w == "<") ? "lessThan" : (w == "<=") ?
+                            "lessThanEqual" : (w == ">") ? "greaterThan" : "greaterThanEqual";
+                        const std::size_t cut8 = marks_.count(lhs_tok) ? marks_[lhs_tok] : std::string::npos;
+                        if (cut8 != std::string::npos && cut8 <= out.size() && r1 > i + 1) {
+                            out.resize(cut8);
+                            out += "all(" + gop8 + "(";
+                            EmitTokens(lhs_tok, i, out);
+                            out += ", " + lt8 + "(";
+                            EmitTokens(i + 1, r1, out);
+                            out += ")))";
+                            i = r1 - 1;
+                            need_space = false;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // the INT TRUNCATION: an assign to an int-typed local ('F.x = mod(frame,
+            // 8.0)' with an ivec2 F - HLSL truncates, GLSL rejects the float).
+            if ((w == "=" || w == "*=" || w == "+=" || w == "-=") && i + 1 < to) {
+                std::size_t lhs_tok = i;
+                std::string lhs_name;
+                while (lhs_tok > from) {
+                    const std::string& x7 = t_[lhs_tok - 1].text;
+                    if (t_[lhs_tok - 1].kind == ParserTok::Id) { lhs_name = x7; break; }
+                    if (x7 == "." || x7 == "]" || x7 == "[") { --lhs_tok; continue; }
+                    break;
+                }
+                if (!lhs_name.empty() && scope_types_.count(lhs_name)) {
+                    const std::string lt7 = scope_types_.at(lhs_name);
+                    if (lt7 == "int" || lt7[0] == 'i') {
+                        std::size_t r1 = i + 1;
+                        int d7 = 0;
+                        while (r1 < to) {
+                            const std::string& x7 = t_[r1].text;
+                            if (x7 == "(") ++d7;
+                            else if (x7 == ")") { if (d7 == 0) break; --d7; }
+                            else if (d7 == 0 && (x7 == ";" || x7 == ",")) break;
+                            ++r1;
+                        }
+                        if (r1 > i + 1) {
+                            out += w == "=" ? "= int(" : "= int(";
+                            EmitTokens(i + 1, r1, out);
+                            out += ")";
+                            i = r1 - 1;
+                            need_space = false;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // the TERNARY's condition: 'GI ? a : b' with a non-bool condition (HLSL's
+            // nonzero-is-true). The condition re-emits wrapped fx_truthy(...) - the span
+            // goes back to the last statement boundary at depth 0.
+            if (w == "?" && !ternary_handled_) {
+                // the condition's start: scan back for the boundary
+                std::size_t c0 = i;
+                int d6 = 0;
+                while (c0 > from) {
+                    const std::string& x6 = t_[c0 - 1].text;
+                    if (x6 == ")" || x6 == "]") ++d6;
+                    else if (x6 == "(" || x6 == "[") { if (d6 == 0) break; --d6; }
+                    else if (d6 == 0 && (x6 == ";" || x6 == "{" || x6 == "}" ||
+                             x6 == "=" || x6 == "return" || x6 == "," ||
+                             x6 == "(")) break;
+                    --c0;
+                }
+                // the condition contains a compare? then it is already a bool
+                bool has_cmp6 = false;
+                for (std::size_t q6 = c0; q6 < i; ++q6) {
+                    const std::string& x6 = t_[q6].text;
+                    if (x6 == "==" || x6 == "!=" || x6 == "<" || x6 == ">" ||
+                        x6 == "<=" || x6 == ">=" || x6 == "&&" || x6 == "||" || x6 == "?")
+                        { if (x6 == "?") break; has_cmp6 = true; break; }
+                }
+                if (!has_cmp6 && c0 < i) {
+                    const std::size_t cut6 = marks_.count(c0) ? marks_[c0] : std::string::npos;
+                    if (cut6 != std::string::npos && cut6 <= out.size()) {
+                        out.resize(cut6);
+                        // (the boundary word 'return'/'='/'(' keeps its space: the wrap
+                        // glues to it otherwise - 'returnfx_truthy(' in the proofs)
+                        if (!out.empty() && (std::isalnum((unsigned char)out.back()) || out.back() == '_'))
+                            out += " ";
+                        out += "fx_truthy(";
+                        EmitTokens(c0, i, out);
+                        out += ") ?";
+                        ternary_handled_ = false;   // (a next '?' on the same line still works)
+                        need_space = false;
+                        continue;
+                    }
+                }
+            }
             // the for-head's paren bookkeeping: the head ends at its matching close
             if (in_for_head_) {
                 if (w == "(") ++for_depth_;
@@ -2211,7 +2518,33 @@ out += sig + " {\n";
                     continue;
                 }
             }
-// the bracket depth: an index inside '[' ... ']' stays int
+            // '!' on a non-bool (HLSL's nonzero-is-true): '!GI' -> '!fx_truthy(GI)'.
+            // The operand: a name (with a swizzle) or a number right after.
+            if (w == "!" && i + 1 < to &&
+                (t_[i + 1].kind == ParserTok::Id || t_[i + 1].kind == ParserTok::Num)) {
+                std::size_t e5 = i + 1;
+                if (t_[e5].kind == ParserTok::Id) {
+                    ++e5;
+                    while (e5 < to && t_[e5].text == "." && e5 + 1 < to) e5 += 2;
+                }
+                out += "!fx_truthy(";
+                EmitTokens(i + 1, e5, out);
+                out += ")";
+                i = e5 - 1;
+                need_space = false;
+                continue;
+            }
+            // the loop ATTRIBUTE: '[unroll]' '[loop]' before a statement (NGLighting) -
+            // GLSL has none; the whole bracket group is dropped
+            if (w == "[" && i + 1 < to && t_[i + 1].kind == ParserTok::Id &&
+                (t_[i + 1].text == "unroll" || t_[i + 1].text == "loop" ||
+                 t_[i + 1].text == "branch" || t_[i + 1].text == "flatten") &&
+                i + 2 < to && t_[i + 2].text == "]") {
+                i += 2;
+                need_space = false;
+                continue;
+            }
+            // the bracket depth: an index inside '[' ... ']' stays int
             if (w == "[") ++bracket_depth_;
             else if (w == "]") {
                 if (bracket_depth_ > 0) --bracket_depth_;
