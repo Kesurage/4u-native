@@ -4044,14 +4044,14 @@ void rows_graphics_reshade(std::vector<Row>& r) {
     for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
         Row st;
         st.id = "fx_status_" + std::to_string(ti);
-        st.name = techs[ti].status.empty() ? std::string("not run yet") : techs[ti].status;
+        st.title = techs[ti].status.empty() ? std::string("not run yet") : techs[ti].status;
         r.push_back(std::move(st));
     }
     // (2.1.0) the FILES the chain loaded: each with its technique count and state
     for (const auto& f : reshade_fx::Get().files) {
         Row fr;
         fr.id = "fx_file_" + f.name;
-        fr.name = f.name + ": " + (f.status.empty() ? std::string("loaded") : f.status);
+        fr.title = f.name + ": " + (f.status.empty() ? std::string("loaded") : f.status);
         r.push_back(std::move(fr));
     }
     // (2.1.0) the LOG tail: the chain's own lines (a compile error's real text)
@@ -4061,7 +4061,7 @@ void rows_graphics_reshade(std::vector<Row>& r) {
         for (std::size_t li = from; li < lg.size(); ++li) {
             Row lr;
             lr.id = "fx_log_" + std::to_string(li);
-            lr.name = lg[li].size() > 200 ? lg[li].substr(0, 200) + "..." : lg[li];
+            lr.title = lg[li].size() > 200 ? lg[li].substr(0, 200) + "..." : lg[li];
             r.push_back(std::move(lr));
         }
     }

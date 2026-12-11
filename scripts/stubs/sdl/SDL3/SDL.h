@@ -10,6 +10,7 @@
 #include <cfloat>
 
 typedef struct SDL_Window SDL_Window;
+typedef struct SDL_Surface { int w, h; void* pixels; int pitch; unsigned int format; } SDL_Surface;
 typedef struct SDL_Renderer SDL_Renderer;
 typedef struct SDL_Texture SDL_Texture;
 typedef struct SDL_mutex SDL_Mutex;
@@ -22,6 +23,10 @@ typedef struct SDL_Sensor SDL_Sensor;
 typedef struct SDL_Haptic SDL_Haptic;
 typedef uint32_t SDL_EventType;
 typedef uint32_t SDL_DisplayID;
+typedef uint64_t SDL_FingerID;
+typedef uint64_t SDL_TouchID;
+typedef uint32_t SDL_PropertiesID;
+
 typedef uint64_t SDL_WindowFlags;
 typedef uint32_t SDL_JoystickID;
 typedef uint8_t Uint8; typedef uint16_t Uint16; typedef uint32_t Uint32; typedef uint64_t Uint64;
@@ -34,6 +39,7 @@ struct SDL_Point { int x, y; };
 struct SDL_DisplayMode { int w, h; float refresh; unsigned int id; };
 struct SDL_Locale { const char* language; const char* country; };
 
+typedef enum SDL_GamepadButton { SDL_GAMEPAD_BUTTON_INVALID = -1, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT } SDL_GamepadButton;
 typedef union SDL_Event {
     uint32_t type;
     struct { uint32_t type; uint32_t timestamp; } common;
@@ -42,10 +48,18 @@ typedef union SDL_Event {
     struct { uint32_t type; uint32_t timestamp; float x, y; float dx, dy; } wheel;
     struct { uint32_t type; int32_t data1, data2; int32_t w, h; float scale; uint32_t windowID; uint32_t timestamp; } window;
     struct { uint32_t type; uint32_t timestamp; int32_t code; int32_t scancode; uint16_t mod; uint8_t down; uint8_t repeat; uint32_t windowID; } key;
-    struct { uint32_t type; uint32_t timestamp; float x, y; float dx, dy; float pressure; uint64_t fingerID; uint32_t windowID; } finger;
+    struct { uint32_t type; uint32_t timestamp; float x, y; float dx, dy; float pressure; uint64_t fingerID; uint32_t windowID; } tfinger;
     struct { uint32_t type; int32_t which; } device;
+    struct { uint32_t type; uint64_t timestamp; SDL_JoystickID which; uint8_t button; uint8_t down; uint8_t state; uint32_t windowID; } gbutton;
+    struct { uint32_t type; uint64_t timestamp; SDL_JoystickID which; uint8_t axis; int16_t value; uint32_t windowID; } gaxis;
+    struct { uint32_t type; uint64_t timestamp; SDL_JoystickID which; uint8_t hat; uint8_t value; uint32_t windowID; } jhat;
+    struct { uint32_t type; uint64_t timestamp; SDL_JoystickID which; uint8_t axis; int16_t value; } jaxis;
+    struct { uint32_t type; uint64_t timestamp; SDL_JoystickID which; uint8_t button; uint8_t state; } jbutton;
+    struct { uint32_t type; uint64_t timestamp; uint32_t windowID; const char* text; } text;
+    struct { uint32_t type; uint64_t timestamp; SDL_GamepadButton button; bool down; float value; } gpadd;
     uint8_t padding[64];
 } SDL_Event;
+// (the tree names the touch member tfinger - the real SDL3 uses the same layout)
 
 // the hints + init + event constants the tree names
 #define SDL_INIT_VIDEO 0x1u
@@ -153,8 +167,8 @@ int SDL_WaitEventTimeout(SDL_Event*, int);
 int SDL_PushEvent(SDL_Event*);
 void SDL_PumpEvents(void);
 void SDL_SetEventEnabled(uint32_t, bool);
-int SDL_AddEventWatch(int (*)(void*, SDL_Event*), void*);
-void SDL_RemoveEventWatch(int (*)(void*, SDL_Event*), void*);
+int SDL_AddEventWatch(bool (*)(void*, SDL_Event*), void*);
+void SDL_RemoveEventWatch(bool (*)(void*, SDL_Event*), void*);
 SDL_Window* SDL_GetKeyboardFocus(void);
 SDL_Window** SDL_GetWindows(int*);
 SDL_DisplayID* SDL_GetDisplays(int*);
@@ -195,8 +209,8 @@ int SDL_SetRenderDrawBlendMode(SDL_Renderer*, int);
 int SDL_SetRenderDrawColor(SDL_Renderer*, unsigned char, unsigned char, unsigned char, unsigned char);
 int SDL_SetRenderLogicalPresentation(SDL_Renderer*, int, int, int);
 int SDL_GetRenderLogicalPresentation(SDL_Renderer*, int*, int*, int*);
-int SDL_SetRenderScale(SDL_Renderer*, float, float, float, float);
-void SDL_GetRenderScale(SDL_Renderer*, float*, float*, float*, float*);
+int SDL_SetRenderScale(SDL_Renderer*, float, float);
+void SDL_GetRenderScale(SDL_Renderer*, float*, float*);
 SDL_Texture* SDL_CreateTexture(SDL_Renderer*, unsigned int, int, int, int);
 void SDL_DestroyTexture(SDL_Texture*);
 void SDL_SetTextureScaleMode(SDL_Texture*, int);
@@ -220,6 +234,7 @@ int SDL_GL_SetAttribute(int, int);
 int SDL_GL_GetAttribute(int, int*);
 // text input + locale
 void SDL_StartTextInput(SDL_Window*);
+int SDL_StartTextInputWithProperties(SDL_Window*, SDL_PropertiesID);
 void SDL_StopTextInput(SDL_Window*);
 void SDL_SetTextInputArea(SDL_Window*, const SDL_Rect*, int);
 SDL_Locale** SDL_GetPreferredLocales(int*);
@@ -242,5 +257,82 @@ const char* SDL_GetJoystickName(SDL_Joystick*);
 SDL_JoystickID SDL_GetJoystickInstanceID(SDL_Joystick*);
 void SDL_CloseJoystick(SDL_Joystick*);
 int SDL_NumSensors(void);
+}
+enum { SDL_CAPITALIZE_NONE = 0, SDL_CAPITALIZE_LETTERS = 1, SDL_CAPITALIZE_WORDS = 2, SDL_CAPITALIZE_SENTENCES = 3 };
+enum { SDL_TEXTINPUT_TYPE_TEXT = 0, SDL_TEXTINPUT_TYPE_TEXT_NAME = 1, SDL_TEXTINPUT_TYPE_TEXT_EMAIL = 2, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD = 3, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE = 4, SDL_TEXTINPUT_TYPE_TEXT_USERNAME = 5, SDL_TEXTINPUT_TYPE_TEXT_EMAIL_VISIBLE = 6, SDL_TEXTINPUT_TYPE_NUMBER = 7, SDL_TEXTINPUT_TYPE_NUMBER_PASSWORD_VISIBLE = 8 };
+#define SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN "SDL.textinput.autocorrect"
+#define SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER "SDL.textinput.capitalization"
+#define SDL_PROP_TEXTINPUT_TYPE_NUMBER "SDL.textinput.type.number"
+extern "C" {
+SDL_PropertiesID SDL_CreateProperties(void);
+void SDL_DestroyProperties(SDL_PropertiesID);
+int SDL_SetNumberProperty(SDL_PropertiesID, const char*, long long);
+int SDL_SetStringProperty(SDL_PropertiesID, const char*, const char*);
+const SDL_DisplayMode* SDL_GetDesktopDisplayMode(SDL_DisplayID);
+const SDL_DisplayMode* SDL_GetCurrentDisplayMode(SDL_DisplayID);
+int SDL_GetDesktopDisplayModeForID(SDL_DisplayID, SDL_DisplayMode*);
+}
+#define SDL_EVENT_JOYSTICK_AXIS_MOTION 0x601
+#define SDL_EVENT_JOYSTICK_HAT_MOTION 0x602
+#define SDL_EVENT_JOYSTICK_BUTTON_DOWN 0x603
+#define SDL_EVENT_JOYSTICK_BUTTON_UP 0x604
+#define SDL_EVENT_JOYSTICK_ADDED 0x605
+#define SDL_EVENT_JOYSTICK_REMOVED 0x606
+#define SDL_EVENT_GAMEPAD_AXIS_MOTION 0x650
+#define SDL_EVENT_GAMEPAD_BUTTON_DOWN 0x651
+#define SDL_EVENT_GAMEPAD_BUTTON_UP 0x652
+#define SDL_EVENT_GAMEPAD_REMAPPED 0x653
+#define SDL_EVENT_GAMEPAD_ADDED 0x654
+#define SDL_EVENT_GAMEPAD_REMOVED 0x655
+#define SDL_EVENT_KEYBOARD_ADDED 0x308
+#define SDL_EVENT_KEYBOARD_REMOVED 0x309
+#define SDL_EVENT_FINGER_CANCELED 0x703
+#define SDL_MOUSE_TOUCHID 0xFFFFFFFFFFFFFFFFull
+
+typedef enum SDL_GamepadAxis { SDL_GAMEPAD_AXIS_INVALID = -1, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER } SDL_GamepadAxis;
+typedef enum SDL_JoystickHat { SDL_HAT_CENTERED, SDL_HAT_UP, SDL_HAT_RIGHT, SDL_HAT_DOWN, SDL_HAT_LEFT } SDL_JoystickHat;
+typedef enum SDL_Scancode_ { SDL_SCANCODE_UNKNOWN = 0, SDL_SCANCODE_A = 4, SDL_SCANCODE_Z = 29, SDL_SCANCODE_0 = 39, SDL_SCANCODE_9 = 48, SDL_SCANCODE_RETURN = 40, SDL_SCANCODE_ESCAPE = 41, SDL_SCANCODE_BACKSPACE = 42, SDL_SCANCODE_TAB = 43, SDL_SCANCODE_SPACE = 44, SDL_SCANCODE_RIGHT = 79, SDL_SCANCODE_LEFT = 80, SDL_SCANCODE_DOWN = 81, SDL_SCANCODE_UP = 82, SDL_SCANCODE_GRAVE = 53, SDL_SCANCODE_MINUS = 45, SDL_SCANCODE_EQUALS = 46, SDL_SCANCODE_LCTRL = 224, SDL_SCANCODE_LSHIFT = 225, SDL_SCANCODE_LALT = 226, SDL_SCANCODE_F1 = 58, SDL_SCANCODE_F12 = 69, SDL_SCANCODE_AC_HOME = 74, SDL_SCANCODE_AC_BACK = 76, SDL_SCANCODE_O = 18, SDL_SCANCODE_P = 19, SDL_SCANCODE_I = 12, SDL_SCANCODE_U = 24, SDL_SCANCODE_Y = 28, SDL_SCANCODE_T = 23, SDL_SCANCODE_R = 21, SDL_SCANCODE_E = 8, SDL_SCANCODE_W = 26, SDL_SCANCODE_Q = 20, SDL_SCANCODE_M = 16, SDL_SCANCODE_N = 17, SDL_SCANCODE_B = 5, SDL_SCANCODE_V = 25, SDL_SCANCODE_C = 6, SDL_SCANCODE_X = 27, SDL_SCANCODE_D = 7, SDL_SCANCODE_F = 9, SDL_SCANCODE_G = 10, SDL_SCANCODE_H = 11, SDL_SCANCODE_J = 13, SDL_SCANCODE_K = 14, SDL_SCANCODE_L = 15, SDL_SCANCODE_SEMICOLON = 51, SDL_SCANCODE_APOSTROPHE = 52, SDL_SCANCODE_LEFTBRACKET = 47, SDL_SCANCODE_RIGHTBRACKET = 48, SDL_SCANCODE_BACKSLASH = 49, SDL_SCANCODE_COMMA = 54, SDL_SCANCODE_PERIOD = 55, SDL_SCANCODE_SLASH = 56, SDL_SCANCODE_1 = 30, SDL_SCANCODE_2 = 31, SDL_SCANCODE_3 = 32, SDL_SCANCODE_4 = 33, SDL_SCANCODE_5 = 34, SDL_SCANCODE_6 = 35, SDL_SCANCODE_7 = 36, SDL_SCANCODE_8 = 37, SDL_SCANCODE_KP_0 = 90, SDL_SCANCODE_KP_1 = 89, SDL_SCANCODE_KP_2 = 91, SDL_SCANCODE_KP_3 = 92, SDL_SCANCODE_KP_4 = 93, SDL_SCANCODE_KP_5 = 94, SDL_SCANCODE_KP_6 = 95, SDL_SCANCODE_KP_7 = 96, SDL_SCANCODE_KP_8 = 97, SDL_SCANCODE_KP_9 = 98, SDL_SCANCODE_KP_PLUS = 87, SDL_SCANCODE_KP_MINUS = 86, SDL_SCANCODE_KP_MULTIPLY = 85, SDL_SCANCODE_KP_DIVIDE = 84, SDL_SCANCODE_KP_PERIOD = 99, SDL_SCANCODE_KP_ENTER = 88, SDL_SCANCODE_F2 = 59, SDL_SCANCODE_F3 = 60, SDL_SCANCODE_F4 = 61, SDL_SCANCODE_F5 = 62, SDL_SCANCODE_F6 = 63, SDL_SCANCODE_F7 = 64, SDL_SCANCODE_F8 = 65, SDL_SCANCODE_F9 = 66, SDL_SCANCODE_F10 = 67, SDL_SCANCODE_F11 = 68, SDL_SCANCODE_DELETE = 76, SDL_SCANCODE_INSERT = 73, SDL_SCANCODE_HOME = 74, SDL_SCANCODE_END = 77, SDL_SCANCODE_PAGEUP = 75, SDL_SCANCODE_PAGEDOWN = 78, SDL_SCANCODE_NUMLOCKCLEAR = 82, SDL_SCANCODE_CAPSLOCK = 57, SDL_SCANCODE_PAUSE = 72, SDL_SCANCODE_SLASH_ = 56, SDL_SCANCODE_NONUSHASH = 50, SDL_SCANCODE_APPLICATION = 101, SDL_SCANCODE_POWER = 102, SDL_SCANCODE_EXECUTE = 116, SDL_SCANCODE_HELP = 117, SDL_SCANCODE_MENU = 118, SDL_SCANCODE_SELECT = 119, SDL_SCANCODE_STOP = 120, SDL_SCANCODE_AGAIN = 121, SDL_SCANCODE_UNDO = 122, SDL_SCANCODE_CUT = 123, SDL_SCANCODE_COPY = 124, SDL_SCANCODE_PASTE = 125, SDL_SCANCODE_FIND = 126, SDL_SCANCODE_MUTE = 127, SDL_SCANCODE_VOLUMEUP = 128, SDL_SCANCODE_VOLUMEDOWN = 129, SDL_SCANCODE_LOCKINGCAPSLOCK = 130, SDL_SCANCODE_LOCKINGNUMLOCK = 131, SDL_SCANCODE_LOCKINGSCROLLLOCK = 132, SDL_SCANCODE_KP_COMMA = 133, SDL_SCANCODE_KP_EQUALSIGN = 134, SDL_SCANCODE_RSHIFT = 229, SDL_SCANCODE_RCTRL = 228, SDL_SCANCODE_RALT = 230, SDL_SCANCODE_LGUI_ = 227, SDL_SCANCODE_GRAVE_ALT = 53, SDL_SCANCODE_LGUI = 227, SDL_SCANCODE_RGUI = 231 } SDL_Scancode_e;
+typedef SDL_Scancode_e SDL_Scancode;
+typedef enum SDL_Keycode_ { SDLK_UNKNOWN = 0, SDLK_RETURN = 13, SDLK_ESCAPE = 27, SDLK_BACKSPACE = 8, SDLK_TAB = 9, SDLK_SPACE = 32, SDLK_LEFT = 1073741904, SDLK_RIGHT = 1073741903, SDLK_UP = 1073741906, SDLK_DOWN = 1073741905, SDLK_a = 97, SDLK_z = 122 } SDL_Keycode;
+typedef uint32_t SDL_KeyboardID;
+
+extern "C" {
+int SDL_GetTextureSize(SDL_Texture*, float*, float*);
+int SDL_GetRenderQuality(SDL_Renderer*);
+}
+extern "C" {
+int SDL_SetBooleanProperty(SDL_PropertiesID, const char*, bool);
+bool SDL_GetBooleanProperty(SDL_PropertiesID, const char*, bool);
+int SDL_RenderFillRect(SDL_Renderer*, const SDL_FRect*);
+int SDL_RenderPoint(SDL_Renderer*, float, float);
+int SDL_RenderLine(SDL_Renderer*, float, float, float, float);
+int SDL_RenderRect(SDL_Renderer*, const SDL_FRect*);
+}
+extern "C" {
+char* SDL_GetClipboardText(void);
+int SDL_SetClipboardText(const char*);
+bool SDL_HasClipboardText(void);
+int SDL_RenderDebugText(SDL_Renderer*, float, float, const char*);
+void SDL_CleanupEvent(void);
+SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode);
+SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode);
+const char* SDL_GetScancodeName(SDL_Scancode);
+}
+extern "C" {
+bool SDL_ScreenKeyboardShown(SDL_Window*);
+bool SDL_HasScreenKeyboardSupport(void);
+}
+extern "C" {
+int SDL_toupper(int);
+int SDL_tolower(int);
+int SDL_strcmp(const char*, const char*);
+int SDL_strncmp(const char*, const char*, size_t);
+size_t SDL_strlen(const char*);
+int SDL_sscanf(const char*, const char*, ...);
+int SDL_snprintf(char*, size_t, const char*, ...);
+double SDL_atof(const char*);
+int SDL_atoi(const char*);
+void* SDL_memcpy(void*, const void*, size_t);
+void* SDL_memset(void*, int, size_t);
 }
 #endif

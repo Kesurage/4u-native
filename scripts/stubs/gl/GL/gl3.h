@@ -20,6 +20,8 @@ typedef char GLchar;
 typedef unsigned int GLbitfield;
 
 // the enums reshade_fx.cpp + the renderers reference
+#define GL_FALSE 0
+#define GL_TRUE 1
 #define GL_ACTIVE_TEXTURE 0x84E0
 #define GL_ARRAY_BUFFER 0x8892
 #define GL_ARRAY_BUFFER_BINDING 0x8894
@@ -113,6 +115,17 @@ void glUniform1f(GLint, GLfloat);
 void glUniform2f(GLint, GLfloat, GLfloat);
 void glUniform3f(GLint, GLfloat, GLfloat, GLfloat);
 void glUniform4f(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
+void glGetVertexAttribiv(GLuint, GLenum, GLint*);
+void glEnableVertexAttribArray(GLuint);
+void glDisableVertexAttribArray(GLuint);
+void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const GLvoid*);
+void glGenVertexArrays(GLsizei, GLuint*);
+void glBindVertexArray(GLuint);
+void glDrawElements(GLenum, GLsizei, GLenum, const GLvoid*);
+void glBufferData(GLenum, GLsizeiptr, const GLvoid*, GLenum);
+void glReadPixels(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid*);
+void glUniform1fv(GLint, GLsizei, const GLfloat*);
+void glUniform4fv(GLint, GLsizei, const GLfloat*);
 // draw + misc
 void glDrawArrays(GLenum, GLint, GLsizei);
 void glViewport(GLint, GLint, GLsizei, GLsizei);
