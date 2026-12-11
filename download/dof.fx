@@ -14,6 +14,10 @@
 // pass pair (down, the gather; up, the apply), 8 taps each - the same trick the app's own
 // bloom uses, and the blur runs at a quarter of the picture's pixels.
 
+// the pixel size, the runtime's own macros (BUFFER_RCP_WIDTH/HEIGHT): the texel of the
+// picture this pass runs on, the same value ReShade::PixelSize carries.
+#define vPicTexel float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT)
+
 uniform float DoF_Intensity <
     ui_type = "slider";
     ui_label = "Intensity";
@@ -60,7 +64,6 @@ float4 PS_Gather(float4 vpos : SV_Position, float2 texcoord : TEXCOORD) : SV_Tar
     float detail = clamp(luma(l.rgb) * 4.0, 0.0, 1.0);
     // smooth (far): the full radius; detailed (near): a sixth of it
     float radius = DoF_Radius * (1.0 - detail * 0.85);
-    (void)0;
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float total = 0.0;
     // a 8-tap ring, the angles fixed (0, 45, 90, ... degrees), the weights gaussian-ish
