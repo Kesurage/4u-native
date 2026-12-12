@@ -25,20 +25,30 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Two notices before the game starts, the same in MH4U and MHGU for Android (only REPO, OFFICIAL and the settings
- * file differ):
- *  - Unofficial build: the APK's signing certificate is not khorne-hub's (its SHA-256 is in the README's Official
- *    downloads). Once per version; Continue goes on to the game: it never stops it.
+ * Two notices before the game starts, the same in MH4U and MHGU for Android (only OWNER, REPO, OFFICIAL and the
+ * settings file differ):
+ *  - Unofficial build: the APK's signing certificate is not this build's own (its SHA-256, as the README's Official
+ *    downloads lists it). Once per version; Continue goes on to the game: it never stops it.
  *  - Update: at most once a day, in the background, one plain GET of GitHub's latest release of this repository (no
  *    other data is sent); a newer tag than this version is shown at the next start, at most once a day: View opens
  *    the release page, Later goes on. Settings -> Check for updates (mh4u-app.ini [Interface] Updates = off)
  *    turns it off. Offline, or any error: nothing is said.
+ *
+ * (2.2.1) the bug this round fixes, found in the player's own log: every old release of this fork was made
+ * --prerelease, so GitHub's /releases/latest never named one (it 404s for pre-releases) and the page was a wall
+ * of identically-named builds with no Latest badge - the player installed "app-release.apk" off that wall and
+ * got an older one, and this check pointed at the upstream author's repository instead of this fork's, so it
+ * could never see this fork's releases at all. The check now asks THIS repository, and the CI now publishes the
+ * newest build as the repo's one Latest release.
  */
 final class Notices {
     private static final String TAG = "MH4U";
+    // (2.2.1) this fork: the releases live here, not at the upstream author's repository the code was born from
+    static final String OWNER = "Kesurage";
     static final String REPO = "4u-native";
-    // the release key's certificate (android/mh4u.keystore), as the README's Official downloads lists it
-    private static final String OFFICIAL = "8DE88D5C5CF89397845AD893B5AAB7E7966474ECFD66DB757838C32A137CC403";
+    // the release key's certificate (the CI's own KEYSTORE_B64, the same key every build), as the README's
+    // Official downloads lists it
+    private static final String OFFICIAL = "4C513B66F4DB75D8F795D2E8DD129515C97877E7D984E779DD6F35FF2C5ED783";
     private static final long DAY_MS = 24L * 60 * 60 * 1000;
     private static final Pattern TAG_NAME = Pattern.compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
 
@@ -54,7 +64,7 @@ final class Notices {
         }
     }
 
-    /** The APK is signed with khorne-hub's key (any of its signers, as Android lists them). */
+    /** The APK is signed with this build's own key (any of its signers, as Android lists them). */
     @SuppressWarnings("deprecation")
     static boolean official(Context c) {
         try {
@@ -135,7 +145,7 @@ final class Notices {
         new Thread(() -> {
             HttpURLConnection http = null;
             try {
-                http = (HttpURLConnection) new URL("https://api.github.com/repos/khorne-hub/" + REPO + "/releases/latest").openConnection();
+                http = (HttpURLConnection) new URL("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest").openConnection();
                 http.setConnectTimeout(8000);
                 http.setReadTimeout(8000);
                 http.setRequestProperty("Accept", "application/vnd.github+json");
@@ -172,11 +182,11 @@ final class Notices {
         SharedPreferences p = prefs(a);
         if (!official(a) && !mine.equals(p.getString("unofficial_seen", null))) {
             p.edit().putString("unofficial_seen", mine).apply();
-            Look.notice(a, es ? "ESTA NO ES LA VERSIÓN OFICIAL" : "THIS IS NOT THE OFFICIAL VERSION",
-                    es ? "Esta copia no está firmada por khorne-hub, así que no es la versión oficial: alguien la cambió o la "
-                         + "volvió a firmar. Las versiones oficiales están solo en github.com/khorne-hub/" + REPO + "."
-                       : "This copy isn't signed by khorne-hub, so it isn't the official version: someone changed it or signed "
-                         + "it again. The official versions are only at github.com/khorne-hub/" + REPO + ".",
+            Look.notice(a, es ? "ESTA COPIA ESTÁ FIRMADA CON OTRA CLAVE" : "THIS COPY IS SIGNED WITH ANOTHER KEY",
+                    es ? "Esta copia no está firmada con la clave de estas versiones: alguien la cambió o la volvió a firmar. "
+                         + "Las versiones de esta compilación están solo en github.com/" + OWNER + "/" + REPO + "."
+                       : "This copy isn't signed with this build's key: someone changed it or signed it again. "
+                         + "This build's versions are only at github.com/" + OWNER + "/" + REPO + ".",
                     new Look.Choice(es ? "Continuar" : "Continue", true, () -> updateThen(a, then)));
             return;
         }
@@ -209,7 +219,7 @@ final class Notices {
                 new Look.Choice(es ? "Ver" : "View", true, () -> {
                     try {
                         a.startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/khorne-hub/" + REPO + "/releases/latest")));
+                                Uri.parse("https://github.com/" + OWNER + "/" + REPO + "/releases/latest")));
                         a.finish();
                     } catch (ActivityNotFoundException e) {
                         then.run();

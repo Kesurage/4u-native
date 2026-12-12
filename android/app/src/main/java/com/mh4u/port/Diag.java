@@ -76,8 +76,10 @@ import java.util.regex.Pattern;
  */
 final class Diag {
     private static final String TAG = "MH4U";
-    // (the release key's certificate, SHA-256: a build signed with another key is someone else's)
-    private static final String OFFICIAL_CERT = "8de88d5c5cf89397845ad893b5aab7e7966474ecfd66db757838c32a137cc403";
+    // (2.2.1) the release key's certificate, SHA-256 - this build's own CI key (the KEYSTORE_B64 secret,
+    // the same key every build of this fork), not the upstream author's: a build signed with another key
+    // is someone else's
+    private static final String OFFICIAL_CERT = "4c513b66f4db75d8f795d2e8dd129515c97877e7d984e779dd6f35ff2c5ed783";
     static final String CRASH_FILE = "java_crash.txt";
 
     private Diag() {}
@@ -237,7 +239,7 @@ final class Diag {
                                                                                           : pi.signingInfo.getSigningCertificateHistory())
                                                   : null;
         if (sigs != null && sigs.length > 0) cert = hex(MessageDigest.getInstance("SHA-256").digest(sigs[sigs.length - 1].toByteArray()));
-        s.append("; signed with ").append(OFFICIAL_CERT.equals(cert) ? "the official key" : "ANOTHER key (" + cert.substring(0, Math.min(16, cert.length())) + "...): not an official build");
+        s.append("; signed with ").append(OFFICIAL_CERT.equals(cert) ? "the official key" : "ANOTHER key (" + cert.substring(0, Math.min(16, cert.length())) + "...): not an official build");  // (2.2.1) this build's own key
         if (Build.VERSION.SDK_INT >= 30) {
             InstallSourceInfo src = pm.getInstallSourceInfo(pkg);
             String by = src.getInstallingPackageName();

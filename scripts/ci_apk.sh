@@ -58,17 +58,33 @@ yes | "$TOOLS" --licenses >/dev/null 2>&1 || true
 sh scripts/build_sdl3.sh
 sh scripts/build_apk.sh
 
-# The APK, and it out as a pre-release of the run
+# (2.2.1) The APK out as the repository's ONE Latest release, tagged with the app's own version.
+# The old way made a pre-release per run, named "g100-<run>" with the asset always "app-release.apk":
+# 64 identically-named entries on the releases page, none of them GitHub's Latest (the /releases/latest
+# endpoint skips pre-releases, so it 404'd from the first release to the last), and the player who
+# installs from a phone's browser - every entry the same name, no badge to tell them apart - has a wall
+# of builds to guess from. The player's own log showed the guess going to an older one twice in a day.
+# The new way: the tag is the app's version, the asset is named with it, and a rebuilt same version
+# replaces its own release (so a fixed CI run does not leave a second one behind). The one Latest
+# release is the whole releases page; a phone's browser opens it and there is one APK to tap.
 APK=$(ls android/app/build/outputs/apk/*/*.apk 2>/dev/null | head -n 1)
 [ -n "$APK" ] || { echo "no APK under android/app/build/outputs/apk/" >&2; exit 1; }
 echo "built: $APK ($(wc -c <"$APK") bytes)"
-TAG="g100-${GITHUB_RUN_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+# the app's own version, straight from the one place it is written for the build (gradle reads it too)
+VERSION=$(sed -n 's/^[[:space:]]*versionName "\(.*\)"[[:space:]]*$/\1/p' android/app/build.gradle | head -n 1)
+[ -n "$VERSION" ] || { echo "no versionName in android/app/build.gradle" >&2; exit 1; }
+TAG="v$VERSION"
+ASSET="MH4U-$VERSION.apk"
+cp "$APK" "$ASSET"   # the asset carries the version in its name: no two releases share a file name
 # (1.2.1) the notes of the release: the top section of CHANGELOG.md (an old copy pasted here said
 # 1.1.9's story for three releases after; the changelog is the one place the version is written)
 NOTES=$(awk 'BEGIN{f=0} /^## /{ if (f) exit; f=1; sub(/^## */,""); print; next } f && /^# /{exit} f{ print }' CHANGELOG.md)
 [ -n "$NOTES" ] || NOTES="See CHANGELOG.md."
 if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
-    gh release create "$TAG" "$APK" --title "MH4U for the Helio G100 ($TAG)" --prerelease --notes "$NOTES" \
+    # a rebuild of the same version replaces its own release: the tag goes first (a release holds its
+    # tag), then the release, then the upload; any of them already there is the round's own earlier try
+    gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
+    gh release create "$TAG" "$ASSET" --title "MH4U for the Helio G100 $VERSION" --latest --notes "$NOTES" \
         || echo "[Warning] the release could not be made: the APK is in this run's artifacts"
 else
     echo "no gh or no GH_TOKEN: the APK stays at $APK"

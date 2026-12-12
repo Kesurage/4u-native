@@ -771,7 +771,10 @@ void discord_mark(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 // Discord buttons once View::OpenSite's or View::OpenDiscord's Open says so (the browser can make Android close the
 // game on a phone with little memory). With nothing to open it (a handheld or a TV box with no browser) the menu says
 // so, as in the MHGU port
-constexpr const char* OFFICIAL_PAGE = "https://github.com/khorne-hub/4u-native";
+// (2.2.1) this fork's releases page: the download the panel offers is this fork's own Latest
+// release (khorne-hub keeps the authorship credit in the About rows; the old link pointed at the
+// upstream repository, where this fork's versions never appear)
+constexpr const char* OFFICIAL_PAGE = "https://github.com/Kesurage/4u-native/releases/latest";
 constexpr const char* DISCORD_INVITE = "https://discord.gg/sk5xEjEMwF";  // (an invite that never expires)
 constexpr const char* NO_BROWSER = "No app here can open web pages.";
 void open_link(const char* what, const char* url) {
@@ -4706,7 +4709,7 @@ void credits_10_rows(std::vector<Row>& r) {
 void rows_about_10(std::vector<Row>& r) {
     header(r, "about.head", MH4U_APP_NAME " " MH4U_APP_VERSION);
     note(r, "about.by", tr("Made by khorne-hub. Free and open source, under the GPL-3.0 with additional terms."));
-    note(r, "about.site", std::string(tr("Official download:")) + " github.com/khorne-hub/4u-native");
+    note(r, "about.site", std::string(tr("Download:")) + " github.com/Kesurage/4u-native/releases/latest");
     note(r, "about.base", tr("Based on MH4UltimateDC by CompaLarios18, with parts from Azahar and Citra."));
     note(r, "about.mod", tr("The single-screen mod is by jM5557."));
     note(r, "about.gu", std::string(tr("Also by khorne-hub: MHGU for Android,")) + " github.com/khorne-hub/gu-native");
@@ -7401,7 +7404,7 @@ void draw_credits() {
     const std::string lines[] = {
         std::string(tr("Version")) + " " MH4U_APP_VERSION "  \xC2\xB7  " + tr("by") + " khorne-hub",
         tr("Free and open source (GPL-3.0)"),
-        std::string(tr("Official download:")) + " github.com/khorne-hub/4u-native",
+        std::string(tr("Download:")) + " github.com/Kesurage/4u-native/releases/latest",
         tr("Based on MH4UltimateDC by CompaLarios18"),
     };
     const char* warns[] = {tr("Only the links khorne-hub gives are official."),

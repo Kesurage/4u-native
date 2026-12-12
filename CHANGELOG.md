@@ -2,6 +2,14 @@
 
 [Español más abajo](#español)
 
+## 2.2.1
+
+This one fixes the way the app reaches your phone - found in a player's own log, which showed a phone still on 2.1.1 after "updating" twice in one day.
+
+- **One Latest release, finally.** Every release of this fork was published as a pre-release, so GitHub's releases page showed a wall of identically-named builds with no "Latest" badge among them, and the address that asks for the newest (`/releases/latest`) answered nothing at all. The newest build is now the page's single, marked Latest release, its APK named with the version (`MH4U-2.2.1.apk`): what you tap is what you get, and no two releases share a file name in your phone's Downloads.
+- **The in-app update check looks at the right repository now.** It asked the original author's repository - where this fork's versions never appear - and its "new version" notice pointed there too. Both now point at this fork's own Latest release, and a check that compares versions can finally see one.
+- **The signing check tells the truth about this build.** The "not the official version" notice compared your APK's signature against the original author's key, so every build of this fork called itself unofficial and sent you to install from elsewhere - the very trap that kept a phone on 2.1.1. It now checks this build's own key, and the About page's download link goes to this fork's releases (the author's credit stays where it belongs).
+
 ## 2.2.0
 
 The ReShade layer is gone entirely, at your word, replaced by the app's own picture chain - no shader format to translate, no imports, no marketplace: everything is a first-class setting now.
@@ -13,6 +21,14 @@ The ReShade layer is gone entirely, at your word, replaced by the app's own pict
 - **HDR is gone** (the PC-side rows and keys), as you asked - useless on this app's window.
 - **Ray tracing: refused honestly, not faked.** It needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the picture side - a screen-space reflection would be built on a depth it cannot read. The row says exactly that, and points at what IS real: the engine's own lighting, the app's own DoF, the clarity.
 - **Better for Mali**: the DoF blurs at half size, the clarity rides a pass that already runs, the kernels are one pass each - and off is zero draws, always.
+
+## Espanol (2.2.1)
+
+Esta corrige el camino de la app a tu telefono - encontrado en el log de un jugador, que mostraba un telefono aun en 2.1.1 despues de "actualizar" dos veces en un dia.
+
+- **Un lanzamiento Latest, al fin.** Cada lanzamiento de esta bifurcacion se publico como pre-lanzamiento, asi que la pagina de releases de GitHub mostraba una pared de builds con el mismo nombre y ninguna insignia de "Latest" entre ellos, y la direccion que pide el mas nuevo (`/releases/latest`) no respondia nada. El build mas nuevo es ahora el unico lanzamiento Latest de la pagina, su APK con el nombre de la version (`MH4U-2.2.1.apk`): lo que tocas es lo que obtienes, y ningun par de lanzamientos comparte nombre de archivo en las Descargas de tu telefono.
+- **La busqueda de actualizaciones dentro de la app mira el repositorio correcto ahora.** Preguntaba al repositorio del autor original - donde las versiones de esta bifurcacion nunca aparecen - y su aviso de "nueva version" apuntaba ahi tambien. Ambos apuntan ahora al lanzamiento Latest de esta bifurcacion, y una busqueda que compara versiones por fin puede ver uno.
+- **La comprobacion de firma dice la verdad sobre este build.** El aviso de "no es la version oficial" comparaba la firma de tu APK contra la clave del autor original, asi que cada build de esta bifurcacion se llamaba a si mismo no-oficial y te mandaba a instalar desde otro lado - la trampa misma que mantuvo un telefono en 2.1.1. Ahora comprueba la clave propia de este build, y el enlace de descarga de la pagina Acerca de va a los releases de esta bifurcacion (el credito del autor queda donde debe estar).
 
 ## Espanol (2.2.0)
 
