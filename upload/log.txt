@@ -1,4 +1,4 @@
-[Info] App: MH4U for Android 2.0.0-g100
+[Info] App: MH4U for Android 2.1.1
 [settings] the environment's MH4U_ and MH4N_ variables: none
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Audio.Reverb=on, Audio.Volume=100, Colour.Brightness=6, Colour.Contrast=14, Colour.Gamma=10, Colour.Hue=0, Colour.Saturation=16, Colour.Temperature=0
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Colour.Tint=0, Controls.Combo10Pad=None, Controls.Combo11Pad=None, Controls.Combo12Pad=None, Controls.Combo13Pad=None, Controls.Combo14Pad=None
@@ -7,46 +7,41 @@
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Controls.FaceButtons=position, Controls.GyroAim=off, Controls.GyroSensitivity=1.0, Controls.Haptics=off, Controls.HideHintSeen=1
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Controls.InvertX=off, Controls.InvertY=off, Controls.LockOn=on, Controls.LongPressHide=on, Controls.MoveHUD=on, Controls.R3=lockon
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Controls.RightStick=camera, Controls.StickSpeed=100, Controls.TownMenu=select, Display.Corner=bottom-right, Display.Layout=overlay
-[settings] mh4u-app.ini (the app's options; names and passwords hidden): Display.Opacity=100, Display.Size=42, Display.TouchScreen=hidden, Graphics.ColourGrade=hd, Graphics.FastTopScreen=on, Graphics.FpsCounter=on
+[settings] mh4u-app.ini (the app's options; names and passwords hidden): Display.Opacity=100, Display.Size=42, Display.TouchScreen=hidden, Graphics.ColourGrade=off, Graphics.FastTopScreen=on, Graphics.FpsCounter=on
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Graphics.FrameGen=on, Graphics.Fsr1Sharpness=95, Graphics.IndirectLight=off, Graphics.LowEnd=off, Graphics.RenderScale=100, Graphics.Shadows=on
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Interface.Language=auto, Interface.PauseInBackground=on, Interface.PauseInMenu=on, Interface.Scale=100, Interface.ThanksShown=1
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Interface.Theme=hunter, Interface.Updates=on, Network.Address=, Network.HostPort=24872, Network.HubName=(none), Network.HubPassword=(none)
 [settings] mh4u-app.ini (the app's options; names and passwords hidden): Network.HubServer=, Network.HubSlots=4, Network.HubTags=, Network.Lobby=, Network.Nickname=(none), Network.Notices=on, Network.OlderLobbyListed=1
-[settings] mh4u-app.ini (the app's options; names and passwords hidden): Network.Password=(none), Network.PlayWith=both, Network.Slots=4
+[settings] mh4u-app.ini (the app's options; names and passwords hidden): Network.Password=(none), Network.PlayWith=both, Network.Slots=4, ReShade.On=on, ReShade.Tech_0=on, ReShade.Tech_1=off, ReShade.Val_0=70
+[settings] mh4u-app.ini (the app's options; names and passwords hidden): ReShade.Val_1=600, ReShade.Val_2=35, ReShade.Val_5=off, ReShade.Val_6=off
 [Info] App: texture packs from /storage/emulated/0/Download/mh4u/textures
 [settings] mh4u.ini (the port's game options): antialiasing=on, bloom=on, bloom_intensity=0.55, bloom_mode=engine, damage_numbers=on, fov=1.20, fps=60, gather_all=on, hud_edges=1, hud_items=-76 1 0.80 0
 [settings] mh4u.ini (the port's game options): hud_map=64 7 0.80 0, item_bar=-76 1 0.80 0, kick=ZR, monsters_on_map=off, qol_hold_gather=on, single_screen=on, skip=ZR, target=ZL, wide_render=1, widescreen=match
-[Info] App: ReShade FX: dof.fx: DoF: PS_Down: not compiled:  
-[Info] App: ReShade FX: dof.fx: DoF: PS_Gather: not compiled:  
-[Info] App: ReShade FX: dof.fx: DoF: PS_Apply: not compiled:  
-[Info] App: ReShade FX: dof.fx: 1 technique(s)
-[Info] App: ReShade FX: tone_vignette.fx: ToneVignette: PS_Tone: not compiled:  
-[Info] App: ReShade FX: tone_vignette.fx: 1 technique(s)
 [touch] the game's touch menus on the top screen
 [touch] the touch screen's corner starts hidden
 [app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (the FPS limit 60.0, frame generation: twice the limit or more)
 [app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (the FPS limit 60.0, frame generation: twice the limit or more)
-[diag] the app's Java side, 2026-12-11 09:19:19:
-[diag] app: 2.0.0-g100 (61), com.mh4u.native; signed with ANOTHER key (4c513b66f4db75d8...): not an official build; installed by com.google.android.packageinstaller (started from com.google.android.packageinstaller); first installed 2026-12-07 12:22:32, updated 2026-12-11 09:18:43; versions seen: nce 2026-12-09; 1.3.1-g100 (44) since 2026-12-09; 1.3.2-g100 (45) since 2026-12-09; 1.3.3-g100 (46) since 2026-12-09; 1.3.4-g100 (47) since 2026-12-09; 1.3.5-g100 (48) since 2026-12-09; 1.3.6-g100 (49) since 2026-12-09; 1.3.7-g100 (50) since 2026-12-09; 1.3.9-g100 (52) since 2026-12-10; 1.3.10-g100 (53) since 2026-12-10; 1.3.11-g100 (54) since 2026-12-10; 1.3.12-g100 (55) since 2026-12-10; 1.3.13-g100 (56) since 2026-12-10; 1.3.14-g100 (57) since 2026-12-11; 1.3.15-g100 (58) since 2026-12-11; 1.3.16-g100 (59) since 2026-12-11; 1.3.17-g100 (60) since 2026-12-11; 2.0.0-g100 (61) since 2026-12-11; process up 1 s
+[diag] the app's Java side, 2026-12-12 11:20:57:
+[diag] app: 2.1.1 (63), com.mh4u.native; signed with ANOTHER key (4c513b66f4db75d8...): not an official build; installed by com.google.android.packageinstaller (started from com.google.android.packageinstaller); first installed 2026-12-07 12:22:32, updated 2026-12-12 11:15:29; versions seen: 00 (45) since 2026-12-09; 1.3.3-g100 (46) since 2026-12-09; 1.3.4-g100 (47) since 2026-12-09; 1.3.5-g100 (48) since 2026-12-09; 1.3.6-g100 (49) since 2026-12-09; 1.3.7-g100 (50) since 2026-12-09; 1.3.9-g100 (52) since 2026-12-10; 1.3.10-g100 (53) since 2026-12-10; 1.3.11-g100 (54) since 2026-12-10; 1.3.12-g100 (55) since 2026-12-10; 1.3.13-g100 (56) since 2026-12-10; 1.3.14-g100 (57) since 2026-12-11; 1.3.15-g100 (58) since 2026-12-11; 1.3.16-g100 (59) since 2026-12-11; 1.3.17-g100 (60) since 2026-12-11; 2.0.0-g100 (61) since 2026-12-11; 2.1.0 (62) since 2026-12-12; 2.1.1 (63) since 2026-12-12; process up 0 s
 [diag] device: INFINIX Infinix X6882 (Infinix-X6882, X6882-OP), brand Infinix, board Infinix-X6882, hardware mt6789, chip Mediatek MT6789; Android 14 (API 34), security patch 2026-08-01, build X6882-H8915ABCDFGHIJLMNOPRVWX-U-OP-260710V1603 (user); kernel 5.10.237-android12-9-00014-gf82f7360927e-ab14119954; ABIs arm64-v8a armeabi-v7a armeabi
 [diag] cpu: 8 cores: 6 x 2000 MHz, 2 x 2200 MHz; parts 0xd05 0xd0b; features fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
-[diag] memory: 7685 MB, available 2885 MB, low at 216 MB; swap 5763 MB (2903 free); app heap 256/512 MB; com.mh4u.native uses 71 MB
-[diag] storage: the app's folder 47323 MB free of 109361 MB (external); internal 47323 MB free of 109361 MB; the game folder (shared storage) 47323 MB free of 109361 MB; 2 storage volume(s)
+[diag] memory: 7685 MB, available 3045 MB, low at 216 MB; swap 5763 MB (2344 free); app heap 256/512 MB; com.mh4u.native uses 65 MB
+[diag] storage: the app's folder 45283 MB free of 109361 MB (external); internal 45283 MB free of 109361 MB; the game folder (shared storage) 45283 MB free of 109361 MB; 2 storage volume(s)
 [diag] screen: 1594x700, 255 dpi (stable 480), 120.0 Hz now; modes 1080x2460@120 1080x2460@60 1080x2460@90; cutout, safe insets 78/0/0/0; 439 dp narrowest, night mode on
-[diag] power: battery 99 %, 36.0 C, 4280 mV, not plugged in; power saving off, thermal status 0, headroom 0.72, sustained performance mode not available, battery optimization on, standby bucket 10, game mode standard
-[diag] network: Wi-Fi, internet checked, not metered, about 10/10 Mbps; IPv4 yes, IPv6 no, private DNS off, 1 DNS server(s), interface wlan*; Wi-Fi 2447 MHz, -78 dBm, 26 Mbps, standard 4
+[diag] power: battery 82 %, 31.0 C, 4074 mV, not plugged in; power saving off, thermal status 0, headroom 0.58, sustained performance mode not available, battery optimization on, standby bucket 10, game mode standard
+[diag] network: Wi-Fi, internet checked, not metered, about 30/12 Mbps; IPv4 yes, IPv6 no, private DNS off, 1 DNS server(s), interface wlan*; Wi-Fi 2447 MHz, -70 dBm, 39 Mbps, standard 4
 [diag] gpu: dEQP 7e50301, Vulkan 1.1.0, level 1, OpenGL ES 3.2
 [diag] locale: language en, font scale 1.0
-[diag] exit: 2026-12-11 09:17:02, com.mh4u.native: the player stopped it, status 0, importance 400, memory 0 MB (resident 0 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[diag] exit: 2026-12-11 03:07:44, com.mh4u.native: the player stopped it, status 0, importance 400, memory 736 MB (resident 846 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[diag] exit: 2026-12-11 02:28:31, com.mh4u.native: the player stopped it, status 0, importance 400, memory 613 MB (resident 723 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[diag] exit: 2026-12-11 01:44:36, com.mh4u.native: the player stopped it, status 0, importance 400, memory 436 MB (resident 545 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[diag] exit: 2026-12-11 01:44:14, com.mh4u.native: the player stopped it, status 0, importance 400, memory 585 MB (resident 698 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[diag] exit: 2026-12-11 00:25:56, com.mh4u.native: the player stopped it, status 0, importance 400, memory 756 MB (resident 859 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
-[app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (2026-12-11 09:19:19, before the log)
-[app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (2026-12-11 09:19:19, before the log)
-[app] 0:00:00: the network: Wi-Fi (internet checked) (2026-12-11 09:19:19, before the log)
-[app] 0:00:00: thermal status 0 (2026-12-11 09:19:19, before the log)
+[diag] exit: 2026-12-12 11:20:56, com.mh4u.native: killed by a signal, status 9, importance 100, memory 549 MB (resident 659 MB)
+[diag] exit: 2026-12-12 11:20:56, com.mh4u.native:phoenix: exited by itself, status 0, importance 100, memory 0 MB (resident 0 MB)
+[diag] exit: 2026-12-12 11:19:11, com.mh4u.native: killed by a signal, status 9, importance 100, memory 546 MB (resident 658 MB)
+[diag] exit: 2026-12-12 11:19:11, com.mh4u.native:phoenix: exited by itself, status 0, importance 100, memory 0 MB (resident 0 MB)
+[diag] exit: 2026-12-12 10:17:30, com.mh4u.native: the player stopped it, status 0, importance 400, memory 437 MB (resident 555 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
+[diag] exit: 2026-12-11 09:22:03, com.mh4u.native: the player stopped it, status 0, importance 400, memory 570 MB (resident 682 MB), "[REMOVE TASK] remove task: due to 2297, cleanType:SwipeUpClean"
+[app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (2026-12-12 11:20:56, before the log)
+[app] 0:00:00: display mode 1080x2460 @ 120.00001 Hz (2026-12-12 11:20:56, before the log)
+[app] 0:00:00: the network: Wi-Fi (internet checked) (2026-12-12 11:20:56, before the log)
+[app] 0:00:00: thermal status 0 (2026-12-12 11:20:56, before the log)
 pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
 [perf] the surface asks for 60 frames a second (taken)
 [Info] App: ImGui 1.92.9b, font /system/fonts/SourceSansPro-SemiBold.ttf, titles /system/fonts/NotoSerif-Bold.ttf, the numbers' font scalable
@@ -62,7 +57,6 @@ pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (
 [Info] App: shadows on
 [Info] App: anisotropic filtering on
 [Info] App: mipmaps on
-[Info] App: the colour grade hd (luma contrast only, no colour shift)
 [Info] App: the low-threshold glow on (the knee 40% below the engine's own)
 [Info] App: FSR 1 on (the top screen, when it is shown larger than its picture)
 [Info] App: the top screen's scaling fast (FastTopScreen)
@@ -82,10 +76,11 @@ pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (
 [touch] layout: /storage/emulated/0/Android/data/com.mh4u.native/files/touch_layout.txt, profile 1, the port's own
 [touch] the game's HUD for touch: on
 [chat] MH4U for Android: friend code RWJ6-D5HN-0B5J, relays off, hub chat off
-[perf] the display's vsync every 8.38 ms (presentation margin 15.9 ms): 2 vsyncs a game frame
-[mem] 2932 map entries (+0 since the start), resident 175 MB (+0), the system's available 2328 MB
-[app] build ids: libGLESv1_CM.so b6777d73be3b49f7a232b9c5946e9c9c, libGLESv2.so 22320639018b87ca9a96af205a27031b, libGLESv3.so 6e29318afc460eca5f6f12f0720fd7fc, libvulkan.so 6b0977238b328acd1d1686547d84a960, libGLES_meow.so 60982ee7a9eaeeb5b8ec8f4a2996e711, libGLES_mali.so a633054016eca67a, libSDL3.so ea111ae75c4e54ef4217b4a9bf8ee1ce143d644a, libmain.so 95203e90ef813a63d46c01b86f7a5189a7d326b8, vulkan.mali.so 78d777f7b17ff005
-[perf] ADPF unavailable: no session given for render 7807, game 7815 (Android API 34, preferred update rate -1 ns)
+[perf] the display's vsync every 8.33 ms (presentation margin 15.9 ms): 2 vsyncs a game frame
+[mem] 2938 map entries (+0 since the start), resident 168 MB (+0), the system's available 2550 MB
+[app] build ids: libGLESv1_CM.so b6777d73be3b49f7a232b9c5946e9c9c, libGLESv2.so 22320639018b87ca9a96af205a27031b, libGLESv3.so 6e29318afc460eca5f6f12f0720fd7fc, libvulkan.so 6b0977238b328acd1d1686547d84a960, libGLES_meow.so 60982ee7a9eaeeb5b8ec8f4a2996e711, libGLES_mali.so a633054016eca67a, libSDL3.so ea111ae75c4e54ef4217b4a9bf8ee1ce143d644a, libmain.so 5a743723ef7eb797739abbe5c9823cb4f9af44ba, vulkan.mali.so 78d777f7b17ff005
+[perf] ADPF unavailable: no session given for render 23541, game 23548 (Android API 34, preferred update rate -1 ns)
+[app] 0:00:01: the screen's refresh rate is now 60.0 Hz, 120.00001 Hz before (asked for 120.00001 Hz)
 [Info] Runtime: code library for usa_v130 (tools 51688f774b3719c6), 0 of the port's addresses in that version
 [Info] GPU.DisplayMem: the renderer runs on its own thread (2 frames queued at most)
 [Info] NativeGpu: internal resolution 3x
@@ -118,21 +113,13 @@ Low latency audio enabled
 [Info] GPU.DisplayMem: a screen sink: 1 sink(s), shared pictures wanted
 [Info] GPU.DisplayMem: a screen sink: 2 sink(s), shared pictures wanted
 [Warning] Service.SRV: (STUBBED) RegisterClient called. Caller PID=11
-[Info] NativeGpu: the touch screen is hidden (its draws are still made)
-[Info] GPU.DisplayMem: shared screens asked of the renderer: on
-[Info] App: FSR 1 ready (OpenGL ES 3.2 v1.r32p1-01eac0.394145956bc7cd8e697b330aba11e3d3)
-[Error] App: a target picture's shader: 0:14: S0022: Symbol 'u_tex' redeclared
-[Error] App: a target picture's shader: 0:14: S0022: Symbol 'u_tex' redeclared
-[Error] App: a target picture's shader: 0:22: S0022: Symbol 'u_tex' redeclared
-[Error] App: a target picture's shader: 0:22: S0022: Symbol 'u_tex' redeclared
-[Info] App: the colour filter's programs: screens no/no, render targets no/no
-[Info] App: FSR 1: the top screen 1200x720 shown at 1594x706
-[touch] the game's frames seen: taps last two of them
 [Warning] Service.SRV: (STUBBED) EnableNotification called
 [Warning] Service.NDM: (STUBBED) bit_mask=0x0000000F
 [Warning] Service.NDM: (STUBBED) bit_mask=0x00000006
 [Warning] Service.FS: (STUBBED) called, version: 0x090B00C8
-[app] 0:00:01: the screen's refresh rate is now 60.0 Hz, 120.00001 Hz before (asked for 120.00001 Hz)
+[Info] NativeGpu: the touch screen is hidden (its draws are still made)
+[Info] GPU.DisplayMem: shared screens asked of the renderer: on
+[Info] App: FSR 1 ready (OpenGL ES 3.2 v1.r32p1-01eac0.394145956bc7cd8e697b330aba11e3d3)
 [Error] Service.FS: CreateFile: /storage/emulated/0/Android/data/com.mh4u.native/files/user/nand/data/00000000000000000000000000000000/extdata/00048000/F000000B/user/gamecoin.dat already exists (mh4n/native/src/services/fs/archive_savedata.cpp:233)
 [Warning] Service.SRV: (STUBBED) Subscribe called, notification_id=0x207
 [Warning] Service.SRV: (STUBBED) Subscribe called, notification_id=0x209
@@ -141,6 +128,9 @@ Low latency audio enabled
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
 [Info] Frontend: wide render: scene target 544x240
+[Info] App: the colour filter's programs: screens yes/yes, render targets yes/yes
+[Info] App: FSR 1: the top screen 1200x720 shown at 1594x706
+[touch] the game's frames seen: taps last two of them
 [Info] Service.DSP: Firmware crc32: 0xf69febde
 [Info] Service.DSP: called size=0xC25C, prog_mask=0x00FF, data_mask=0x00FF
 [Info] Service.DSP: Registered interrupt=2, channel=2, event=event-0055fdc8
@@ -180,194 +170,114 @@ Low latency audio enabled
 [Info] NativeGpu: the top screen's hand-over copies the box the next frame clears (owes nothing)
 [Info] NativeGpu: the top screen is shown from the upright copy (PowerVR, or a Mali below Vulkan 1.2; MH4N_TARGET_SCREENS=1: the target's own pictures)
 [Info] NativeGpu: lighting fix-up: vertex stage
-[Info] App: the credits were closed by a tap after 0.6 s
-[Info] Pipelines: /storage/emulated/0/Android/data/com.mh4u.native/files/user/cache/pipelines: list 1427 keys (0 fallbacks; 0 dropped), 29 vertex sources; SPIR-V 503 shaders; driver cache 8371 KiB loaded (driver-13b5-90930010-22962e71c85f82bc.bin)
+[Info] Pipelines: /storage/emulated/0/Android/data/com.mh4u.native/files/user/cache/pipelines: list 1429 keys (0 fallbacks; 0 dropped), 29 vertex sources; SPIR-V 505 shaders; driver cache 8414 KiB loaded (driver-13b5-90930010-22962e71c85f82bc.bin)
 [Info] Pipelines: 3 workers, background compilation behind the ubershader
 [Info] NativeGpu: the vertex cache: 24 MB after the 16 MB vertex ring
 [Info] NativeGpu: mipmaps on: the textures' own levels
 [Info] NativeGpu: textures: images up to 768 MB (the device's memory 7685 MB), decoded copies let go once uploaded
 [Info] Memory: [mem] texture budget: 768 MB for the textures' images, 480 MB of them for the HD packs (no HD pack: 1.0.1's step for 7685 MB of memory)
 [Info] NativeGpu: the code library has 45 PICA programs compiled
-[Info] NativeGpu: texture 18078800 256x1024 format 0: 3119 us to decode (and hash)
-[Info] Memory: [mem] the renderer: resident 455 MB (+0; own 143, files 310); GPU allocator 124 MB in 5 blocks (99 MB in 20 allocations); textures: 3 images 2 MB (up to 768; 0 let go so far), 3 cache entries with 0 MB decoded (0 gone unused, 0 decoded again for an image, 0 caught by the spot check, 0 of them by the rolling one, 0 failed); targets 28 MB
-[Info] NativeGpu: pipeline check: the driver built a compute and a graphics pipeline (294 ms)
+[Info] NativeGpu: texture image 256x1024: 1225 us to make (the allocator's blocks 124 MB, 5 of them)
+[Info] Memory: [mem] the renderer: resident 476 MB (+0; own 152, files 323); GPU allocator 124 MB in 5 blocks (99 MB in 20 allocations); textures: 3 images 2 MB (up to 768; 0 let go so far), 3 cache entries with 0 MB decoded (0 gone unused, 0 decoded again for an image, 0 caught by the spot check, 0 of them by the rolling one, 0 failed); targets 28 MB
+[Info] NativeGpu: pipeline check: the driver built a compute and a graphics pipeline (236 ms)
 [Info] RHI: rhi: shared images (hardware buffers, usage 0x300), sync files yes
 [Info] NativeGpu: the screens go to the display in shared buffers (nothing read back)
 [Info] NativeGpu: shared buffer 1 of 1632x720 made (1 in all)
 [Info] NativeGpu: a picture with only small draws left out is shown (1 so far)
 [Info] NativeGpu: shared buffer 2 of 960x720 made (2 in all)
-[Info] Frontend: one screen: on (327 groups placed by 72 rules)
 [Info] App: the first screen buffer: 1632x720, 1 layer(s), format 1, stride 1664, usage 0x300
-[Info] NativeGpu: shared buffer 3 of 1632x720 made (3 in all)
+[Info] Frontend: one screen: on (327 groups placed by 72 rules)
 [Info] App: the screens are shown from the renderer's buffers (GL_TEXTURE_2D, GPU wait: sync file)
+[Info] App: frame generation ready (OpenGL ES 3.2 v1.r32p1-01eac0.394145956bc7cd8e697b330aba11e3d3; GPU time measured)
+[Info] NativeGpu: shared buffer 3 of 1632x720 made (3 in all)
+[Info] App: frame generation: pictures 1632x720, vectors 102x45 (searched at 26x12)
 [Info] NativeGpu: a picture with draws left out (pipelines still being built) is not shown: the last whole one stands in (1 so far)
 [Info] NativeGpu: shared buffer 4 of 960x720 made (4 in all)
-[Info] App: frame generation ready (OpenGL ES 3.2 v1.r32p1-01eac0.394145956bc7cd8e697b330aba11e3d3; GPU time measured)
-[Info] App: frame generation: pictures 1632x720, vectors 102x45 (searched at 26x12)
-[perf] placed SDLThread 7807: cpus 0-7 -> 0-5
-[perf] placed mh4u-vsync 7812: nice -4 -> -10, cpus 0-7 -> 0-5
-[perf] placed mh4u-game 7815: nice -4 -> -10, cpus 0-7 -> 6-7
-[perf] placed mh4n-timer 7819: nice -4 -> -10, cpus 0-7 -> 0-5
-[perf] placed mh4n-render 7820: nice -4 -> -10, cpus 0-7 -> 6-7
-[perf] placed mh4n-linkhold 7825: nice -4 -> 0, cpus 0-7 -> 0-5
-[perf] placed mh4n-fsio 7826: cpus 0-7 -> 0-5
-[perf] placed mh4n-pipeline 7850: cpus 0-7 -> 0-5
-[perf] placed mh4n-pipeline 7851: cpus 0-7 -> 0-5
-[perf] placed mh4n-pipeline 7852: cpus 0-7 -> 0-5
-[perf] placed mh4n-pipesave 7853: cpus 0-7 -> 0-5
-[perf] placed mh4n-decode 7855: cpus 0-7 -> 0-5
-[perf] placed mh4n-decode 7856: cpus 0-7 -> 0-5
-[perf] placed mh4n-decode 7857: cpus 0-7 -> 0-5
-[perf] placed: 56 other threads on the small cores
+[perf] placed SDLThread 23541: cpus 0-7 -> 0-5
+[perf] placed mh4u-vsync 23544: nice -4 -> -10, cpus 0-7 -> 0-5
+[perf] placed mh4u-game 23548: nice -4 -> -10, cpus 0-7 -> 6-7
+[perf] placed mh4n-timer 23552: nice -4 -> -10, cpus 0-7 -> 0-5
+[perf] placed mh4n-render 23554: nice -4 -> -10, cpus 0-7 -> 6-7
+[perf] placed mh4n-linkhold 23558: nice -4 -> 0, cpus 0-7 -> 0-5
+[perf] placed mh4n-fsio 23559: nice -4 -> 0, cpus 0-7 -> 0-5
+[perf] placed mh4n-pipeline 23574: cpus 0-7 -> 0-5
+[perf] placed mh4n-pipeline 23575: cpus 0-7 -> 0-5
+[perf] placed mh4n-pipeline 23576: cpus 0-7 -> 0-5
+[perf] placed mh4n-pipesave 23577: cpus 0-7 -> 0-5
+[perf] placed mh4n-decode 23579: cpus 0-7 -> 0-5
+[perf] placed mh4n-decode 23580: cpus 0-7 -> 0-5
+[perf] placed mh4n-decode 23581: cpus 0-7 -> 0-5
+[perf] placed: 57 other threads on the small cores
 [Info] NativeGpu: shared buffer 5 of 960x720 made (5 in all)
 [Info] NativeGpu: shared buffer 6 of 1632x720 made (6 in all)
 [Info] NativeGpu: the touch screen's draws into 18078800 are left out while it is hidden
 [Info] NativeGpu: shared buffer 7 of 1632x720 made (7 in all)
-[Info] NativeGpu: the touch screen's framebuffer 18000000 holds a turn whose draws were left out: not shown
-[Info] NativeGpu: shared buffer 8 of 1632x720 made (8 in all)
 [perf] the surface asks for 120 frames a second (taken)
 [Info] App: frame generation: the surface asks for 120 frames a second (the pictures are made: twice the limit)
 [Info] App: frame generation: making pictures
-[place] 0:00:02: not known (a place no rule covers)
-[app] 0:00:02: the screen's refresh rate is now 120.00001 Hz, 60.0 Hz before (asked for 120.00001 Hz)
+[Info] NativeGpu: the touch screen's framebuffer 18000000 holds a turn whose draws were left out: not shown
+[Info] NativeGpu: shared buffer 8 of 1632x720 made (8 in all)
+[app] 0:00:01: the screen's refresh rate is now 120.00001 Hz, 60.0 Hz before (asked for 120.00001 Hz)
+[Info] NativeGpu: texture 20aec880 512x256 format 13: 2335 us to decode (and hash)
 [Info] Frontend: screen filters at 1.0 s: none
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
-[Info] Pipelines: the list is compiled (1421 keys built on workers, 0 failed, 1362 ms after the start)
-[place] 0:00:03: the title, a save's choice or the creation, after 1 s
+[Info] App: the credits were closed by a tap after 1.3 s
+[Info] App: settings
+[app] 0:00:02: the game waits while the menu is open
+[Info] Pipelines: the list is compiled (1423 keys built on workers, 0 failed, 1292 ms after the start)
+[place] 0:00:03: the title, a save's choice or the creation
+[Info] Pipelines: 20 s after the start, the last 20 s: 1429 builds, 2 ms each (the longest 38 ms), 6 draws left out; 0 urgent and 0 more queued
+[app] 0:00:21: the game goes on
+[Info] App: frame generation: not making pictures: the title or a save's choice
 [Info] NativeGpu: the turns' first draws' shapes after 200 transfers: 4710117c013ff101 (248x544): 0 touch 99 top; 467c6ee638f7f101 (248x336): 98 touch 0 top;
 [Info] Service.IR: InitializeIrNopShared: shared_buff_size=4096, recv_buff_size=82, recv_buff_packet_count=1, send_buff_size=18, send_buff_packet_count=1, baud_rate=4
 [Info] Service.IR: RequireConnection: device_id = 1
 [Info] Service.IR: InitializeIrNopShared: shared_buff_size=4096, recv_buff_size=3280, recv_buff_packet_count=160, send_buff_size=768, send_buff_packet_count=32, baud_rate=4
 [Info] Service.IR: RequireConnection: device_id = 1
-[Info] NativeGpu: texture 20b13700 1024x1024 format 11: 4064 us to decode (and hash)
-[Info] App: frame generation: not making pictures: the title or a save's choice
+[Info] NativeGpu: texture 20b13700 1024x1024 format 11: 3876 us to decode (and hash)
 [Info] Frontend: one screen: screens 0 -1 70
 [Info] Frontend: one screen: the menus cut to the console's 400 pixels of a 544-pixel picture
-[Info] NativeGpu: texture 211b2900 512x512 format 13: 3718 us to decode (and hash)
-[Info] NativeGpu: texture 21172680 512x512 format 13: 3046 us to decode (and hash)
+[Info] NativeGpu: texture 211b2900 512x512 format 13: 2078 us to decode (and hash)
 [Info] Frontend: one screen: screens 1 -1 54
 [Info] Frontend: one screen: screens 2 -1 54
 [Info] Frontend: one screen: the draw's constant room was full: a new one from the game's allocator, 08190590..08191590
 [Info] Frontend: the engine's bloom drew this session (the game's own chain, at the internal scale)
-[Info] Frontend: screen filters at 7.1 s: bloom, colour correction
-[perf] placed again mh4n-fsio 7866: cpus 6-7 -> 0-5
-[Info] NativeGpu: texture 20d00200 512x512 format 4: 3608 us to decode (and hash)
+[Info] Frontend: screen filters at 7.0 s: bloom, colour correction
+[perf] placed again mh4n-fsio 23629: cpus 6-7 -> 0-5
+[Info] NativeGpu: texture 20d00200 512x512 format 4: 3224 us to decode (and hash)
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
 [Info] Frontend: one screen: screens -1 -1 70
 [Info] App: frame generation: making pictures
-[Info] NativeGpu: texture 20ae8900 512x256 format 13: 5532 us to decode (and hash)
-[Info] NativeGpu: texture image 512x256: 1173 us to make (the allocator's blocks 156 MB, 6 of them)
-[place] 0:00:17: a town (a village or the Gathering Hall), after 13 s
-[Info] Frontend: screen filters at 16.1 s: none
-[Info] NativeGpu: texture 21c2ef00 256x256 format 12: 2260 us to decode (and hash)
+[Info] NativeGpu: texture 20ae8900 512x256 format 13: 2377 us to decode (and hash)
+[Info] NativeGpu: texture image 512x256: 1179 us to make (the allocator's blocks 156 MB, 6 of them)
+[Info] Frontend: screen filters at 15.1 s: none
+[place] 0:00:35: a town (a village or the Gathering Hall), after 32 s
+[Info] NativeGpu: texture 21c16600 256x256 format 12: 2263 us to decode (and hash)
+[Info] NativeGpu: texture 21cbfa80 256x256 format 13: 2013 us to decode (and hash)
+[Info] NativeGpu: texture 21c94b80 256x256 format 13: 2200 us to decode (and hash)
 [Warning] Service.NDM: (STUBBED) bit_mask=0x00000001
 [Warning] Service.NDM: (STUBBED) bit_mask=0x00000001
+[Info] Frontend: screen filters at 16.1 s: bloom, colour correction
 [Warning] Service.APT: (STUBBED) called command=0X00000004, input_size=0X00000001, output_size=0X00000001
-[Info] Frontend: screen filters at 17.2 s: bloom, colour correction
 [Info] NativeGpu: shared buffer 9 of 1632x720 made (9 in all)
 [Info] NativeGpu: the turns' first draws' shapes after 2000 transfers: 4710117c013ff101 (248x544): 0 touch 999 top; 467c6ee638f7f101 (248x336): 998 touch 0 top;
-[Info] Pipelines: 20 s after the start, the last 20 s: 1427 builds, 2 ms each (the longest 39 ms), 6 draws left out; 0 urgent and 0 more queued
-[Info] App: frame generation: the game falls behind its 60 FPS with the made pictures (35.3 ms a frame): none made for 20 s
+[Info] App: frame generation: the game falls behind its 60 FPS with the made pictures (61.7 ms a frame): none made for 20 s
 [Info] App: frame generation: not making pictures: the game fell behind its frame rate with it: paused for 20 s
-[Info] NativeGpu: texture 21caa300 256x256 format 13: 2781 us to decode (and hash)
-[Info] NativeGpu: texture 21a7ea00 256x256 format 12: 2479 us to decode (and hash)
-[app] 0:00:25: the window lost the focus
-[app] 0:00:27: the window has the focus
 [Info] App: settings
-[app] 0:00:30: the game waits while the menu is open
-[Info] App: frame generation: not making pictures: the settings or the layout editor are open
-[mem] 5312 map entries (+2380 since the start), resident 666 MB (+490), the system's available 1995 MB
-[perf] the last 60 s: 1355 game frames shown (22.6 FPS; limit 60 FPS: the game on every VBlank, each frame shown for 2 vsyncs); the process 1.45 cores: SDLThread x2 0.61, mh4n-render 0.20, mali-cmar-backe x2 0.20, mh4u-game 0.19, mh4n-timer 0.04; 172 major page faults; thermal status 0, headroom 0.79; CPU 725-2000 MHz; battery 37.0 C; GPU ? MHz; frame intervals p50 16.9, p90 34.6, p99 62.1, the longest 246.7 ms; 3 over 100 ms (at 0:01:01)
-[Info] App: settings saved (/storage/emulated/0/Android/data/com.mh4u.native/files/mh4u-app.ini)
-[Info] Controls: face buttons by position, right stick turns the camera, camera 1.00x, R3 lockon, dead zone 10%
-[app] 0:01:02: the game goes on
-[Info] App: frame generation, last 60 s: 204 pictures made between 1472 of the game's (shown 27.8 FPS, the game 24.4); not made: 2 warming up, 781 menus or settings, 0 not at half the refresh rate or less, 485 paused (the game fell behind its limit); GPU 12.87 ms a made picture (max 28.91, 201 measured), 1632x720, 2 vsyncs a game frame
-[Info] Memory: [mem] the renderer: resident 670 MB (+214; own 223, files 446); GPU allocator 188 MB in 7 blocks (152 MB in 182 allocations); textures: 142 images 30 MB (up to 768; 0 let go so far), 471 cache entries with 0 MB decoded (0 gone unused, 0 decoded again for an image, 0 caught by the spot check, 0 of them by the rolling one, 0 failed); targets 32 MB
-[Info] App: frame generation: making pictures
-[Info] App: frame generation: the game falls behind its 60 FPS with the made pictures (20.1 ms a frame): none made until the game starts again
-[Info] App: frame generation: not making pictures: the game can't keep its frame rate with it: off until the game starts again
-[perf] the surface asks for 60 frames a second (taken)
-[Info] App: frame generation: the surface asks for 60 frames a second (no pictures made: the limit)
-[app] 0:01:09: the screen's refresh rate is now 60.0 Hz, 120.00001 Hz before (asked for 120.00001 Hz)
-[perf] the display's vsync every 16.78 ms (presentation margin 32.6 ms): each picture shown when ready
-[Info] App: frame generation: the screen's refresh rate changed: 60 Hz now, 119 Hz before (the FPS limit 60, 1 vsync(s) a game frame)
-[Info] App: frame generation: not making pictures: the FPS limit is not half the screen's refresh rate or less
-[Info] App: settings
-[app] 0:01:27: the game waits while the menu is open
+[app] 0:00:51: the game waits while the menu is open
 [Info] App: frame generation: not making pictures: the settings or the layout editor are open
 [Info] App: settings saved (/storage/emulated/0/Android/data/com.mh4u.native/files/mh4u-app.ini)
-[settings] 0:01:51 mh4u-app.ini changed: ReShade.Tech_1 (new) on, ReShade.Val_0 (new) 70, ReShade.Val_1 (new) 600, ReShade.Val_2 (new) 35
 [Info] Controls: face buttons by position, right stick turns the camera, camera 1.00x, R3 lockon, dead zone 10%
-[app] 0:01:51: the game goes on
-[Info] App: frame generation: not making pictures: the FPS limit is not half the screen's refresh rate or less
-[mem] 5360 map entries (+2428 since the start), resident 710 MB (+534), the system's available 1878 MB
-[perf] the last 60 s: 1716 game frames shown (28.6 FPS; limit 60 FPS: the game on every VBlank, each picture shown when ready); the process 1.70 cores: SDLThread x2 0.57, mh4n-render 0.39, mh4u-game 0.28, mali-cmar-backe x2 0.24, mh4n-timer 0.06; 11 major page faults; thermal status 0, headroom 0.79; CPU 1000-2000 MHz; battery 37.0 C; GPU ? MHz; frame intervals p50 17.1, p90 30.4, p99 72.1, the longest 31649.5 ms; 2 over 100 ms (at 0:02:01)
-[Info] Memory: [mem] the renderer: resident 678 MB (+222; own 223, files 453); GPU allocator 188 MB in 7 blocks (152 MB in 182 allocations); textures: 142 images 30 MB (up to 768; 0 let go so far), 471 cache entries with 0 MB decoded (0 gone unused, 0 decoded again for an image, 0 caught by the spot check, 0 of them by the rolling one, 0 failed); targets 32 MB
-[Info] App: frame generation, last 60 s: 180 pictures made between 1841 of the game's (shown 33.7 FPS, the game 30.7); not made: 1 warming up, 1 menus or settings, 1523 not at half the refresh rate or less, 136 paused (the game fell behind its limit); GPU 18.40 ms a made picture (max 34.17, 180 measured), 1632x720, 1 vsyncs a game frame
-[app] 0:02:11: the screen's refresh rate is now 120.00001 Hz, 60.0 Hz before (asked for 120.00001 Hz)
-[app] 0:02:11: the window lost the focus
-[Info] NativeGpu: texture 223e3900 128x128 format 13: 7290 us to decode (and hash)
-[Info] NativeGpu: texture 219f2180 128x64 format 13: 2240 us to decode (and hash)
-[app] 0:02:12: the system trims memory: the window hidden
-[Info] NativeGpu: texture 22216700 128x128 format 13: 2948 us to decode (and hash)
-[perf] placed again SDLThread 7807: cpus 0-3 -> 0-5
-[perf] placed again mh4u-vsync 7812: cpus 0-3 -> 0-5
-[perf] MH4N_PERF_AFFINITY: mh4u-game 7815 on cpus 6-7 not taken (Invalid argument)
-[perf] placed again mh4n-timer 7819: cpus 0-3 -> 0-5
-[perf] placed again mh4n-linkhold 7825: cpus 0-3 -> 0-5
-[perf] placed again mh4n-fsio 7826: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 7850: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 7851: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 7852: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipesave 7853: cpus 0-3 -> 0-5
-[perf] placed again mh4n-decode 7855: cpus 0-3 -> 0-5
-[perf] placed again mh4n-decode 7856: cpus 0-3 -> 0-5
-[perf] placed again mh4n-decode 7857: cpus 0-3 -> 0-5
-[perf] placed again mh4n-fsio 7866: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 8051: cpus 0-3 -> 0-5
-[perf] placed again: 56 other threads on the small cores
-[app] 0:02:12: display mode 1080x2460 @ 120.00001 Hz (the FPS limit 60.0, frame generation: twice the limit or more)
-pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
-[app] 0:02:12: the window has the focus
-[Info] App: settings
-[app] 0:02:13: the game waits while the menu is open
-[Info] App: frame generation: not making pictures: the settings or the layout editor are open
-[perf] the display's vsync every 8.37 ms (presentation margin 15.9 ms): 2 vsyncs a game frame
-[perf] placed again SDLThread 7807: cpus 0-7 -> 0-5
-[perf] placed again mh4u-vsync 7812: cpus 0-7 -> 0-5
-[perf] placed again mh4u-game 7815: cpus 0-7 -> 6-7
-[perf] placed again mh4n-timer 7819: cpus 0-7 -> 0-5
-[perf] placed again mh4n-render 7820: cpus 0-7 -> 6-7
-[perf] placed again mh4n-linkhold 7825: cpus 0-7 -> 0-5
-[perf] placed again mh4n-fsio 7826: cpus 0-7 -> 0-5
-[perf] placed again mh4n-pipeline 7850: cpus 0-7 -> 0-5
-[perf] placed again mh4n-pipeline 7851: cpus 0-7 -> 0-5
-[perf] placed again mh4n-pipeline 7852: cpus 0-7 -> 0-5
-[perf] placed again mh4n-pipesave 7853: cpus 0-7 -> 0-5
-[perf] placed again mh4n-decode 7855: cpus 0-7 -> 0-5
-[perf] placed again mh4n-decode 7856: cpus 0-7 -> 0-5
-[perf] placed again mh4n-decode 7857: cpus 0-7 -> 0-5
-[perf] placed again mh4n-fsio 7866: cpus 0-7 -> 0-5
-[perf] placed again mh4n-pipeline 8051: cpus 0-7 -> 0-5
-[perf] placed again: 56 other threads on the small cores
 [Info] App: settings saved (/storage/emulated/0/Android/data/com.mh4u.native/files/mh4u-app.ini)
-[settings] 0:02:33 mh4u-app.ini changed: ReShade.On on -> off, ReShade.Tech_0 on -> off, ReShade.Tech_1 on -> off, ReShade.Val_5 (new) off, ReShade.Val_6 (new) off
+[settings] 0:00:59 mh4u-app.ini changed: ReShade.Tech_0 on -> off
 [Info] Controls: face buttons by position, right stick turns the camera, camera 1.00x, R3 lockon, dead zone 10%
-[app] 0:02:36: the game goes on
-[Info] App: frame generation: not making pictures: the game can't keep its frame rate with it: off until the game starts again
-[Info] App: frame generation: the screen's refresh rate changed: 120 Hz now, 60 Hz before (the FPS limit 60, 2 vsync(s) a game frame)
-[Info] NativeGpu: texture 21a89700 256x256 format 12: 2665 us to decode (and hash)
-[Info] NativeGpu: texture 22337800 64x64 format 12: 2675 us to decode (and hash)
-[app] 0:02:40: the window lost the focus
-[app] 0:02:40: the system trims memory: the window hidden
-[Info] NativeGpu: texture 224b2e80 128x128 format 12: 3742 us to decode (and hash)
-[Info] NativeGpu: texture 219a5c00 128x128 format 13: 2643 us to decode (and hash)
-[perf] placed again SDLThread 7807: cpus 0-3 -> 0-5
-[perf] placed again mh4u-vsync 7812: cpus 0-3 -> 0-5
-[perf] placed again mh4n-timer 7819: cpus 0-3 -> 0-5
-[perf] placed again mh4n-linkhold 7825: cpus 0-3 -> 0-5
-[perf] placed again mh4n-fsio 7826: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 7850: cpus 0-3 -> 0-5
-[perf] placed again mh4n-pipeline 7851: cpus 0-3 -> 0-5
-[Info] NativeGpu: texture 21c12280 128x128 format 12: 4243 us to decode (and hash)
+[app] 0:01:00: the game goes on
+[Info] App: frame generation: not making pictures: the game fell behind its frame rate with it: paused for 20 s
+[mem] 5443 map entries (+2505 since the start), resident 740 MB (+572), the system's available 2099 MB
+[perf] the last 60 s: 1467 game frames shown (24.4 FPS; limit 60 FPS: the game on every VBlank, each frame shown for 2 vsyncs); the process 1.36 cores: SDLThread x2 0.56, mh4n-render 0.20, mh4u-game 0.20, mali-cmar-backe x2 0.19, mh4n-timer 0.05; 40 major page faults; thermal status 0, headroom 0.59; CPU 2000-2200 MHz; battery 32.0 C; GPU ? MHz; frame intervals p50 16.9, p90 33.6, p99 65.6, the longest 19333.2 ms; 6 over 100 ms (at 0:01:01)
+[Info] Memory: [mem] the renderer: resident 736 MB (+259; own 226, files 509); GPU allocator 188 MB in 7 blocks (152 MB in 182 allocations); textures: 142 images 30 MB (up to 768; 0 let go so far), 471 cache entries with 0 MB decoded (0 gone unused, 0 decoded again for an image, 0 caught by the spot check, 0 of them by the rolling one, 0 failed); targets 32 MB
+[Info] App: frame generation, last 60 s: 194 pictures made between 1569 of the game's (shown 29.4 FPS, the game 26.1); not made: 3 warming up, 753 menus or settings, 0 not at half the refresh rate or less, 619 paused (the game fell behind its limit); GPU 14.35 ms a made picture (max 28.52, 191 measured), 1632x720, 2 vsyncs a game frame
+[app] 0:01:02: the window lost the focus
+[app] 0:01:03: the system trims memory: the window hidden
+[Info] NativeGpu: texture 22397680 128x128 format 13: 2649 us to decode (and hash)
