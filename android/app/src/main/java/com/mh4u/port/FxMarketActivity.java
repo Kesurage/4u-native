@@ -30,19 +30,24 @@ import java.util.zip.ZipInputStream;
 /**
  * Settings -> Graphics & Audio -> ReShade FX -> Get the official pack (the panel's marketplace rows, through
  * GameActivity.showFxMarket): crosire's own shader pack (github.com/crosire/reshade-shaders, the slim branch - the
- * format's own authors), downloaded over the game and unpacked STRAIGHT into the user folder's fx/:
- *   - the zip's Shaders/*.fx + *.fxh and its Textures/*.png (the LUT tables, the fonts a shader draws with),
- *     the packs' own subfolders flattened to the one folder the runtime reads;
- *   - the bundled files are never touched (the pack's names differ: Daltonize, Deband, DisplayDepth, LUT, UIMask);
- *   - the outcome to fx/import_result.txt in the same shape Import writes, which the settings read back.
- * The download is HTTPS to github.com, redirected (302) to codeload - followed the same way the builder's own
- * downloads follow theirs (BuilderTools): each hop re-opened by hand, no library.
+ * format's own authors), downloaded over the game and unpacked STRAIGHT into the user folder's fx/.
+ *
+ * THE 2.1.2 FIXES (the user's report: "the market does not work either"):
+ *  - codeload.github.com DIRECT (the 2.1.1 api.github.com hop answers 403 to a request with no User-Agent header -
+ *    Java's HttpURLConnection sends none by default - and the plate said "Done" over a failed download);
+ *  - a real User-Agent on every request;
+ *  - a failure HOLDS its text on the plate (3 s) - never a silent Done;
+ *  - the outcome file written through the .tmp+rename ImportActivity uses (an atomic write: the panel never reads
+ *    a half-written result), its 'ok' line naming what landed.
+ * The back press is eaten while a download runs so the plate is never left behind a half-fetched pack.
  */
 public class FxMarketActivity extends Activity {
     private static final String TAG = "MH4U";
-    /** crosire's own pack, the branch their repo names default (slim): 5 .fx + the headers + the pictures. */
+    /** crosire's own pack, the slim branch their repo names default, fetched from codeload directly (no API hop). */
     private static final String PACK_URL =
-            "https://api.github.com/repos/crosire/reshade-shaders/zipball/slim";
+            "https://codeload.github.com/crosire/reshade-shaders/zip/refs/heads/slim";
+    /** Java's HttpURLConnection sends NO User-Agent by default, and GitHub's edge answers 403 without one. */
+    private static final String USER_AGENT = "MH4U-for-Android/2.1.2 (the ReShade FX pack fetcher)";
     private static final long MAX_FILE = 8L << 20, MAX_PACK = 64L << 20;
     private static final int WINE = Color.rgb(38, 18, 14), CREAM = Color.rgb(240, 228, 200), GOLD = Color.rgb(226, 182, 92);
 
@@ -93,7 +98,7 @@ public class FxMarketActivity extends Activity {
             result(outcome);
             runOnUiThread(() -> {
                 busy = false;
-                plateDone(es ? "Hecho" : "Done");
+                plateDone();
             });
         }, "fx-market").start();
     }
@@ -115,6 +120,7 @@ public class FxMarketActivity extends Activity {
                 http.setInstanceFollowRedirects(true);
                 http.setConnectTimeout(15000);
                 http.setReadTimeout(60000);
+                http.setRequestProperty("User-Agent", USER_AGENT);
                 int code = http.getResponseCode();
                 String next = http.getHeaderField("Location");
                 if (code >= 300 && code < 400 && next != null) {
@@ -122,7 +128,7 @@ public class FxMarketActivity extends Activity {
                     url = next.startsWith("/") ? new URL(new URL(url), next).toString() : next;
                     continue;
                 }
-                if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code);
+                if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code + " (" + new URL(url).getHost() + ")");
                 in = http.getInputStream();
                 break;
             }
@@ -170,12 +176,13 @@ public class FxMarketActivity extends Activity {
         }
     }
 
-    /** The outcome, where the settings read it when the game comes back (Import's own shape). */
+    /** The outcome, where the settings read it when the game comes back (Import's own atomic write). */
     private void result(String text) {
         File dir = new File(userDir(), "fx");
-        File to = new File(dir, "import_result.txt");
-        try (FileWriter w = new FileWriter(to)) {
+        File tmp = new File(dir, "import_result.txt.tmp"), to = new File(dir, "import_result.txt");
+        try (FileWriter w = new FileWriter(tmp)) {
             w.write(text);
+            if (!tmp.renameTo(to)) throw new IOException("rename");
         } catch (IOException e) {
             Log.e(TAG, "fx market: " + e);
         }
@@ -204,10 +211,30 @@ public class FxMarketActivity extends Activity {
         });
     }
 
-    private void plateDone(String word) {
+    /** The verdict on the plate: a success flashes, a FAILURE HOLDS for 3 s (never a silent Done over a 403). */
+    private void plateDone() {
         TextView label = plate;
-        if (label != null) label.setText(word);
-        getWindow().getDecorView().postDelayed(this::finish, 400);
+        String outcomeText = readOutcome();
+        if (label != null && outcomeText != null) {
+            String[] lines = outcomeText.split("\n", -1);
+            boolean ok = lines.length > 0 && lines[0].equals("ok");
+            label.setTextColor(ok ? CREAM : Color.rgb(255, 120, 100));
+            String what = lines.length > 2 ? lines[2] : (lines.length > 1 ? lines[1] : "");
+            label.setText((ok ? "" : (es ? "Fallo: " : "Failed: ")) + what);
+        }
+        getWindow().getDecorView().postDelayed(this::finish, 3000);
+    }
+
+    /** The outcome just written (the plate's own text), or null if the write failed. */
+    private String readOutcome() {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(new File(new File(userDir(), "fx"), "import_result.txt")), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            for (String l; (l = r.readLine()) != null; ) sb.append(l).append('\n');
+            return sb.length() > 0 ? sb.toString() : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private android.graphics.drawable.GradientDrawable rounded(int color, float corner) {

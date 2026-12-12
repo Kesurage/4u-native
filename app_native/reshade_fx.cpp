@@ -1274,7 +1274,10 @@ private:
         m.file = file_index;
         m.enabled = 0;
         m.passes = 0;
-        m.status = techniques.back().passes.empty() ? "no passes" : "not run yet";
+        // (2.1.2) '' until built or failed: BuildFile fills 'N pass(es) ready' or the
+        //  compiler's words - 'not run yet' made the 2.1.1 lazy trigger dead (it looked
+        //  for an empty status) and every row showed as a failure on the page
+        m.status = techniques.back().passes.empty() ? "no passes" : "";
         model.techniques.push_back(std::move(m));
         return true;
     }
@@ -1393,6 +1396,15 @@ public:
     }
     const FxFunction* FindFunction(const std::string& name) const {
         for (const auto& f : functions) if (f.name == name) return &f;
+        // (2.1.2) the namespace fallback: crosire's UIMask declares BackupPS inside
+        //  'namespace UIMask' (the record: 'UIMask::BackupPS') but the pass's own
+        //  PixelShader name is stored plain ('BackupPS') - the technique then failed
+        //  with 'not found' and never built. A '::name' suffix match resolves it.
+        for (const auto& f : functions)
+            if (f.name.size() > name.size() &&
+                f.name.compare(f.name.size() - name.size(), name.size(), name) == 0 &&
+                f.name[f.name.size() - name.size() - 1] == ':')
+                return &f;
         return nullptr;
     }
 };
@@ -1532,6 +1544,7 @@ class Emitter {
 public:
     Emitter(const std::vector<ParserTok>& toks, const Parser& parser) : t_(toks), p_(parser) {}
 
+
     // one whole fragment shader: the preamble + the statics + the needed functions + main
     std::string EmitFragment(const FxFunction& ps, const std::set<std::string>& needed,
                              const std::vector<Uniform>& uniforms,
@@ -1557,10 +1570,17 @@ public:
         }
         // the samplers, each once: the file's own 'ReShade::BackBuffer' flattens to the
         // SAME name the helpers declare - the redefinition the CAS proof caught
+        sampler_glsl_.clear();
         for (const auto& s : samplers) {
             const std::string flat = FxFlat(s.name);
             if (flat == "ReShade_BackBuffer") continue;   // (the helpers own it, unit 0)
             out += "uniform mediump sampler2D " + flat + ";\n";
+            // (2.1.2) the BARE name of a namespaced sampler too: crosire's UIMask declares
+            //  'sampler Backup' inside 'namespace UIMask' (the GLSL decl is
+            //  UIMask_Backup) but the body's USE is plain ('tex2D(Backup, ...)') - the
+            //  uniform went undeclared and the technique failed to build.
+            if (s.name.rfind("::") != std::string::npos)
+                sampler_glsl_[s.name.substr(s.name.rfind("::") + 2)] = flat;
         }
         // the statics: 'static const' globals re-emitted. A SYMBOLIC init (the BUFFER_*
         // names, kept symbolic by the preprocessor) becomes a RUNTIME uniform - the
@@ -1642,6 +1662,10 @@ public:
                 const std::size_t at = u.name.rfind("::");
                 if (at != std::string::npos) global_types_[u.name.substr(at + 2)] = t;
             }
+            // (2.1.2) the uniform's BARE emit name too (UIMask's fMask_Intensity inside
+            //  the namespace: the decl is UIMask_fMask_Intensity, the use stays bare)
+            if (u.name.rfind("::") != std::string::npos)
+                sampler_glsl_[u.name.substr(u.name.rfind("::") + 2)] = FxSafeName(u.name);
         }
         for (const auto& sv : statics) global_types_[sv.name] = FxTypeToGlsl(sv.type);
         for (const FxFunction* f : order) EmitFunction(*f, out);
@@ -1714,7 +1738,9 @@ private:
     bool for_float_ = false;     // a float counter (a name bound: the uniform feeds)
     int for_depth_ = 0;
     std::map<std::string, std::string> scope_types_;   // name -> the GLSL type (local decls)
-    std::map<std::string, std::string> global_types_;  // uniforms + statics (the wraps' key)
+    std::map<std::string, std::string> global_types_;
+    // (2.1.2) a namespaced sampler's BARE use -> its GLSL name (UIMask's tex2D(Backup,...))
+    std::map<std::string, std::string> sampler_glsl_;  // uniforms + statics (the wraps' key)
     // the merged lookup: a local's type first, then a global's (the wraps' single key)
     const std::string* TypeOf(const std::string& n) const {
         auto it = scope_types_.find(n);
@@ -1724,6 +1750,9 @@ private:
         return nullptr;
     }
     bool pending_bool_wrap_ = false;   // the if/while group needs the fx_truthy wrap
+    std::string pending_vec_wrap_;   // (2.1.2) 'cond ? vec : scalar': the false branch
+                                      //  widens when its head id emits
+    std::string pending_true_wrap_;  // ...and 'cond ? scalar : vec': the true branch's
     bool ternary_handled_ = false;     // (the '?' wrap's reentrancy guard)
     std::stack<bool> bool_wrap_open_;  // an open wrap: close at its ')'
     int bool_paren_depth_ = 0;         // the nested parens inside a wrap
@@ -1855,6 +1884,69 @@ private:
                     name += "::" + t_[j + 2].text;
                     j += 2;
                     while (j + 2 < to && t_[j + 1].text == "::") { name += "::" + t_[j + 2].text; j += 2; }
+                }
+                // (2.1.2) the ternary's pending branch widen: the id is a branch's head,
+                //  the wrap was set at the '?' - emit vecN( branch ). The TRUE branch
+                //  ends at the ':' (the pending_true_ one), the FALSE one at the ';'/','/')'.
+                if (!pending_true_wrap_.empty() && name.find("::") == std::string::npos &&
+                    TypeOf(name) != nullptr && *TypeOf(name) == "float") {
+                    const std::string vt = pending_true_wrap_;
+                    pending_true_wrap_.clear();
+                    std::size_t e7 = i + 1;
+                    int d7 = 0;
+                    while (e7 < to) {
+                        const std::string& x7 = t_[e7].text;
+                        if (x7 == "(" || x7 == "[") ++d7;
+                        else if (x7 == ")" || x7 == "]") { if (d7 == 0) break; --d7; }
+                        else if (d7 == 0 && (x7 == ":" || x7 == ";")) break;
+                        ++e7;
+                    }
+                    if (e7 > i) {
+                        if (need_space) out += " ";
+                        out += vt + "(";
+                        Nested(i, e7, out);
+                        out += ")";
+                        i = e7 - 1;   // (the ':' or ';' itself emits after)
+                        need_space = false;
+                        prev_word = ")";
+                        continue;
+                    }
+                }
+                if (!pending_vec_wrap_.empty() && name.find("::") == std::string::npos &&
+                    TypeOf(name) != nullptr && *TypeOf(name) == "float") {
+                    const std::string vt = pending_vec_wrap_;
+                    pending_vec_wrap_.clear();
+                    // the branch's end: the next ';' or ')' or ',' at depth 0
+                    std::size_t e7 = j + 1;
+                    int d7 = 0;
+                    while (e7 < to) {
+                        const std::string& x7 = t_[e7].text;
+                        if (x7 == "(" || x7 == "[") ++d7;
+                        else if (x7 == ")" || x7 == "]") { if (d7 == 0) break; --d7; }
+                        else if (d7 == 0 && (x7 == ";" || x7 == ",")) break;
+                        ++e7;
+                    }
+                    if (e7 > j) {
+                        if (need_space) out += " ";
+                        out += vt + "(";
+                        Nested(j, e7, out);
+                        out += ")";
+                        i = e7 - 1;
+                        need_space = false;
+                        prev_word = ")";
+                        continue;
+                    }
+                }
+                // (2.1.2) a namespaced SAMPLER's bare use: the id is the sampler's
+                // plain name and the map holds its GLSL spelling (UIMask's Backup)
+                if (name.find("::") == std::string::npos && sampler_glsl_.count(name) &&
+                    !FxIsType(name) && !p_.HasFunction(name) &&
+                    scope_types_.find(name) == scope_types_.end()) {
+                    if (need_space) out += " ";
+                    out += sampler_glsl_[name];
+                    need_space = true;
+                    i = j;
+                    continue;
                 }
                 // a BOOL-TYPED name in a NUMERIC operand slot: 'min(1.0 - outbound.r,
                 // mask)' and 'HistoryLength *= mask' - HLSL bools auto-convert to float;
@@ -2989,6 +3081,43 @@ private:
                         x6 == "<=" || x6 == ">=" || x6 == "&&" || x6 == "||" || x6 == "?")
                         { if (x6 == "?") break; has_cmp6 = true; break; }
                 }
+                // (2.1.2) the MIXED-VECTOR ternary: 'cond ? scalar : vec' (UIMask's
+                //  'bDisplayMask ? mask : color' - a float against a float4; GLSL
+                //  demands matching types where HLSL widens). BOTH wraps are PENDING
+                //  emits (the 2.1.1-style truncate-at-marks_ cannot cut what has not
+                //  been written yet): at the '?' the branch heads are typed, the
+                //  scalar side is marked, and the Id/Num branch emitters wrap it.
+                {
+                    std::size_t colon = i + 1;
+                    int dq = 0;
+                    while (colon < to) {
+                        const std::string& xc = t_[colon].text;
+                        if (xc == "(" || xc == "[") ++dq;
+                        else if (xc == ")" || xc == "]") { if (dq == 0) { colon = to; break; } --dq; }
+                        else if (dq == 0 && xc == ":") break;
+                        else if (dq == 0 && xc == ";") { colon = to; break; }
+                        ++colon;
+                    }
+                    if (colon < to && colon > i + 1 && pending_vec_wrap_.empty() &&
+                        pending_true_wrap_.empty()) {
+                        std::size_t tb = i + 1;
+                        if (t_[tb].text != "(") {   // (a '(' head is a cast/nested group, not a branch head)
+                        std::size_t fb = colon + 1;
+                        if (fb < to && t_[fb].text != "(" && t_[fb].kind == ParserTok::Id) {
+                            const std::string* tt = t_[tb].kind == ParserTok::Id ? TypeOf(t_[tb].text) : nullptr;
+                            const std::string* ft = t_[fb].kind == ParserTok::Id ? TypeOf(t_[fb].text) : nullptr;
+                            auto is_vec = [](const std::string* t) {
+                                return t && t->size() == 4 && (*t)[0] == 'v' &&
+                                       (*t)[3] >= '2' && (*t)[3] <= '4';
+                            };
+                            if (is_vec(ft) && tt && *tt == "float")
+                                pending_true_wrap_ = *ft;   // (the '?' then ':' emit, the branch wraps at its head)
+                            else if (is_vec(tt) && ft && *ft == "float")
+                                pending_vec_wrap_ = *tt;
+                        }
+                        }
+                    }
+                }
                 if (!has_cmp6 && c0 < i) {
                     const std::size_t cut6 = marks_.count(c0) ? marks_[c0] : std::string::npos;
                     if (cut6 != std::string::npos && cut6 <= out.size()) {
@@ -3290,10 +3419,25 @@ struct LoadedTexture {
     bool back_buffer = false;   // the ping-pong pair the runtime owns
     bool from_file = false;     // a <source> picture: made once, never remade at a size change
 };
+
+// a file-declared texture's size spec: the annotation text ('BUFFER_WIDTH', '2 *
+// BUFFER_WIDTH', 'BUFFER_WIDTH / 4', or a plain number). Kept as text at parse time
+// (the picture's size is known only at Enhance), folded there. THE 2.1.2 FIX: the old
+// folder was dead and the creation never happened - a multi-pass shader's RenderTargets
+// were simply skipped, every pass of them (the user's log: 'the Reshades do not work').
+struct DeclTexture {
+    std::string name, file;      // file non-empty: a <source> picture
+    std::string wtext = "BUFFER_WIDTH", htext = "BUFFER_HEIGHT";
+    std::string format = "RGBA8";
+    bool back_buffer = false;
+    bool depth_stand_in = false;
+};
 struct Runtime {
     Model model;
     std::vector<TechniquePrograms> built;      // the techniques' programs (the enabled ones run)
     std::vector<LoadedTexture> textures;
+    std::vector<DeclTexture> decls;      // every file-declared texture, size specs and all
+    int decl_made_w = 0, decl_made_h = 0;  // the size the declared textures were made at
     bool loaded = false;
     bool any_enabled = false;
     std::string dir;
@@ -3363,28 +3507,59 @@ int GlFormatOf(const std::string& fmt) {
 // the Width/Height annotation: 'BUFFER_WIDTH' | a number | '2 * BUFFER_WIDTH' (folded at
 // the picture's size, which the preprocessor fed as the BUFFER_* macros)
 int RtSizeOf(const std::string& expr, int base, int picture_size) {
-    (void)base;
-    // the preprocessor already folded it to a number UNLESS it references BUFFER_*, which
-    // the file's own #ifndef'd macros keep symbolic - fold the common forms here
-    std::string e = expr;
-    for (char& c : e) if (c == '(' || c == ')') c = ' ';
-    int product = 1, sum = 0, number = 0;
+    (void)base;   // (the picture's own size is the base: BUFFER_WIDTH/HEIGHT fold to it)
+    // a real sum-of-terms: [+|-] term [+|-] term ...; a term: factor [*/ factor]...; a
+    // factor: BUFFER_WIDTH | BUFFER_HEIGHT | a number. '(...)' stripped to spaces (the
+    // forms the corpus uses are flat; a nested expr falls back to the picture's size)
+    std::string e;
+    for (char c : expr) e += (c == '(' || c == ')') ? ' ' : c;
+    int sum = 0, sign = 1, product = 1;
     std::string id;
-    auto flush_id = [&]() {
+    bool have_term = false;
+    auto flush_factor = [&]() {
         if (id.empty()) return;
-        if (id == "BUFFER_WIDTH" || id == "BUFFER_HEIGHT") sum += product * picture_size;
-        else sum += product * std::atoi(id.c_str());
-        product = 1, id.clear();
+        if (id == "BUFFER_WIDTH" || id == "BUFFER_HEIGHT") product *= picture_size;
+        else product *= std::atoi(id.c_str());
+        id.clear();
     };
-    for (char c : e + " ") {
-        if (std::isdigit((unsigned char)c)) { number = number * 10 + (c - '0'); continue; }
-        if (number) { id += std::to_string(number); number = 0; }
-        if (c == '*') { flush_id(); product *= 1; product = product; product = 1; product = 1; product = 1; product = 1; product = 1; product = 1; product = 1; }
-        else if (c == '+' || c == ' ') { flush_id(); }
-        else if (std::isalpha((unsigned char)c) || c == '_') { id += c; }
+    auto flush_term = [&]() {
+        flush_factor();
+        sum += sign * product;
+        sign = 1, product = 1;
+        have_term = true;
+    };
+    for (std::size_t i = 0; i < e.size(); ++i) {
+        const char c = e[i];
+        if (std::isdigit((unsigned char)c)) {
+            while (i < e.size() && std::isdigit((unsigned char)e[i])) id += e[i++];
+            --i;
+        } else if (std::isalpha((unsigned char)c) || c == '_') {
+            id += c;
+        } else if (c == '*') {
+            flush_factor();
+        } else if (c == '/') {
+            flush_factor();
+            // the quotient: the next factor divides the term so far
+            std::size_t j = i + 1;
+            while (j < e.size() && (e[j] == ' ' || e[j] == '\t')) ++j;   // ('X / 4': the space first - the 2.1.2 test caught it: without this the den read empty and the 4 became a FACTOR)
+            std::string den;
+            while (j < e.size() && (std::isalnum((unsigned char)e[j]) || e[j] == '_')) {
+                den += e[j];
+                ++j;
+            }
+            i = j - 1;
+            const int d = (den == "BUFFER_WIDTH" || den == "BUFFER_HEIGHT") ? picture_size
+                          : std::atoi(den.c_str());
+            if (d > 0) product /= d;
+        } else if (c == '+' || c == '-') {
+            flush_term();
+            if (c == '-') sign = -1;
+        } else if (c == ' ' || c == '\t') {
+            flush_factor();   // (an implicit multiply: 'BUFFER_WIDTH BUFFER_HEIGHT')
+        }
     }
-    flush_id();
-    return sum > 0 ? sum : picture_size;
+    flush_term();
+    return have_term && sum > 0 ? sum : picture_size;
 }
 
 // ---- the vertex stage (every pass's: a fullscreen triangle, the texcoords the PS reads)
@@ -3546,14 +3721,28 @@ void Load(const char* dir) {
         Parser parser(fname, toks, g_rt.model.log);
         const int tech_before = (int)g_rt.model.techniques.size();
         parser.Run(g_rt.model, fi);
-        // (2.1.1 on-demand) the saved enables BEFORE the build decision: a technique the
-        //  player had on must compile this start too, not wait for a later toggle
+        // (2.1.2) the saved enables BEFORE the build decision, keyed BY NAME: the 2.1.1
+        //  index keys scrambled at every import (Tech_0 was whichever file sorted first,
+        //  so 'on' turned on a different shader after a pack landed). 'Tech = dof.fx/DoF'
+        //  is stable; the old Tech_<i> read as a fallback so a 2.1.1 save keeps meaning.
         for (std::size_t ti = tech_before; ti < g_rt.model.techniques.size(); ++ti) {
-            const bool on = app_setting_bool("ReShade", ("Tech_" + std::to_string(ti)).c_str(), false);
+            const auto& t = g_rt.model.techniques[ti];
+            const std::string fname = g_rt.model.files[fi].name;
+            const bool on = app_setting_bool("ReShade", ("Tech = " + fname + "/" + t.name).c_str(),
+                        app_setting_bool("ReShade", ("Tech_" + std::to_string(ti)).c_str(), false));
             g_rt.model.techniques[ti].enabled = on ? 1 : 0;
         }
-        for (const auto& t : parser.textures)
-            if (!t.file.empty()) g_source_pics.push_back({t.name, t.file});
+        for (const auto& t : parser.textures) {
+            DeclTexture d;
+            d.name = t.name;
+            d.file = t.file;
+            d.wtext = t.width;
+            d.htext = t.height;
+            d.format = t.format;
+            d.back_buffer = t.back_buffer;
+            d.depth_stand_in = t.depth_stand_in;
+            g_rt.decls.push_back(std::move(d));
+        }
         // the file's own row updated
         const int techs = (int)g_rt.model.techniques.size() - tech_before;
         g_rt.model.files[fi].techniques = techs;
@@ -3681,8 +3870,11 @@ void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
         tp.ok = ok;
         tp.status = ok ? std::to_string(tech.passes.size()) + " pass(es) ready"
                        : (fail.empty() ? "no pixel shaders" : fail);
-        if (tp.model_index >= 0)
+        if (tp.model_index >= 0) {
             g_rt.model.techniques[(std::size_t)tp.model_index].status = tp.status;
+            g_rt.model.techniques[(std::size_t)tp.model_index].passes =
+                ok ? (int)tech.passes.size() : 0;
+        }
         g_rt.built.push_back(tp);
     }
 }
@@ -3704,12 +3896,21 @@ GLuint MakeShader(GLenum kind, const std::string& src, std::string& log) {
 
 const Model& Get() { return g_rt.model; }
 
+void Load(const char* dir);
+static bool g_in_apply = false;   // (the lazy reload re-enters Apply: one reload, once)
+
 void ApplyFromSettings(const char* section) {
     g_rt.model.on = app_setting_bool(section, "On", false);
     g_rt.any_enabled = false;
     for (std::size_t i = 0; i < g_rt.model.techniques.size(); ++i) {
+        // (2.1.2) BY NAME first ('Tech = dof.fx/DoF'), the 2.1.1 index key as the
+        //  fallback: an import must never re-point an existing 'on' at another shader
+        const auto& t = g_rt.model.techniques[i];
+        const std::string fname = t.file >= 0 && t.file < (int)g_rt.model.files.size()
+                                  ? g_rt.model.files[(std::size_t)t.file].name : "";
         g_rt.model.techniques[i].enabled =
-            app_setting_bool(section, ("Tech_" + std::to_string(i)).c_str(), false) ? 1 : 0;
+            app_setting_bool(section, ("Tech = " + fname + "/" + t.name).c_str(),
+            app_setting_bool(section, ("Tech_" + std::to_string(i)).c_str(), false)) ? 1 : 0;
         if (g_rt.model.techniques[i].enabled) g_rt.any_enabled = true;
     }
     // the uniform values: Val_<i> in hundredths, in the model's order
@@ -3726,10 +3927,15 @@ void ApplyFromSettings(const char* section) {
     // (2.1.1 on-demand) a technique turned on that was skipped at Load (off then) needs
     //  its program: one reload builds every ENABLED one. The parse is cheap; the compile
     //  is what costs, and it only ever runs for what is on.
-    if (g_rt.any_enabled) {
+    if (!g_in_apply && g_rt.any_enabled) {
         for (const auto& t : g_rt.model.techniques)
             if (t.enabled && t.passes == 0 && t.status.empty()) {
-                if (!g_fx_dir.empty()) { Load(g_fx_dir.c_str()); break; }
+                if (!g_fx_dir.empty()) {
+                    g_in_apply = true;
+                    Load(g_fx_dir.c_str());
+                    g_in_apply = false;
+                    break;
+                }
             }
     }
     // a change invalidates the picture gate (the next frame re-Enhances)
@@ -3787,12 +3993,40 @@ unsigned int Enhance(unsigned int picture_name, int picture_w, int picture_h) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, picture_w, picture_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         }
         g_rt.pp_w = picture_w, g_rt.pp_h = picture_h;
+        g_rt.decl_made_w = 0;   // (the declared ones remade at the new size below)
         // the declared textures too (the file's own sizes resolve here, at the picture's)
         // (freed and remade at every size change: a portrait rotation must not leak)
         for (auto& t : g_rt.textures)
             if (t.gl && !t.back_buffer && !t.from_file) glDeleteTextures(1, &t.gl);
         g_rt.textures.erase(std::remove_if(g_rt.textures.begin(), g_rt.textures.end(),
             [](const LoadedTexture& t) { return !t.from_file; }), g_rt.textures.end());
+    }
+    // the FILE-DECLARED textures (2.1.2: created here - they never were, and every
+    // RenderTarget pass was skipped, dof's whole chain with them). The size specs fold
+    // at the picture's own size (RtSizeOf); RGBA8 unless the file says RGBA16F; made
+    // once a picture size, by name (same shape as the ping-pong pair above).
+    if (g_rt.decl_made_w != picture_w || g_rt.decl_made_h != picture_h) {
+        for (const auto& d : g_rt.decls) {
+            if (d.back_buffer || d.depth_stand_in || !d.file.empty()) continue;  // (bound/live, or a <source> picture)
+            if (std::any_of(g_rt.textures.begin(), g_rt.textures.end(),
+                            [&](const LoadedTexture& lt) { return lt.name == d.name; }))
+                continue;
+            LoadedTexture lt;
+            lt.name = d.name;
+            const int tw = std::max(1, RtSizeOf(d.wtext, picture_w, picture_w));
+            const int th = std::max(1, RtSizeOf(d.htext, picture_h, picture_h));
+            glGenTextures(1, &lt.gl);
+            glBindTexture(GL_TEXTURE_2D, lt.gl);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            const GLint internal = GlFormatOf(d.format);
+            glTexImage2D(GL_TEXTURE_2D, 0, internal, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            lt.w = tw, lt.h = th;
+            g_rt.textures.push_back(lt);
+        }
+        g_rt.decl_made_w = picture_w, g_rt.decl_made_h = picture_h;
     }
     // the <source> pictures (LUT.fx's lut.png): loaded ONCE from the fx folder, RGBA,
     // LINEAR + CLAMP (the format's own texture-copy semantics); a miss leaves the texture

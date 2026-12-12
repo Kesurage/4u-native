@@ -108,7 +108,12 @@ public class FxImportActivity extends Activity {
             result(outcome);
             runOnUiThread(() -> {
                 busy = false;
-                plateDone(es ? "Hecho" : "Done");
+                // (2.1.2) a failure HOLDS its words on the plate - never a silent Done
+                if (outcome.startsWith("ok")) plateDone(es ? "Hecho" : "Done");
+                else {
+                    String[] l = outcome.split("\\n", -1);
+                    plateHold(es ? "Fallo: " : "Failed: " + (l.length > 2 ? l[2] : "?"));
+                }
             });
         }, "fx-import").start();
     }
@@ -237,6 +242,16 @@ public class FxImportActivity extends Activity {
         TextView label = plateLabel;
         if (label != null) label.setText(word);
         getWindow().getDecorView().postDelayed(this::finish, 350);
+    }
+
+    /** A failure held for reading (3 s), in the failure colour. */
+    private void plateHold(String word) {
+        TextView label = plateLabel;
+        if (label != null) {
+            label.setTextColor(android.graphics.Color.rgb(255, 120, 100));
+            label.setText(word);
+        }
+        getWindow().getDecorView().postDelayed(this::finish, 3000);
     }
 
     private android.graphics.drawable.GradientDrawable rounded(int color, float corner) {

@@ -1,5 +1,6 @@
 // Cheats and mods for the settings' pages (content.h).
 #include "content.h"
+#include "reshade_fx.h"   // (2.1.2 the live reload: Load + ApplyFromSettings)
 
 #include <android/log.h>
 #include <strings.h>
@@ -267,6 +268,22 @@ void content_fx_import() {
     if (g_user.empty()) return;
     unlink((g_user + "/fx/import_result.txt").c_str());
     app_call_activity("showFxImport");
+}
+
+// (2.1.2) the LIVE RELOAD: after an import or a download the chain re-reads the folder
+// at once - the new shaders on the settings page with no restart (the same thread the
+// menu draws on; the lazy-toggle reload of 2.1.1 already loads here).
+void content_fx_reload() {
+    if (g_user.empty()) return;
+    reshade_fx::Load((g_user + "/fx").c_str());
+    reshade_fx::ApplyFromSettings(reshade_fx::kSection);
+}
+
+// (2.1.2) the manager's Remove: one file out of the fx folder + the live reload.
+void content_fx_remove(const std::string& name) {
+    if (g_user.empty() || name.empty() || name.find('/') != std::string::npos) return;
+    unlink((g_user + "/fx/" + name).c_str());
+    content_fx_reload();
 }
 
 // The official pack (FxMarketActivity): the same outcome file as Import's - read once too.

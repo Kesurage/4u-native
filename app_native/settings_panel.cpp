@@ -974,8 +974,22 @@ Draft load() {
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fx_on = app_setting_bool(reshade_fx::kSection, "On", false);
-    for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
-        d.fx_tech[i] = app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false);
+    {   // (2.1.2) by NAME first - the technique list can change under an import; the
+        //  index keys of 2.1.1 stay as the fallback so an existing save keeps meaning
+        const auto& techs = reshade_fx::Get().techniques;
+        for (int i = 0; i < Draft::kFxTechniquesMax; ++i) {
+            if (i < (int)techs.size()) {
+                const auto& t = techs[(std::size_t)i];
+                const std::string fname = t.file >= 0 && t.file < (int)reshade_fx::Get().files.size()
+                                          ? reshade_fx::Get().files[(std::size_t)t.file].name : "";
+                d.fx_tech[i] = app_setting_bool(reshade_fx::kSection,
+                    ("Tech = " + fname + "/" + t.name).c_str(),
+                    app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false));
+            } else {
+                d.fx_tech[i] = app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false);
+            }
+        }
+    }
     {
         // the uniform values in the model's order: Val_<i> in hundredths (the fx files'
         // own defaults when the ini has none)
@@ -1231,9 +1245,20 @@ bool save() {
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
     if (d.fx_on != o.fx_on) app_setting_set(reshade_fx::kSection, "On", d.fx_on ? "on" : "off");
-    for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
-        if (d.fx_tech[i] != o.fx_tech[i])
-            app_setting_set(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), d.fx_tech[i] ? "on" : "off");
+    {   // (2.1.2) both keys: 'Tech = <file>/<tech>' (stable across imports) and the
+        //  2.1.1 index key (the fallback the runtime reads on old saves)
+        const auto& techs = reshade_fx::Get().techniques;
+        for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
+            if (d.fx_tech[i] != o.fx_tech[i]) {
+                app_setting_set(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), d.fx_tech[i] ? "on" : "off");
+                if (i < (int)techs.size()) {
+                    const auto& t = techs[(std::size_t)i];
+                    const std::string fname = t.file >= 0 && t.file < (int)reshade_fx::Get().files.size()
+                                              ? reshade_fx::Get().files[(std::size_t)t.file].name : "";
+                    app_setting_set(reshade_fx::kSection, ("Tech = " + fname + "/" + t.name).c_str(), d.fx_tech[i] ? "on" : "off");
+                }
+            }
+    }
     for (int i = 0; i < Draft::kFxValuesMax; ++i) {
         if (d.fx_val[i] != o.fx_val[i])
             app_setting_set_int(reshade_fx::kSection, ("Val_" + std::to_string(i)).c_str(), d.fx_val[i]);
@@ -4003,6 +4028,64 @@ void rows_graphics_reshade(std::vector<Row>& r) {
         "ReShade a Android - el mismo formato .fx; el inyector de Windows de ReShade "
         "no puede correr en Android, asi que aqui el runtime vive dentro de la app, "
         "leyendo la propia imagen del juego.");
+    // (2.1.2) THE RESULT PLATE + THE LIVE RELOAD: an Import or a Market download came
+    //  back -> the outcome on one row, and on success the chain re-reads the fx folder
+    //  AT ONCE (the 2.1.1 build lost this whole block in an edit: files landed and
+    //  nothing ever read them back).
+    {
+        const ContentImport in = content_fx_import_result();
+        if (in.done) {
+            Row res;
+            res.id = "fx_import_result";
+            res.title = in.ok ? en_es("Imported: ", "Importado: ") + in.name
+                              : en_es("Import failed: ", "Fallo la importacion: ") + in.name;
+            res.cold = !in.ok;
+            r.push_back(std::move(res));
+            if (in.ok) content_fx_reload();
+        }
+    }
+    // (2.1.2) THE IMPORT ROW, back where it belongs (the file picker over the game).
+    action(r, "fx_import", en_es("Import a shader...", "Importar un sombreado..."), [] {
+        content_fx_import();
+    });
+    r.back().help = en_es(
+        "WORKS: a .fx shader of the ReShade format, or a .zip pack (its .fx, the .fxh "
+        "headers and the .png pictures are taken out; the packs' folders flattened). NOT: "
+        "Windows installers (.exe), presets alone (.ini), .dds pictures. WHERE: the "
+        "app's user/fx folder - and the page reloads them the moment you come back. A "
+        "shader that uses the game's depth buffer runs on the contrast stand-in here "
+        "(this app layer has no depth buffer).",
+        "SIRVE: un sombreado .fx del formato ReShade, o un paquete .zip (se sacan sus "
+        ".fx, las cabeceras .fxh y las imagenes .png; las carpetas se aplanan). NO: "
+        "instaladores de Windows (.exe), presets solos (.ini), imagenes .dds. DONDE: la "
+        "carpeta user/fx de la app - y la pagina los recarga al momento de volver. Un "
+        "sombrado que use el buffer de profundidad del juego corre con el sustituto de "
+        "contraste (esta capa no tiene buffer de profundidad).");
+    // (2.1.2) THE MANAGER: every loaded file with its technique count, each removable -
+    //  what you don't want, out without a PC - and a Reload row for a folder changed by
+    //  hand. The bundled Depth of Field can be removed too (the bundle writes it back at
+    //  the next start if it is missing: that is the bundle's own rule).
+    for (const auto& f : reshade_fx::Get().files) {
+        action(r, ("fx_remove_" + f.name).c_str(),
+               en_es(("Remove " + f.name + " (" + std::to_string(f.techniques) + " technique"
+                      + (f.techniques == 1 ? "" : "s") + ")").c_str(),
+                     ("Quitar " + f.name + " (" + std::to_string(f.techniques) + " tecnica"
+                      + (f.techniques == 1 ? "" : "s") + ")").c_str()),
+               [name = f.name] { content_fx_remove(name); });
+        r.back().help = en_es(
+            "Deletes this shader file from the fx folder and reloads the chain. Its "
+            "settings row goes with it; everything else stays.",
+            "Borra este archivo de sombreado de la carpeta fx y recarga la cadena. Su "
+            "fila de ajustes se va con el; todo lo demas queda.");
+    }
+    action(r, "fx_reload", en_es("Reload the shaders", "Recargar los sombreados"), [] {
+        content_fx_reload();
+    });
+    r.back().help = en_es(
+        "Re-reads the fx folder: for a file added or removed by hand, or a download "
+        "that finished while the page was closed.",
+        "Relee la carpeta fx: para un archivo anadido o quitado a mano, o una descarga "
+        "que termino con la pagina cerrada.");
     // (2.1.1) GET THE OFFICIAL PACK: crosire's own shaders, downloaded in-app - and the
     //  places the format's community posts theirs, opened in the browser.
     action(r, "fx_market", en_es("Get the official pack", "Bajar el paquete oficial"), [] {
@@ -4023,36 +4106,44 @@ void rows_graphics_reshade(std::vector<Row>& r) {
     r.back().help = en_es(
         "The ReShade community's shader registry, in the browser: searchable, each "
         "shader with its own page. What you find there downloads as a .zip - bring it "
-        "back with the Import row.",
+        "back with the Import row. NOTE: Android may close the game to make room for "
+        "the browser - save first.",
         "El registro de sombreados de la comunidad ReShade, en el navegador: "
         "buscable, cada sombreado con su pagina. Lo que encuentres ahi baja como .zip - "
-        "traelo con la fila Importar.");
+        "traelo con la fila Importar. OJO: Android puede cerrar el juego para hacerle "
+        "sitio al navegador - guarda antes.");
     action(r, "fx_forum", en_es("Browse the ReShade forum's shaders...", "Ver los sombreados del foro..."), [] {
         open_link("shader repository", "https://forum.reshade.me/repository");
     });
     r.back().help = en_es(
         "The format's own forum, its shader repository: the oldest and largest "
-        "collection. Downloads as .zip - bring it back with the Import row.",
+        "collection. Downloads as .zip - bring it back with the Import row. NOTE: "
+        "Android may close the game to make room for the browser - save first.",
         "El foro propio del formato, su repositorio de sombreados: la coleccion mas "
-        "vieja y grande. Baja como .zip - traetelo con la fila Importar.");
+        "vieja y grande. Baja como .zip - traetelo con la fila Importar. OJO: Android "
+        "puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
     action(r, "fx_nexus", en_es("Browse Nexus Mods (Monster Hunter)...", "Ver Nexus Mods (Monster Hunter)..."), [] {
         open_link("Nexus Mods", "https://www.nexusmods.com/games/monsterhunter");
     });
     r.back().help = en_es(
         "Nexus Mods in the browser, the Monster Hunter section: reshade presets and "
         "shader packs for this game. A pack's .zip imports with the Import row; a "
-        "preset alone (.ini) is settings for shaders you already have.",
+        "preset alone (.ini) is settings for shaders you already have. NOTE: Android "
+        "may close the game to make room for the browser - save first.",
         "Nexus Mods en el navegador, la seccion Monster Hunter: presets de reshade y "
         "paquetes de sombreados para este juego. El .zip de un paquete se importa con "
-        "Importar; un preset solo (.ini) son ajustes de sombreados que ya tienes.");
+        "Importar; un preset solo (.ini) son ajustes de sombreados que ya tienes. OJO: "
+        "Android puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
     action(r, "fx_moddb", en_es("Browse ModDB (Monster Hunter)...", "Ver ModDB (Monster Hunter)..."), [] {
         open_link("ModDB", "https://www.moddb.com/games/monster-hunter-4u");
     });
     r.back().help = en_es(
         "ModDB in the browser, the Monster Hunter pages: mods and shader packs for "
-        "the series. A pack's .zip imports with the Import row.",
+        "the series. A pack's .zip imports with the Import row. NOTE: Android may "
+        "close the game to make room for the browser - save first.",
         "ModDB en el navegador, las paginas de Monster Hunter: mods y paquetes de "
-        "sombrados de la serie. El .zip de un paquete se importa con Importar.");
+        "sombrados de la serie. El .zip de un paquete se importa con Importar. OJO: "
+        "Android puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
     const auto& techs = reshade_fx::Get().techniques;   // (the 2.1.0 API: Get(), not the old tables)
     const auto& unis = reshade_fx::Get().uniforms;
     int val_i = 0;

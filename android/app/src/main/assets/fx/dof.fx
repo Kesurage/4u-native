@@ -35,8 +35,10 @@ uniform float DoF_Radius <
 // ReShadeFX's own back-buffer sampler: the runtime binds the picture's texture to it.
 sampler2D ReShade::BackBuffer { Texture = BackBuffer; };
 
-// the quarter picture the gather runs at (the runtime sizes it as the picture / 4)
-texture DoF_Buffer { Format = RGBA8; };
+// the quarter picture the blur runs at (2.1.2: the size annotation is honored now - the
+// runtime folds 'BUFFER_WIDTH / 4' at the picture's own size; in 2.1.1 this buffer was
+// made FULL size by a silent default, and before 2.1.2 not made at all)
+texture DoF_Buffer { Width = BUFFER_WIDTH / 4; Height = BUFFER_HEIGHT / 4; Format = RGBA8; };
 sampler2D s_dof_buffer { Texture = DoF_Buffer; };
 
 // PS_Down: the picture down to the quarter buffer, a 4-tap box (the smoothest cheap down
@@ -67,8 +69,8 @@ float4 PS_Gather(float4 vpos : SV_Position, float2 texcoord : TEXCOORD) : SV_Tar
     float4 sum = float4(0.0, 0.0, 0.0, 0.0);
     float total = 0.0;
     // a 8-tap ring, the angles fixed (0, 45, 90, ... degrees), the weights gaussian-ish
-    for (int k = 0; k < 8; k++) {
-        float ang = 6.2831853 * float(k) / 8.0;
+    for (int k = 0; k < 6; k++) {
+        float ang = 6.2831853 * float(k) / 6.0;
         float2 off = float2(cos(ang), sin(ang)) * radius * vPicTexel * 6.0;
         float4 s = tex2D(s_dof_buffer, texcoord + off);
         float w = 1.0 - float(k) * 0.02;   // (a slight turn weight: the ring reads round)
