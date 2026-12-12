@@ -2,7 +2,6 @@
 #include "fsr1.h"
 
 #include "topfx.h"  // topfx_draw: the screen draw when FSR declines
-#include "reshade_fx.h"  // (2.0.0) Enhance: the fx chain on the internal picture
 
 #include <GLES3/gl3.h>
 
@@ -295,15 +294,7 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-    // (2.0.0) ReShade FX on the INTERNAL picture, before the scale: the fx files' techniques
-    // (reshade_fx.h - a separate option, off as it comes). Enhance draws into its own
-    // pictures and hands back the enhanced texture; 0 draws as before. The gate inside
-    // keys on the picture, so the framegen present of the same game frame costs nothing.
-    GLuint fx_src = g.up.name;
-    {
-        const GLuint fx = reshade_fx::Enhance(g.up.name, pw, ph);
-        if (fx != 0) fx_src = fx;
-    }
+const GLuint fx_src = g.up.name;
     // (1.1.2) the bloom's half-size result, for EASU to add as it scales: the old path ran the whole chain back into the
     // upright picture first (a combine and a copy-back pass, both the picture's full size, on top of the quarter-res
     // chain - the fps the player lost turning the bloom on). Gain 0 or the bloom off: none made, nothing added.

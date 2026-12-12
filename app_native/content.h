@@ -66,18 +66,9 @@ struct ContentImport {
 };
 ContentImport content_cheats_import_result();
 
-// ---- the ReShade fx folder -------------------------------------------------------------------------------------
-// Add a shader: the picker for a .fx or a .zip pack (FxImportActivity), into the user folder's fx/.
-void content_fx_import();
-// What the picker's activity said, when the game comes back (fx/import_result.txt; read once).
-ContentImport content_fx_import_result();
 
-// crosire's own pack, downloaded in-app (the ReShade page's Get-the-pack row).
-void content_fx_market();
 
 // (2.1.2) the live reload after an import or a download; the manager's Remove.
-void content_fx_reload();
-void content_fx_remove(const std::string& name);
 
 // ---- mods -----------------------------------------------------------------------------------------------------
 std::vector<mh4n::mods::Mod> content_mods();

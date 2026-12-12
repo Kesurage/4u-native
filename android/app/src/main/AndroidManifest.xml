@@ -153,24 +153,6 @@
             android:excludeFromRecents="true"
             android:exported="false" />
 
-        <!-- Import a ReShade shader (Settings, Graphics &amp; Audio, ReShade FX): the file picker, then a plate over the
-             game while a .fx (or a .zip pack) lands in the user folder's fx/ (the settings read fx/import_result.txt) -->
-        <activity android:name=".FxImportActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
-            android:excludeFromRecents="true"
-            android:exported="false" />
-
-        <!-- Get the official shader pack (Settings, ReShade FX): crosire's own shaders downloaded over the game,
-             unpacked into the user folder's fx/ (fx/import_result.txt tells what landed) -->
-        <activity android:name=".FxMarketActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
-            android:excludeFromRecents="true"
-            android:exported="false" />
-
         <!-- Build the game code on the phone (Settings, Game folder): the screen, and the service that builds in the
              background (the downloaded CPython and Zig run through the launchers libpyrun.so and libzigcc.so of the
              native library folder; app_native/builder/toolrun.c) -->

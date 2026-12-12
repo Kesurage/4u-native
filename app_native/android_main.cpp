@@ -69,7 +69,6 @@
 #include "second_screen.h"
 #include "shared_screens.h"
 #include "topfx.h"
-#include "reshade_fx.h"  // (2.0.0) the FX chain: a separate option
 #include "town.h"
 #include "verify_files.h"
 #include "ui.h"
@@ -722,35 +721,6 @@ int main(int argc, char* argv[]) {
             eat_fast = content_take_port_cheats(std::string(static_cast<const char*>(data), size));
             SDL_free(data);
         }
-    }
-    // (2.0.0) ReShade FX: the bundled shaders ship as the APK's assets and land in <user>/fx
-    // (the player can drop any .fx of the same format in there and it loads at the next
-    // start; the bundled ones are only written when missing, so the player's edits stay).
-    // The chain itself is a separate option, off as it comes (the [ReShade] rows).
-    {
-        const std::string fx_dir = user + "/fx";
-        std::error_code ec;
-        std::filesystem::create_directories(fx_dir, ec);
-        // (2.1.1 the bundle is ONE shader, the honest DoF - the tone/vignette pair removed:
-//  the settings' own Brightness/Gamma/saturation rows do the same with no pass to run.
-//  An old copy in the user folder is DELETED at this start, not left to load.)
-        for (const char* name : {"dof.fx"}) {
-            const std::string path = fx_dir + "/" + name;
-            if (!FileExists(path)) {
-                size_t size = 0;
-                if (void* data = SDL_LoadFile((std::string("fx/") + name).c_str(), &size)) {
-                    if (FILE* f = fopen(path.c_str(), "wb")) {
-                        fwrite(data, 1, size, f);
-                        fclose(f);
-                    }
-                    SDL_free(data);
-                }
-            }
-        }
-        unlink((fx_dir + "/tone_vignette.fx").c_str());   // (the 2.1.0 pair's stale copy)
-        // the files loaded; the settings applied (the [ReShade] rows' values, live)
-        (void)reshade_fx::Load(fx_dir.c_str());
-        reshade_fx::ApplyFromSettings(reshade_fx::kSection);
     }
     // the port's options (the hooks read <user>/mh4u.ini): the first start writes this phone's (first_run.h: a weak
     // phone in Low-end mode at 30 FPS, the others at 60; the picture as wide as the screen); afterwards the player's own

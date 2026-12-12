@@ -12,7 +12,6 @@
 #include "app_settings.h"
 #include "game_options.h"
 #include "shared_screens.h"
-#include "reshade_fx.h"  // (2.0.0) Enhance: the fx chain on the internal picture
 
 namespace {
 
@@ -521,7 +520,6 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     // (1.1.2) the bloom with no strength asks for no work: the chain would run and add nothing
     // (1.3.15: the 'does not work' bug, owned) this early return kept the indirect bounce from
     // EVER running unless bloom or SGSR was on - the player's default (Upscale = fsr1, bloom off)
-    // left the toggle dead. (2.0.0) the GI chain itself is gone - ReShade FX owns post now -
     // so the gate is the bloom's alone.
     if (g.ps1 || (g.tried < 0) ||
         (!g.bloom) ||
@@ -545,14 +543,7 @@ bool topfx_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect&
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-    // (2.0.0) ReShade FX on the INTERNAL picture, before the SGSR scale (reshade_fx.h, a
-    // separate option, off as it comes). The gate inside keys on the picture: a redraw of
-    // the same game frame - the framegen present, the 120 Hz double-show - costs nothing.
-    GLuint fx_src = g.up.name;
-    {
-        const GLuint fx = reshade_fx::Enhance(g.up.name, pw, ph);
-        if (fx != 0) fx_src = fx;
-    }
+const GLuint fx_src = g.up.name;
     // 1. + 2. the bloom and the scale, fused where they can be. (1.1.3) the SGSR pass adds the bloom itself (as FSR
     // 1's EASU has since 1.1.2): the chain runs to its half-size result alone - the combine and the copy-back, two
     // passes at the picture's full size, are gone from this path too (the player's phone runs it: "turning on bloom

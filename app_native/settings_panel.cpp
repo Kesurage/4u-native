@@ -26,7 +26,6 @@
 #include "display_vsync.h"
 #include "settings_panel.h"
 #include "topfx.h"  // topfx_set: the scalers re-read their rows live
-#include "reshade_fx.h"  // (2.0.0) the [ReShade] rows: the chain's own settings
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -243,15 +242,6 @@ struct Draft {
     bool hd_half = false;  // Texture packs > Pack texture size: half ([Graphics] HdPackSize = half; MH4N_HD_SCALE, 1.0.1)
     bool frame_gen = false;  // [Graphics] FrameGen: a made-up picture between each two of the game's (frame_gen.h)
     bool ps1_filter = false;  // (1.0.1.1) [Graphics] Ps1Filter: the PS1 filter (settings_ps1.inc), off as the app comes
-    // (2.0.0) [ReShade] the ReShade FX chain (reshade_fx.h, the graphics/reshade rows):
-    // the master toggle, a toggle a loaded technique, a slider/check a loaded uniform.
-    // (the caps: sixteen techniques, thirty-two values - the bundled files use three
-    // techniques' worth at most; a folder with more shows the first sixteen)
-    static constexpr int kFxTechniquesMax = 16, kFxValuesMax = 32;
-    bool fx_on = false;
-    bool fx_tech[kFxTechniquesMax] = {};
-    int fx_val[kFxValuesMax] = {};
-    bool fx_check[kFxValuesMax] = {};
     // (1.0.2, S6) [Graphics] Upscale = smooth|fsr1 (fsr1.h: the top screen scaled up by FSR 1 where it is shown larger
     // than its picture; 1.0.3: fsr1 as it comes) and Fsr1Sharpness = 0..100 (%, 80 as it comes)
     bool fsr1 = true;
@@ -973,38 +963,6 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
-    d.fx_on = app_setting_bool(reshade_fx::kSection, "On", false);
-    {   // (2.1.2) by NAME first - the technique list can change under an import; the
-        //  index keys of 2.1.1 stay as the fallback so an existing save keeps meaning
-        const auto& techs = reshade_fx::Get().techniques;
-        for (int i = 0; i < Draft::kFxTechniquesMax; ++i) {
-            if (i < (int)techs.size()) {
-                const auto& t = techs[(std::size_t)i];
-                const std::string fname = t.file >= 0 && t.file < (int)reshade_fx::Get().files.size()
-                                          ? reshade_fx::Get().files[(std::size_t)t.file].name : "";
-                d.fx_tech[i] = app_setting_bool(reshade_fx::kSection,
-                    ("Tech = " + fname + "/" + t.name).c_str(),
-                    app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false));
-            } else {
-                d.fx_tech[i] = app_setting_bool(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), false);
-            }
-        }
-    }
-    {
-        // the uniform values in the model's order: Val_<i> in hundredths (the fx files'
-        // own defaults when the ini has none)
-        int vi = 0;
-        for (const auto& u : reshade_fx::Get().uniforms) {
-            if (vi >= Draft::kFxValuesMax) break;
-            if (u.ui == "slider")
-                d.fx_val[vi] = app_setting_int(reshade_fx::kSection, ("Val_" + std::to_string(vi)).c_str(),
-                                               static_cast<int>(u.f[0] * 100));
-            else if (u.ui == "check")
-                d.fx_check[vi] = app_setting_bool(reshade_fx::kSection, ("Val_" + std::to_string(vi)).c_str(),
-                                                 u.f[0] > 0.5f);
-            ++vi;
-        }
-    }
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
@@ -1244,27 +1202,6 @@ bool save() {
     if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
-    if (d.fx_on != o.fx_on) app_setting_set(reshade_fx::kSection, "On", d.fx_on ? "on" : "off");
-    {   // (2.1.2) both keys: 'Tech = <file>/<tech>' (stable across imports) and the
-        //  2.1.1 index key (the fallback the runtime reads on old saves)
-        const auto& techs = reshade_fx::Get().techniques;
-        for (int i = 0; i < Draft::kFxTechniquesMax; ++i)
-            if (d.fx_tech[i] != o.fx_tech[i]) {
-                app_setting_set(reshade_fx::kSection, ("Tech_" + std::to_string(i)).c_str(), d.fx_tech[i] ? "on" : "off");
-                if (i < (int)techs.size()) {
-                    const auto& t = techs[(std::size_t)i];
-                    const std::string fname = t.file >= 0 && t.file < (int)reshade_fx::Get().files.size()
-                                              ? reshade_fx::Get().files[(std::size_t)t.file].name : "";
-                    app_setting_set(reshade_fx::kSection, ("Tech = " + fname + "/" + t.name).c_str(), d.fx_tech[i] ? "on" : "off");
-                }
-            }
-    }
-    for (int i = 0; i < Draft::kFxValuesMax; ++i) {
-        if (d.fx_val[i] != o.fx_val[i])
-            app_setting_set_int(reshade_fx::kSection, ("Val_" + std::to_string(i)).c_str(), d.fx_val[i]);
-        if (d.fx_check[i] != o.fx_check[i])
-            app_setting_set(reshade_fx::kSection, ("Val_" + std::to_string(i)).c_str(), d.fx_check[i] ? "on" : "off");
-    }
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
@@ -1376,12 +1313,6 @@ bool save() {
     if (d.mipmaps != o.mipmaps) app_live_mipmaps(d.mipmaps);
     if (d.ps1_filter != o.ps1_filter || (d.low_end == LOW_END_BRICK) != (o.low_end == LOW_END_BRICK))
         app_live_ps1(d.ps1_filter, d.low_end == LOW_END_BRICK);  // (the renderer's part: the textures and the geometry)
-    // (2.0.0) the FX chain re-reads the [ReShade] rows live: the draft's fx_* fields went to
-    // the ini above (save), and ApplyFromSettings reads the ini back - the one route, so the
-    // panel and the startup apply the same values
-    if (d.fx_on != o.fx_on || memcmp(d.fx_tech, o.fx_tech, sizeof d.fx_tech) != 0 ||
-        memcmp(d.fx_val, o.fx_val, sizeof d.fx_val) != 0 || memcmp(d.fx_check, o.fx_check, sizeof d.fx_check) != 0)
-        reshade_fx::ApplyFromSettings(reshade_fx::kSection);
     if (d.frame_gen != o.frame_gen) frame_gen_set_enabled(d.frame_gen), frame_gen_to_activity(d.frame_gen);
     if (d.text_outline != o.text_outline) app_live_text_outline(d.text_outline);
     if (d.anisotropy != o.anisotropy) app_live_anisotropy(d.anisotropy);
@@ -3530,7 +3461,7 @@ MENU_PAGE("controls/keys", "Keyboard and mouse", "controls", 100);
 MENU_PAGE("graphics/picture", "Picture and sound", "graphics", 80);
 MENU_PAGE("graphics/screen", "Screen and HUD", "graphics", 90);
 MENU_PAGE("graphics/advanced", "Advanced", "graphics", 100);
-MENU_PAGE("graphics/reshade", "ReShade FX", "graphics", 110);  // (2.0.0) the post-processing chain: its own page
+
 MENU_PAGE("gameplay/comforts", "Comforts", "gameplay", 90, {}, [](Row& r) {
     r.help = say("Ideas from jM5557's MH4U QOL mods, done by the app: no mod and no new code library. Off unless you turn them on.",
                  "Ideas de los mods MH4U QOL de jM5557, hechas por la app: sin mods y sin hacer otra librería de código. Apagadas salvo que las actives.");
@@ -4003,194 +3934,6 @@ void reset_graphics_60() { s.draft.volume = defaults().volume; }
 MENU_ENTRY("graphics", 60, rows_graphics_60, reset_graphics_60);
 void rows_graphics_screen_85(std::vector<Row>& r) { add_bool(r, "stats", "FPS counter", &s.draft.stats, "FpsCounter"); }
 
-// (2.0.0) The ReShade FX page (graphics/reshade): the master toggle, a toggle a loaded
-// technique, a slider a uniform (the fx files' own ui annotations name them and their
-// ranges). The values ride mh4u-app.ini's [ReShade] (On, Tech_<i>, Val_<i> in hundredths),
-// applied live by ApplyFromSettings - the same one-line shape the scalers use.
-void rows_graphics_reshade(std::vector<Row>& r) {
-    Draft& c = s.draft;
-    add_bool(r, "fx", en_es("ReShade FX", "ReShade FX"), &c.fx_on);
-    r.back().help = en_es(
-        "The real ReShade shader format (.fx files: techniques, sliders), translated to "
-        "your phone's own GLSL and run on the game's picture before the upscaling. The "
-        "bundled Depth of Field is off as it comes; import any shader of the format with "
-        "Import below, or take the authors' own pack with the row under it. A shader that "
-        "fails to compile says so on its own row. Off: nothing runs. This is a full "
-        "port of ReShade's effect runtime to Android - the same .fx format; ReShade's "
-        "Windows injector itself cannot run on Android, so here the runtime is inside "
-        "the app, reading the game's own picture.",
-        "El formato de sombreado real de ReShade (archivos .fx: tecnicas, controles), "
-        "traducido al GLSL de tu telefono y ejecutado en la imagen del juego antes del "
-        "escalado. La Profundidad de campo incluida viene apagada; importa cualquier "
-        "sombrado del formato con Importar abajo, o baja el paquete de los propios autores "
-        "con la fila de debajo. Un sombreado que falla al compilar lo dice en su propia "
-        "fila. Apagado: nada corre. Esto es un port completo del runtime de efectos de "
-        "ReShade a Android - el mismo formato .fx; el inyector de Windows de ReShade "
-        "no puede correr en Android, asi que aqui el runtime vive dentro de la app, "
-        "leyendo la propia imagen del juego.");
-    // (2.1.2) THE RESULT PLATE + THE LIVE RELOAD: an Import or a Market download came
-    //  back -> the outcome on one row, and on success the chain re-reads the fx folder
-    //  AT ONCE (the 2.1.1 build lost this whole block in an edit: files landed and
-    //  nothing ever read them back).
-    {
-        const ContentImport in = content_fx_import_result();
-        if (in.done) {
-            Row res;
-            res.id = "fx_import_result";
-            res.title = in.ok ? en_es("Imported: ", "Importado: ") + in.name
-                              : en_es("Import failed: ", "Fallo la importacion: ") + in.name;
-            res.cold = !in.ok;
-            r.push_back(std::move(res));
-            if (in.ok) content_fx_reload();
-        }
-    }
-    // (2.1.2) THE IMPORT ROW, back where it belongs (the file picker over the game).
-    action(r, "fx_import", en_es("Import a shader...", "Importar un sombreado..."), [] {
-        content_fx_import();
-    });
-    r.back().help = en_es(
-        "WORKS: a .fx shader of the ReShade format, or a .zip pack (its .fx, the .fxh "
-        "headers and the .png pictures are taken out; the packs' folders flattened). NOT: "
-        "Windows installers (.exe), presets alone (.ini), .dds pictures. WHERE: the "
-        "app's user/fx folder - and the page reloads them the moment you come back. A "
-        "shader that uses the game's depth buffer runs on the contrast stand-in here "
-        "(this app layer has no depth buffer).",
-        "SIRVE: un sombreado .fx del formato ReShade, o un paquete .zip (se sacan sus "
-        ".fx, las cabeceras .fxh y las imagenes .png; las carpetas se aplanan). NO: "
-        "instaladores de Windows (.exe), presets solos (.ini), imagenes .dds. DONDE: la "
-        "carpeta user/fx de la app - y la pagina los recarga al momento de volver. Un "
-        "sombrado que use el buffer de profundidad del juego corre con el sustituto de "
-        "contraste (esta capa no tiene buffer de profundidad).");
-    // (2.1.2) THE MANAGER: every loaded file with its technique count, each removable -
-    //  what you don't want, out without a PC - and a Reload row for a folder changed by
-    //  hand. The bundled Depth of Field can be removed too (the bundle writes it back at
-    //  the next start if it is missing: that is the bundle's own rule).
-    for (const auto& f : reshade_fx::Get().files) {
-        action(r, ("fx_remove_" + f.name).c_str(),
-               en_es(("Remove " + f.name + " (" + std::to_string(f.techniques) + " technique"
-                      + (f.techniques == 1 ? "" : "s") + ")").c_str(),
-                     ("Quitar " + f.name + " (" + std::to_string(f.techniques) + " tecnica"
-                      + (f.techniques == 1 ? "" : "s") + ")").c_str()),
-               [name = f.name] { content_fx_remove(name); });
-        r.back().help = en_es(
-            "Deletes this shader file from the fx folder and reloads the chain. Its "
-            "settings row goes with it; everything else stays.",
-            "Borra este archivo de sombreado de la carpeta fx y recarga la cadena. Su "
-            "fila de ajustes se va con el; todo lo demas queda.");
-    }
-    action(r, "fx_reload", en_es("Reload the shaders", "Recargar los sombreados"), [] {
-        content_fx_reload();
-    });
-    r.back().help = en_es(
-        "Re-reads the fx folder: for a file added or removed by hand, or a download "
-        "that finished while the page was closed.",
-        "Relee la carpeta fx: para un archivo anadido o quitado a mano, o una descarga "
-        "que termino con la pagina cerrada.");
-    // (2.1.1) GET THE OFFICIAL PACK: crosire's own shaders, downloaded in-app - and the
-    //  places the format's community posts theirs, opened in the browser.
-    action(r, "fx_market", en_es("Get the official pack", "Bajar el paquete oficial"), [] {
-        content_fx_market();
-    });
-    r.back().help = en_es(
-        "One tap: the format's own authors' pack (crosire's reshade-shaders - Daltonize, "
-        "Deband, DisplayDepth, LUT, UIMask with their headers and pictures) downloads "
-        "and lands in the same fx folder the Import row uses. Needs the network; the "
-        "same files could be imported by hand from a zip.",
-        "Un toque: el paquete de los propios autores del formato (reshade-shaders de "
-        "crosire - Daltonize, Deband, DisplayDepth, LUT, UIMask con sus cabeceras y "
-        "imagenes) se descarga y queda en la misma carpeta fx que usa Importar. "
-        "Necesita red; los mismos archivos se pueden importar a mano desde un zip.");
-    action(r, "fx_scope", en_es("Browse ShaderScope...", "Ver ShaderScope..."), [] {
-        open_link("shader registry", "https://shaderscope.com");
-    });
-    r.back().help = en_es(
-        "The ReShade community's shader registry, in the browser: searchable, each "
-        "shader with its own page. What you find there downloads as a .zip - bring it "
-        "back with the Import row. NOTE: Android may close the game to make room for "
-        "the browser - save first.",
-        "El registro de sombreados de la comunidad ReShade, en el navegador: "
-        "buscable, cada sombreado con su pagina. Lo que encuentres ahi baja como .zip - "
-        "traelo con la fila Importar. OJO: Android puede cerrar el juego para hacerle "
-        "sitio al navegador - guarda antes.");
-    action(r, "fx_forum", en_es("Browse the ReShade forum's shaders...", "Ver los sombreados del foro..."), [] {
-        open_link("shader repository", "https://forum.reshade.me/repository");
-    });
-    r.back().help = en_es(
-        "The format's own forum, its shader repository: the oldest and largest "
-        "collection. Downloads as .zip - bring it back with the Import row. NOTE: "
-        "Android may close the game to make room for the browser - save first.",
-        "El foro propio del formato, su repositorio de sombreados: la coleccion mas "
-        "vieja y grande. Baja como .zip - traetelo con la fila Importar. OJO: Android "
-        "puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
-    action(r, "fx_nexus", en_es("Browse Nexus Mods (Monster Hunter)...", "Ver Nexus Mods (Monster Hunter)..."), [] {
-        open_link("Nexus Mods", "https://www.nexusmods.com/games/monsterhunter");
-    });
-    r.back().help = en_es(
-        "Nexus Mods in the browser, the Monster Hunter section: reshade presets and "
-        "shader packs for this game. A pack's .zip imports with the Import row; a "
-        "preset alone (.ini) is settings for shaders you already have. NOTE: Android "
-        "may close the game to make room for the browser - save first.",
-        "Nexus Mods en el navegador, la seccion Monster Hunter: presets de reshade y "
-        "paquetes de sombreados para este juego. El .zip de un paquete se importa con "
-        "Importar; un preset solo (.ini) son ajustes de sombreados que ya tienes. OJO: "
-        "Android puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
-    action(r, "fx_moddb", en_es("Browse ModDB (Monster Hunter)...", "Ver ModDB (Monster Hunter)..."), [] {
-        open_link("ModDB", "https://www.moddb.com/games/monster-hunter-4u");
-    });
-    r.back().help = en_es(
-        "ModDB in the browser, the Monster Hunter pages: mods and shader packs for "
-        "the series. A pack's .zip imports with the Import row. NOTE: Android may "
-        "close the game to make room for the browser - save first.",
-        "ModDB en el navegador, las paginas de Monster Hunter: mods y paquetes de "
-        "sombrados de la serie. El .zip de un paquete se importa con Importar. OJO: "
-        "Android puede cerrar el juego para hacerle sitio al navegador - guarda antes.");
-    const auto& techs = reshade_fx::Get().techniques;   // (the 2.1.0 API: Get(), not the old tables)
-    const auto& unis = reshade_fx::Get().uniforms;
-    int val_i = 0;
-    for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
-        add_bool(r, ("fx_tech_" + std::to_string(ti)).c_str(),
-                 en_es(techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str(),
-                       techs[ti].label.empty() ? techs[ti].name.c_str() : techs[ti].label.c_str()),
-                 &c.fx_tech[ti]);
-        for (const auto& u : unis) {
-            if (u.technique != static_cast<int>(ti)) continue;
-            if (u.ui == "slider" && val_i < Draft::kFxValuesMax) {
-                add_number(r, ("fx_val_" + std::to_string(val_i)).c_str(),
-                           en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
-                                 u.label.empty() ? u.name.c_str() : u.label.c_str()),
-                           &c.fx_val[val_i], static_cast<int>(u.minv * 100),
-                           static_cast<int>(u.maxv * 100),
-                           std::max(1, static_cast<int>(u.step * 100)), "%.2f");
-            } else if (u.ui == "check" && val_i < Draft::kFxValuesMax) {
-                add_bool(r, ("fx_val_" + std::to_string(val_i)).c_str(),
-                         en_es(u.label.empty() ? u.name.c_str() : u.label.c_str(),
-                               u.label.empty() ? u.name.c_str() : u.label.c_str()),
-                         &c.fx_check[val_i]);
-            }
-            ++val_i;
-        }
-    }
-    // (2.1.1) the FAILURES, and only those: a technique that did not build shows the
-    //  compiler's own words under itself - a page full of 'ok' rows said nothing.
-    //  A clean chain shows nothing here at all.
-    for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
-        if (techs[ti].passes > 0 || techs[ti].status.empty()) continue;
-        Row st;
-        st.id = "fx_status_" + std::to_string(ti);
-        st.title = techs[ti].name + ": " + techs[ti].status;
-        st.cold = true;
-        r.push_back(std::move(st));
-    }
-}
-void reset_graphics_reshade() {
-    s.draft.fx_on = defaults().fx_on;
-    for (int i = 0; i < Draft::kFxTechniquesMax; ++i) s.draft.fx_tech[i] = defaults().fx_tech[i];
-    for (int i = 0; i < Draft::kFxValuesMax; ++i) {
-        s.draft.fx_val[i] = defaults().fx_val[i];
-        s.draft.fx_check[i] = defaults().fx_check[i];
-    }
-}
-MENU_ENTRY("graphics/reshade", 10, rows_graphics_reshade, reset_graphics_reshade);
 
 void reset_graphics_screen_85() { s.draft.stats = defaults().stats; }
 #ifdef __ANDROID__  // (the PC's: Show FPS and PC stats, pc/settings_pc.inc)
