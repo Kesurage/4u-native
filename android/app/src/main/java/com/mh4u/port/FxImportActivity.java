@@ -105,13 +105,14 @@ public class FxImportActivity extends Activity {
                 Log.e(TAG, "fx import: " + e);
                 outcome = "error\nunreadable\n" + oneLine(e.getMessage()) + "\n";
             }
-            result(outcome);
+            final String what = outcome;   // (a lambda capture must be effectively final)
+            result(what);
             runOnUiThread(() -> {
                 busy = false;
                 // (2.1.2) a failure HOLDS its words on the plate - never a silent Done
-                if (outcome.startsWith("ok")) plateDone(es ? "Hecho" : "Done");
+                if (what.startsWith("ok")) plateDone(es ? "Hecho" : "Done");
                 else {
-                    String[] l = outcome.split("\\n", -1);
+                    String[] l = what.split("\\n", -1);
                     plateHold(es ? "Fallo: " : "Failed: " + (l.length > 2 ? l[2] : "?"));
                 }
             });
