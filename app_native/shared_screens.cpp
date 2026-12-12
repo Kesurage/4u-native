@@ -39,10 +39,11 @@
 #include <memory>
 #include <string>
 
-namespace {
-
-float g_clarity = 0.0f;   // (2.2.0) the game clarity, set by the panel
+// (2.2.0) the game clarity, set by the panel (file scope: the header's own declaration)
+float g_clarity = 0.0f;
 void shared_screens_set_clarity(float strength) { g_clarity = std::clamp(strength, 0.0f, 1.0f); }
+
+namespace {
 
 using mh4n::present::SharedPicture;
 
