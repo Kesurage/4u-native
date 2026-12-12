@@ -3986,65 +3986,73 @@ void rows_graphics_reshade(std::vector<Row>& r) {
     Draft& c = s.draft;
     add_bool(r, "fx", en_es("ReShade FX", "ReShade FX"), &c.fx_on);
     r.back().help = en_es(
-        "A real ReShade FX chain, ported for this emulator: the .fx shader files ReShade "
-        "itself loads (the format: techniques, passes, uniforms with their sliders), "
-        "compiled to the phone's own GLSL and run on the game's picture before the upscaling "
-        "chain - the internal picture, not the screen, so what you see is what the shader "
-        "did. The bundled files (Depth of Field, Tone and Vignette) land in the app's fx "
-        "folder; any .fx of the same format dropped there loads at the next start. The "
-        "Mali-safe form: no formats your GPU lacks, precision fixed, every shader this "
-        "runtime emits checked against the same rules that caught the screen shader's three "
-        "compile failures. Off as it comes, and free when off. Performance: one pass a "
-        "technique's step, at the picture's own size, once a game frame - the Depth of "
-        "Field's blur runs at a quarter of the picture, the same trick the app's own bloom "
-        "uses. If the FPS drops more than you like, turn a technique off; none of them is "
-        "needed to play.",
-        "Una cadena ReShade FX de verdad, portada para este emulador: los archivos de "
-        "sombreado .fx que ReShade carga (el formato: tecnicas, pases, uniformes con sus "
-        "controles), compilados al GLSL del telefono y ejecutados en la imagen del juego "
-        "antes del escalado - la imagen interna, no la pantalla, asi que lo que ves es lo "
-        "que el sombreador hizo. Los archivos incluidos (Profundidad de campo, Tono y "
-        "vineta) quedan en la carpeta fx de la app; cualquier .fx del mismo formato que "
-        "dejes ahi se carga al reiniciar. La forma segura para Mali: sin formatos que tu "
-        "GPU no tiene, la precision fijada, cada sombreado comprobado con las mismas reglas "
-        "que cazaron las tres fallas de compilacion del sombreador de pantalla. Apagado de "
-        "fabrica y gratis apagado. Rendimiento: un pase por paso de tecnica, al tamano de "
-        "la imagen, una vez por frame del juego; el desenfoque corre a un cuarto de la "
-        "imagen, el mismo truco que el bloom propio de la app. Si el FPS baja mas de lo que "
-        "quieres, apaga una tecnica; ninguna hace falta para jugar.");
-    // (2.1.0) IMPORT a shader: the picker over the game (FxImportActivity), the file lands
-    // in the user folder's fx/, and what it says is read back here when the game returns.
-    {
-        const ContentImport in = content_fx_import_result();   // (read once: the file's gone)
-        if (in.done) {
-            Row res;
-            res.id = "fx_import_result";
-            res.title = in.ok ? en_es("Imported: ", "Importado: ") + in.name
-                              : en_es("Import failed: ", "Fallo al importar: ") +
-                                    (in.error.empty() ? in.detail : in.error);
-            res.cold = true;
-            r.push_back(std::move(res));
-        }
-    }
-    action(r, "fx_import", en_es("Import a shader...", "Importar un sombreado..."), [] {
-        content_fx_import();
+        "The real ReShade shader format (.fx files: techniques, sliders), translated to "
+        "your phone's own GLSL and run on the game's picture before the upscaling. The "
+        "bundled Depth of Field is off as it comes; import any shader of the format with "
+        "Import below, or take the authors' own pack with the row under it. A shader that "
+        "fails to compile says so on its own row. Off: nothing runs. This is a full "
+        "port of ReShade's effect runtime to Android - the same .fx format; ReShade's "
+        "Windows injector itself cannot run on Android, so here the runtime is inside "
+        "the app, reading the game's own picture.",
+        "El formato de sombreado real de ReShade (archivos .fx: tecnicas, controles), "
+        "traducido al GLSL de tu telefono y ejecutado en la imagen del juego antes del "
+        "escalado. La Profundidad de campo incluida viene apagada; importa cualquier "
+        "sombrado del formato con Importar abajo, o baja el paquete de los propios autores "
+        "con la fila de debajo. Un sombreado que falla al compilar lo dice en su propia "
+        "fila. Apagado: nada corre. Esto es un port completo del runtime de efectos de "
+        "ReShade a Android - el mismo formato .fx; el inyector de Windows de ReShade "
+        "no puede correr en Android, asi que aqui el runtime vive dentro de la app, "
+        "leyendo la propia imagen del juego.");
+    // (2.1.1) GET THE OFFICIAL PACK: crosire's own shaders, downloaded in-app - and the
+    //  places the format's community posts theirs, opened in the browser.
+    action(r, "fx_market", en_es("Get the official pack", "Bajar el paquete oficial"), [] {
+        content_fx_market();
     });
     r.back().help = en_es(
-        "The phone's file picker, over the game: a .fx shader of the format this runtime "
-        "reads, or a .zip pack with .fx files in it, copied into the app's fx folder and "
-        "loaded at once - the FILES list below shows what landed, each with its own "
-        "techniques and its own state. A shader that fails to compile shows its reason "
-        "in its STATUS row; nothing else is touched. The bundled files are never "
-        "overwritten by an import of a different name; an import of the same name "
-        "replaces it (delete the file and import again to bring the bundle back).",
-        "El selector de archivos del telefono, sobre el juego: un sombreado .fx del "
-        "formato que este runtime lee, o un paquete .zip con archivos .fx dentro, "
-        "copiado a la carpeta fx de la app y cargado al momento - la lista de ARCHIVOS "
-        "de abajo muestra lo que llego, cada uno con sus tecnicas y su estado. Un "
-        "sombrado que falla al compilar muestra su razon en su fila de ESTADO; nada "
-        "mas se toca. Los archivos incluidos nunca se sobreescriben con una importacion "
-        "de otro nombre; una importacion del mismo nombre lo reemplaza (borra el archivo "
-        "e importa de nuevo para traer el incluido).");
+        "One tap: the format's own authors' pack (crosire's reshade-shaders - Daltonize, "
+        "Deband, DisplayDepth, LUT, UIMask with their headers and pictures) downloads "
+        "and lands in the same fx folder the Import row uses. Needs the network; the "
+        "same files could be imported by hand from a zip.",
+        "Un toque: el paquete de los propios autores del formato (reshade-shaders de "
+        "crosire - Daltonize, Deband, DisplayDepth, LUT, UIMask con sus cabeceras y "
+        "imagenes) se descarga y queda en la misma carpeta fx que usa Importar. "
+        "Necesita red; los mismos archivos se pueden importar a mano desde un zip.");
+    action(r, "fx_scope", en_es("Browse ShaderScope...", "Ver ShaderScope..."), [] {
+        open_link("shader registry", "https://shaderscope.com");
+    });
+    r.back().help = en_es(
+        "The ReShade community's shader registry, in the browser: searchable, each "
+        "shader with its own page. What you find there downloads as a .zip - bring it "
+        "back with the Import row.",
+        "El registro de sombreados de la comunidad ReShade, en el navegador: "
+        "buscable, cada sombreado con su pagina. Lo que encuentres ahi baja como .zip - "
+        "traelo con la fila Importar.");
+    action(r, "fx_forum", en_es("Browse the ReShade forum's shaders...", "Ver los sombreados del foro..."), [] {
+        open_link("shader repository", "https://forum.reshade.me/repository");
+    });
+    r.back().help = en_es(
+        "The format's own forum, its shader repository: the oldest and largest "
+        "collection. Downloads as .zip - bring it back with the Import row.",
+        "El foro propio del formato, su repositorio de sombreados: la coleccion mas "
+        "vieja y grande. Baja como .zip - traetelo con la fila Importar.");
+    action(r, "fx_nexus", en_es("Browse Nexus Mods (Monster Hunter)...", "Ver Nexus Mods (Monster Hunter)..."), [] {
+        open_link("Nexus Mods", "https://www.nexusmods.com/games/monsterhunter");
+    });
+    r.back().help = en_es(
+        "Nexus Mods in the browser, the Monster Hunter section: reshade presets and "
+        "shader packs for this game. A pack's .zip imports with the Import row; a "
+        "preset alone (.ini) is settings for shaders you already have.",
+        "Nexus Mods en el navegador, la seccion Monster Hunter: presets de reshade y "
+        "paquetes de sombreados para este juego. El .zip de un paquete se importa con "
+        "Importar; un preset solo (.ini) son ajustes de sombreados que ya tienes.");
+    action(r, "fx_moddb", en_es("Browse ModDB (Monster Hunter)...", "Ver ModDB (Monster Hunter)..."), [] {
+        open_link("ModDB", "https://www.moddb.com/games/monster-hunter-4u");
+    });
+    r.back().help = en_es(
+        "ModDB in the browser, the Monster Hunter pages: mods and shader packs for "
+        "the series. A pack's .zip imports with the Import row.",
+        "ModDB en el navegador, las paginas de Monster Hunter: mods y paquetes de "
+        "sombrados de la serie. El .zip de un paquete se importa con Importar.");
     const auto& techs = reshade_fx::Get().techniques;   // (the 2.1.0 API: Get(), not the old tables)
     const auto& unis = reshade_fx::Get().uniforms;
     int val_i = 0;
@@ -4071,32 +4079,16 @@ void rows_graphics_reshade(std::vector<Row>& r) {
             ++val_i;
         }
     }
-    // (2.1.0) the technique STATUS lines: the honest per-shader verdicts (the same
-    //  glslang-class checks the harness ran) - a technique whose pass failed compiles shows
-    //  its reason; one that passes shows its pass count
+    // (2.1.1) the FAILURES, and only those: a technique that did not build shows the
+    //  compiler's own words under itself - a page full of 'ok' rows said nothing.
+    //  A clean chain shows nothing here at all.
     for (std::size_t ti = 0; ti < techs.size() && ti < Draft::kFxTechniquesMax; ++ti) {
+        if (techs[ti].passes > 0 || techs[ti].status.empty()) continue;
         Row st;
         st.id = "fx_status_" + std::to_string(ti);
-        st.title = techs[ti].status.empty() ? std::string("not run yet") : techs[ti].status;
+        st.title = techs[ti].name + ": " + techs[ti].status;
+        st.cold = true;
         r.push_back(std::move(st));
-    }
-    // (2.1.0) the FILES the chain loaded: each with its technique count and state
-    for (const auto& f : reshade_fx::Get().files) {
-        Row fr;
-        fr.id = "fx_file_" + f.name;
-        fr.title = f.name + ": " + (f.status.empty() ? std::string("loaded") : f.status);
-        r.push_back(std::move(fr));
-    }
-    // (2.1.0) the LOG tail: the chain's own lines (a compile error's real text)
-    {
-        const auto& lg = reshade_fx::Get().log;
-        const std::size_t from = lg.size() > 6 ? lg.size() - 6 : 0;
-        for (std::size_t li = from; li < lg.size(); ++li) {
-            Row lr;
-            lr.id = "fx_log_" + std::to_string(li);
-            lr.title = lg[li].size() > 200 ? lg[li].substr(0, 200) + "..." : lg[li];
-            r.push_back(std::move(lr));
-        }
     }
 }
 void reset_graphics_reshade() {

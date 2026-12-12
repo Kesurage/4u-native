@@ -474,6 +474,13 @@ public class GameActivity extends SDLActivity {
         if (activity != null) activity.startActivity(new Intent(activity, FxImportActivity.class));
     }
 
+    /** The ReShade page's Get the official pack (FxMarketActivity): crosire's own shaders, downloaded over
+     *  the game and unpacked straight into the user folder's fx/. */
+    public static void showFxMarket() {
+        SDLActivity activity = mSingleton;
+        if (activity != null) activity.startActivity(new Intent(activity, FxMarketActivity.class));
+    }
+
     /** The layout editor's Picture -> Add pictures (app_native/touch.cpp img_tap): the buttons' own pictures. */
     public static void importPictures() {
         SDLActivity activity = mSingleton;

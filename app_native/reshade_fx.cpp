@@ -3546,6 +3546,12 @@ void Load(const char* dir) {
         Parser parser(fname, toks, g_rt.model.log);
         const int tech_before = (int)g_rt.model.techniques.size();
         parser.Run(g_rt.model, fi);
+        // (2.1.1 on-demand) the saved enables BEFORE the build decision: a technique the
+        //  player had on must compile this start too, not wait for a later toggle
+        for (std::size_t ti = tech_before; ti < g_rt.model.techniques.size(); ++ti) {
+            const bool on = app_setting_bool("ReShade", ("Tech_" + std::to_string(ti)).c_str(), false);
+            g_rt.model.techniques[ti].enabled = on ? 1 : 0;
+        }
         for (const auto& t : parser.textures)
             if (!t.file.empty()) g_source_pics.push_back({t.name, t.file});
         // the file's own row updated
@@ -3572,8 +3578,14 @@ void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
         s.unit = unit++;
         samplers_of[s.name] = s.texture;
     }
-    // the techniques
+    // the techniques (2.1.1 ON-DEMAND: only the ENABLED ones build at Load - a big pack
+    //  must not pay for its every shader at the start; a technique turned on later builds
+    //  on its first toggle through EnsureBuilt, once, off the same parsed table)
     for (const auto& tech : parser.techniques) {
+        bool enabled_now = false;
+        for (const auto& t : g_rt.model.techniques)
+            if (t.name == tech.name) { enabled_now = t.enabled != 0; break; }
+        if (!enabled_now) continue;   // (parsed + listed, its program not compiled yet)
         TechniquePrograms tp;
         tp.name = tech.name;
         // the model's index
@@ -3710,6 +3722,15 @@ void ApplyFromSettings(const char* section) {
         else if (u.ui == "check")
             u.f[0] = app_setting_bool(section, key.c_str(), u.f[0] > 0.5f) ? 1.0f : 0.0f;
         ++vi;
+    }
+    // (2.1.1 on-demand) a technique turned on that was skipped at Load (off then) needs
+    //  its program: one reload builds every ENABLED one. The parse is cheap; the compile
+    //  is what costs, and it only ever runs for what is on.
+    if (g_rt.any_enabled) {
+        for (const auto& t : g_rt.model.techniques)
+            if (t.enabled && t.passes == 0 && t.status.empty()) {
+                if (!g_fx_dir.empty()) { Load(g_fx_dir.c_str()); break; }
+            }
     }
     // a change invalidates the picture gate (the next frame re-Enhances)
     g_rt.last_serial = 0;

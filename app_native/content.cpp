@@ -269,6 +269,13 @@ void content_fx_import() {
     app_call_activity("showFxImport");
 }
 
+// The official pack (FxMarketActivity): the same outcome file as Import's - read once too.
+void content_fx_market() {
+    if (g_user.empty()) return;
+    unlink((g_user + "/fx/import_result.txt").c_str());
+    app_call_activity("showFxMarket");
+}
+
 ContentImport content_fx_import_result() {
     ContentImport r = ReadOutcome(g_user + "/fx/import_result.txt");
     if (r.done && !r.ok)

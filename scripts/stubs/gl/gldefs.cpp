@@ -44,6 +44,5 @@ void glClear(GLbitfield) {}
 void glClearColor(GLfloat, GLfloat, GLfloat, GLfloat) {}
 void glBindBuffer(GLenum, GLuint) {}
 void glFinish(void) {}
-extern "C" unsigned long long SDL_GetTicks(void) { return 12345; }
 #include <EGL/egl.h>
 EGLProc eglGetProcAddress(const char*) { return nullptr; }

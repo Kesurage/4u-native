@@ -72,6 +72,9 @@ void content_fx_import();
 // What the picker's activity said, when the game comes back (fx/import_result.txt; read once).
 ContentImport content_fx_import_result();
 
+// crosire's own pack, downloaded in-app (the ReShade page's Get-the-pack row).
+void content_fx_market();
+
 // ---- mods -----------------------------------------------------------------------------------------------------
 std::vector<mh4n::mods::Mod> content_mods();
 bool content_mods_save(const std::vector<mh4n::mods::Mod>& list, std::string* error);

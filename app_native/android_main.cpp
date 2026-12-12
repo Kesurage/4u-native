@@ -731,7 +731,10 @@ int main(int argc, char* argv[]) {
         const std::string fx_dir = user + "/fx";
         std::error_code ec;
         std::filesystem::create_directories(fx_dir, ec);
-        for (const char* name : {"dof.fx", "tone_vignette.fx"}) {
+        // (2.1.1 the bundle is ONE shader, the honest DoF - the tone/vignette pair removed:
+//  the settings' own Brightness/Gamma/saturation rows do the same with no pass to run.
+//  An old copy in the user folder is DELETED at this start, not left to load.)
+        for (const char* name : {"dof.fx"}) {
             const std::string path = fx_dir + "/" + name;
             if (!FileExists(path)) {
                 size_t size = 0;
@@ -744,6 +747,7 @@ int main(int argc, char* argv[]) {
                 }
             }
         }
+        unlink((fx_dir + "/tone_vignette.fx").c_str());   // (the 2.1.0 pair's stale copy)
         // the files loaded; the settings applied (the [ReShade] rows' values, live)
         (void)reshade_fx::Load(fx_dir.c_str());
         reshade_fx::ApplyFromSettings(reshade_fx::kSection);
