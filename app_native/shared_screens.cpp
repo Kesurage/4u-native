@@ -41,6 +41,9 @@
 
 namespace {
 
+float g_clarity = 0.0f;   // (2.2.0) the game clarity, set by the panel
+void shared_screens_set_clarity(float strength) { g_clarity = std::clamp(strength, 0.0f, 1.0f); }
+
 using mh4n::present::SharedPicture;
 
 SDL_Renderer* g_renderer = nullptr;
@@ -1796,9 +1799,6 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
 static float GradeOf(const char* grade) {
     return strcasecmp(grade, "off") ? 1.0f : 0.0f;
 }
-
-float g_clarity = 0.0f;
-void shared_screens_set_clarity(float strength) { g_clarity = std::clamp(strength, 0.0f, 1.0f); }
 
 void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
     // ([Graphics] ColourGrade: off, aces, vibrant, punch, realism, hdr) the grade rides the colour filter's programs, so
