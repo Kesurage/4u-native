@@ -1134,15 +1134,18 @@ Rights holders: please open an issue to get in touch.
 
 ## Official downloads
 
-MH4U for Android and PC is free. The only official downloads are the links khorne-hub gives, starting with this repository's
-[Releases](https://github.com/khorne-hub/4u-native/releases). If you got it anywhere else, paid for it, or your copy came with
+MH4U for Android and PC is free. The only official downloads of this fork are the links this repository gives, starting with its
+[Releases](https://github.com/Kesurage/4u-native/releases/latest) page: the newest build is the page's one **Latest** release,
+its APK named `MH4U-<version>.apk`. If you got it anywhere else, paid for it, or your copy came with
 ads, it is not the official one. In the app, the GitHub button at the top of the settings menu, beside **Save**, opens this
 page in your browser, and the Discord button beside it the community's [Discord](https://discord.gg/sk5xEjEMwF).
+(This fork is a build of [khorne-hub's original](https://github.com/khorne-hub/4u-native), whose own releases stay the
+original's download page.)
 
-Every official APK is signed with the same key. Its certificate's SHA-256 fingerprint is:
+Every APK of this fork is signed with the same key. Its certificate's SHA-256 fingerprint is:
 
 ```
-8D:E8:8D:5C:5C:F8:93:97:84:5A:D8:93:B5:AA:B7:E7:96:64:74:EC:FD:66:DB:75:78:38:C3:2A:13:7C:C4:03
+4C:51:3B:66:F4:DB:75:D8:F7:95:D2:E8:DD:12:95:15:C9:78:77:E7:D9:84:E7:79:DD:6F:35:FF:2C:5E:D7:83
 ```
 
 To check an APK: `apksigner verify --print-certs MH4U-<version>.apk` (Android SDK build-tools). A copy signed with
