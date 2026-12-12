@@ -73,6 +73,7 @@ void shared_screens_draw_part(SharedScreenView& view, const SDL_FRect& part, con
 // the saved one ([Graphics] ColourGrade).
 struct ColourAdjust;
 void shared_screens_set_colour(const ColourAdjust& colour, const char* grade = nullptr);
+void shared_screens_set_clarity(float strength);   // (2.2.0) the game clarity, 0..1
 // PS1 style on the top screen (a view with `top`), the settings panel's draft while it is open: `filter` ([Graphics]
 // Ps1Filter) its pixels sharp, cut to 5 bits a channel after an ordered dither by 3DS pixel, with faint scanlines and the
 // PS1's shimmer, after the colour filter; `sharp` alone (Low-end mode's Brick) its pixels sharp. Both false: the screens are

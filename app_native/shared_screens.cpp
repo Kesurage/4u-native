@@ -103,7 +103,8 @@ struct TargetProgram {
     GLint u_tex = -1, u_rect = -1, u_affine = -1, u_yfix = -1, u_size = -1, u_map = -1, u_flip = -1, u_alpha = -1;
     GLint u_inv = -1, u_cut = -1, u_in_shift = -1, u_in_inv = -1, u_in_low = -1, u_out_shift = -1, u_out_inv = -1, u_out_low = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;  // (the colour filter's variant)
-    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's, in the filter's variant)
+    GLint u_glow = -1, u_glow_step = -1;
+    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's, in the filter's variant)
     GLint u_ps1f = -1;  // (PS1 style's filter variant)
 };
 TargetProgram g_target_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
@@ -126,7 +127,8 @@ struct TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
-    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's)
+    GLint u_glow = -1, u_glow_step = -1;
+    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's)
 };
 TextureProgram g_texture_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
 bool g_texture_programs_tried = false;
@@ -151,7 +153,8 @@ struct Ps1TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1, u_ps1 = -1, u_ps1b = -1, u_ps1f = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
-    GLint u_glow = -1, u_glow_step = -1;  // (1.3.2 the low-threshold glow's)
+    GLint u_glow = -1, u_glow_step = -1;
+    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's)
 };
 Ps1TextureProgram g_ps1_texture_programs[2][2][2];  // the same
 bool g_ps1_programs_tried = false;
@@ -221,6 +224,7 @@ constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
 uniform float u_grade;
 uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
+uniform float u_clarity;    // (2.2.0) the game clarity: the unsharp push, 0 off
 // (2.1.0) u_tex is NOT declared here: every compose site's outer template declares it
 // first (kTargetFragment/kTextureFragment/kPs1TextureFragment), and the r32p1 driver
 // rejects the second declaration with S0022 - the four 'u_tex redeclared' lines in the
@@ -253,6 +257,19 @@ vec3 Filter(vec3 c, vec2 glow_at) {
             }
         }
         r = clamp(r + glow * (u_glow * 0.072 / wsum), 0.0, 1.0);
+    }
+    if (u_clarity > 0.001) {
+        // (2.2.0) GAME CLARITY, in the colour's own pass (no pass of its own - the Mali
+        //  rule: the 3-tap unsharp on the LUMA only, the colour carried round it)
+        vec3 n1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x, 0.0)).rgb;
+        vec3 n2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x, 0.0)).rgb;
+        vec3 n3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y)).rgb;
+        vec3 n4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y)).rgb;
+        vec3 mean = (n1 + n2 + n3 + n4) * 0.25;
+        float l0 = dot(r, vec3(0.2126, 0.7152, 0.0722));
+        float lm = dot(mean, vec3(0.2126, 0.7152, 0.0722));
+        float push = clamp((l0 - lm) * u_clarity * 2.5, -0.25, 0.25);
+        r = clamp(r + push * max(r, vec3(0.02)), 0.0, 1.0);
     }
     if (u_grade > 0.5) {
         // hd: a luma-only S-curve, the colour carried round the new luma so nothing shifts hue or chroma.
@@ -565,6 +582,7 @@ TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0)
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
         p.u_glow = glGetUniformLocation(p.program, "u_glow");
         p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
+        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
         p.u_ps1f = glGetUniformLocation(p.program, "u_ps1f");
     }
     return p;
@@ -608,6 +626,7 @@ TextureProgram MakeTextureProgram(bool external) {
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
         p.u_glow = glGetUniformLocation(p.program, "u_glow");
         p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
+        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
     }
     return p;
 }
@@ -706,6 +725,7 @@ Ps1TextureProgram MakePs1TextureProgram(bool external, bool filter, int mode) {
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
         p.u_glow = glGetUniformLocation(p.program, "u_glow");
         p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
+        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
     }
     return p;
 }
@@ -1582,6 +1602,7 @@ void DrawTarget(const SharedScreenView& view, const SDL_FRect& dst, int out_w, i
         const float step_x = cut_picture ? inv_x : view.target_layout.scale * inv_x;
         const float step_y = cut_picture ? inv_y : view.target_layout.scale * inv_y;
         if (g_glow > 0.001f && p.u_glow_step >= 0) glUniform2f(p.u_glow_step, step_x, step_y);
+        if (p.u_clarity >= 0) glUniform1f(p.u_clarity, g_clarity);
     }
     if (ps1 == 2) glUniform1f(p.u_ps1f, phase);
     // (SDL keeps its colour and texture coordinate arrays enabled: off for this draw, the colour one on again after)
@@ -1775,6 +1796,9 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
 static float GradeOf(const char* grade) {
     return strcasecmp(grade, "off") ? 1.0f : 0.0f;
 }
+
+float g_clarity = 0.0f;
+void shared_screens_set_clarity(float strength) { g_clarity = std::clamp(strength, 0.0f, 1.0f); }
 
 void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
     // ([Graphics] ColourGrade: off, aces, vibrant, punch, realism, hdr) the grade rides the colour filter's programs, so

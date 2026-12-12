@@ -12,6 +12,8 @@
 
 #include "shared_screens.h"
 
+#include "picture_fx.h"  // (2.2.0) the app's own chain: the DoF, the kernels, FXAA
+
 namespace {
 
 // AMD FidelityFX Super Resolution 1.0's ffx_fsr1.h (MIT), its 32-bit paths in GLSL ES 3.00, as the MHGU port's
@@ -175,6 +177,8 @@ struct State {
     GLint easu_bloom = -1, easu_gain = -1;
     Tex bloom;  // (null: none - the bloom off, or its chain could not be made)
     Tex up, mid, out;
+    Tex dof_out;   // (2.2.0) the DoF's picture-size result (the blur's target)
+    int filter = 0;   // (2.2.0) the Upscale filter row's kernel (0: EASU as before)
     unsigned drawn = 0;
 } g;
 
@@ -268,6 +272,27 @@ void Pass(GLuint program, GLint sampler, const Tex& src, const Tex& dst) {
 
 }  // namespace
 
+// (2.2.0) the app's own chain's settings, held for the draw: the DoF's strength and
+// focus, the kernel choice, FXAA, and the HUD boxes (the frame generation's parts).
+float g_dof_strength = 0.0f, g_dof_focus = 0.0f;
+float g_dof_boxes[7 * 4] = {};
+int g_dof_nboxes = 0;
+bool g_fxaa_on = false;
+void fsr1_dof_boxes(const float* boxes, int nboxes) {
+    g_dof_nboxes = std::min(nboxes, 7);
+    if (boxes && g_dof_nboxes > 0) std::memcpy(g_dof_boxes, boxes, sizeof(float) * 4 * (size_t)g_dof_nboxes);
+}
+
+void fsr1_picture_chain(float dof_strength, float dof_focus, int filter, bool fxaa,
+                         const float* boxes, int nboxes) {
+    g_dof_strength = std::clamp(dof_strength, 0.0f, 1.0f);
+    g_dof_focus = std::clamp(dof_focus, -1.0f, 1.0f);
+    g_fxaa_on = fxaa;
+    g_dof_nboxes = std::min(nboxes, 7);
+    if (boxes && g_dof_nboxes > 0) std::memcpy(g_dof_boxes, boxes, sizeof(float) * 4 * (size_t)g_dof_nboxes);
+    g.filter = filter;
+}
+
 void fsr1_set(bool on, float sharpness) {
     if (on != g.on) std::fprintf(stderr, "[Info] App: FSR 1 %s\n", on ? "on (the top screen, when it is shown larger than its picture)" : "off");
     g.on = on;
@@ -277,7 +302,19 @@ void fsr1_set(bool on, float sharpness) {
 bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h) {
     if (!g.on || g.tried < 0 || (view.texture == nullptr && !view.target)) return false;
     const int pw = view.width, ph = view.height;
-    const int dw = static_cast<int>(std::lround(dst.w)), dh = static_cast<int>(std::lround(dst.h));
+    int dw = static_cast<int>(std::lround(dst.w)), dh = static_cast<int>(std::lround(dst.h));
+    // (2.2.0) THE PIXEL BREAK FIX: a shown size that is not a whole multiple of the
+    // picture's puts every EASU/kernel sample on a fractional texel boundary - the
+    // one-pixel wobble and shimmer at a lower 3D resolution. Snap to the nearest whole
+    // multiple when one is within 2%: the mapping lands texel-centre to texel-centre,
+    // the blocks stay blocks. (The window's rect is unchanged: this is the buffer the
+    // picture is drawn INTO, then scaled to the window by the GPU's own filter.)
+    if (pw > 0 && ph > 0) {
+        const double rx = (double)dw / pw, ry = (double)dh / ph;
+        const double sx = std::round(rx), sy = std::round(ry);
+        if (std::abs(rx - sx) * pw <= std::max(2.0, pw * 0.02) && sx >= 1.0) dw = (int)lround(sx * pw);
+        if (std::abs(ry - sy) * ph <= std::max(2.0, ph * 0.02) && sy >= 1.0) dh = (int)lround(sy * ph);
+    }
     // (only scaled up: shown at its size or smaller, or a size no GPU target takes, it is drawn as before)
     if (pw <= 0 || ph <= 0 || (dw <= pw && dh <= ph) || dw > 8192 || dh > 8192) return false;
     SDL_FlushRenderer(renderer);
@@ -294,7 +331,9 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     shared_screens_draw_upright(view, pw, ph);
     SDL_SetRenderTarget(renderer, before);
     SDL_FlushRenderer(renderer);
-const GLuint fx_src = g.up.name;
+// (2.2.0) THE APP'S OWN CHAIN: the DoF may replace the picture below; the source
+// starts as the upright copy.
+GLuint fx_src = g.up.name;
     // (1.1.2) the bloom's half-size result, for EASU to add as it scales: the old path ran the whole chain back into the
     // upright picture first (a combine and a copy-back pass, both the picture's full size, on top of the quarter-res
     // chain - the fps the player lost turning the bloom on). Gain 0 or the bloom off: none made, nothing added.
@@ -316,8 +355,26 @@ const GLuint fx_src = g.up.name;
     glDisable(GL_BLEND), glDisable(GL_SCISSOR_TEST);
     for (int i = 0; i < 3; ++i) glDisableVertexAttribArray(i);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    // 1. EASU: the picture scaled up to the size it is shown at (the bloom added in it: the second sampler below);
-    // 2. RCAS: that sharpened
+    // (2.2.0) THE DEPTH OF FIELD: the picture blurred at half size, mixed back with the
+    // HUD boxes held out (the frame generation's own list), into its own picture-size
+    // target - which becomes the scale's source. Off (the strength 0): nothing drawn.
+    if (g_dof_strength > 0.001f && Sized(renderer, g.dof_out, pw, ph) &&
+        picture_fx_dof(renderer, fx_src, g.dof_out.name, pw, ph, g_dof_boxes, g_dof_nboxes))
+        fx_src = g.dof_out.name;
+    // 1. EASU (or the chosen KERNEL - the Upscale filter row's own pass, one draw);
+    // 2. RCAS: that sharpened (the kernels already sharpen: RCAS skipped for them)
+    const GLuint kernel = picture_fx_filter_program(g.filter);
+    if (kernel != 0) {
+        glUseProgram(kernel);
+        glBindFramebuffer(GL_FRAMEBUFFER, g.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.out.name, 0);
+        glViewport(0, 0, g.out.w, g.out.h);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, fx_src);
+        glUniform1i(glGetUniformLocation(kernel, "t"), 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    if (kernel == 0) {
     glUseProgram(g.easu);
     glUniform4f(g.easu_con0, static_cast<float>(pw) / dw, static_cast<float>(ph) / dh, 0.5f * pw / dw - 0.5f,
                 0.5f * ph / dh - 0.5f);
@@ -335,9 +392,20 @@ const GLuint fx_src = g.up.name;
         glActiveTexture(GL_TEXTURE0);
     }
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    if (kernel == 0) {
     glUseProgram(g.rcas);
     glUniform1f(g.rcas_sharp, std::exp2(-(2.0f - 2.0f * g.sharpness)));
     Pass(g.rcas, g.rcas_t, g.mid, g.out);
+    }
+    // (2.2.0) FXAA on the scaled result, into the chain's own texture: the window's
+    // shown picture becomes that one. Off: the out texture as before.
+    SDL_Texture* shown_tex = nullptr;
+    if (g_fxaa_on) {
+        const GLuint src = g.out.name;
+        if (picture_fx_fxaa(renderer, src, 0, dw, dh))
+            shown_tex = picture_fx_fxaa_texture();
+    }
     if (bloom_tex != 0) {  // (1.1.2: the bloom's sampler off unit 1 - the state back as it was)
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -354,7 +422,7 @@ const GLuint fx_src = g.up.name;
     scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
     // 3. drawn as a screen SDL would draw, at its size: the colour filter goes on it as on the game's own
     SharedScreenView shown;
-    shown.texture = g.out.sdl;
+    shown.texture = shown_tex ? shown_tex : g.out.sdl;   // (2.2.0) FXAA's texture when it ran
     shown.top = true;
     shown.source = SDL_FRect{0, 0, static_cast<float>(dw), static_cast<float>(dh)};
     shown.width = dw, shown.height = dh;

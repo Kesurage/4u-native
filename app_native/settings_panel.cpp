@@ -206,6 +206,9 @@ const char* const END_KEYS[] = {"ZL+ZR", "L+R", "off"};
 struct Draft {
     // mh4u.ini (game_options.h), as the file has them
     std::string fps, steady, widescreen, hud_edges, bloom, motion_blur, depth_of_field, radial_blur, haze, dither, antialiasing, fov;
+    int dof_strength = 0, dof_focus = 0;   // (2.2.0) [Graphics] DofStrength / DofFocus: the app's own picture blur
+    bool fxaa = false;                      // (2.2.0) [Graphics] Fxaa: the app's own anti-aliasing pass
+    int clarity = 0;   // (2.2.0) [Graphics] Clarity
     std::string hud_size;  // (1.0.2: mh4u.ini hud_size, the HUD's size in percent, 60 to 100)
     std::string kick, target, skip, skip_end, skip_end_hold;
     std::string gather_all;  // (Gameplay, Gathering: a gather gives all the point had left, mh4n gather.cpp, 1.0.1)
@@ -963,6 +966,10 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
+    d.dof_strength = std::clamp(app_setting_int("Graphics", "DofStrength", 0), 0, 100);
+    d.dof_focus = std::clamp(app_setting_int("Graphics", "DofFocus", 0), -100, 100);
+    d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
+    d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
@@ -1203,6 +1210,10 @@ bool save() {
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
+    if (d.dof_strength != o.dof_strength) app_setting_set_int("Graphics", "DofStrength", d.dof_strength);
+    if (d.dof_focus != o.dof_focus) app_setting_set_int("Graphics", "DofFocus", d.dof_focus);
+    if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
+    if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
     if (d.fast_top != o.fast_top) app_setting_set("Graphics", "FastTopScreen", d.fast_top ? "on" : "off");
@@ -3813,16 +3824,26 @@ MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 void rows_graphics_35(std::vector<Row>& r) {
     Draft& c = s.draft;
 #ifdef __ANDROID__
-    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1"};
-    const int up = c.fsr1 ? 1 : !strcasecmp(c.upscale.c_str(), "sgsr1") ? 2 : 0;
+    // (2.2.0) the row grew the app's own kernels: sharp bilinear, nearest, Catmull-Rom,
+    // MMPX and xBRZ (our own implementations of the public algorithms), Anime4K-style
+    // clarity - beside FSR 1 and SGSR 1. Each is ONE pass; FSR keeps its sharpness row.
+    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1", "sharp", "nearest",
+                                           "catmull", "mmpx", "xbrz", "anime4k"};
+    static const char* const UP_NAMES[] = {nullptr, "FSR 1", "SGSR 1", "Sharp bilinear",
+                                           "Nearest", "Catmull-Rom", "MMPX", "xBRZ", "Anime4K"};
+    int up = 0;
+    if (c.fsr1) up = 1;
+    else for (int k = 2; k < 9; ++k)
+        if (!strcasecmp(c.upscale.c_str(), UP_KEYS[k])) { up = k; break; }
     add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), up,
-               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1"},
+               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1", "Sharp bilinear", "Nearest",
+                "Catmull-Rom", "MMPX", "xBRZ", "Anime4K"},
                [](int v) {
                    s.draft.fsr1 = v == 1;
-                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 2)];
+                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 8)];
                }, "Upscale");
-    r.back().value = up == 1 ? "FSR 1" : up == 2 ? "SGSR 1" : en_es("Smooth", "Suave");
-    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution 1, made for phones' GPUs) keep the edges sharp and sharpen the picture: a little more work for the GPU. It does nothing at 100 %, and not with the PS1 filter or Brick. The game draws its HUD and text into the same picture, so they are scaled with it.",
+    r.back().value = up == 0 ? en_es("Smooth", "Suave") : UP_NAMES[up];
+    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution 1) keep the edges sharp and sharpen the picture. Sharp bilinear (our own) snaps the blend to the picture's texel grid: crisp blocks at a whole 2x/3x, no shimmer - the fix for the pixel break at a lower 3D resolution. Nearest, Catmull-Rom, MMPX, xBRZ and Anime4K are our own implementations of those public algorithms (the emulator filter set's own names): Nearest the crisp blocks, Catmull-Rom the sharp bicubic, MMPX and xBRZ the pixel-art edge rules, Anime4K the edge-aware sharpen. Each is one pass. None of them runs at 100 %, nor with the PS1 filter or Brick. The game draws its HUD and text into the same picture, so they are scaled with it.",
                           "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) y SGSR 1 (el Snapdragon Game Super Resolution 1 de Qualcomm, hecho para las GPUs de los teléfonos) mantienen los bordes nítidos y afilan la imagen: un poco más de trabajo para la GPU. No hace nada al 100 %, ni con el filtro PS1 o Ladrillo. El juego dibuja su HUD y su texto en la misma imagen, así que se agrandan con ella.");
 #else
     // (the PC: its picture filter of before - Smooth, Sharp pixels, Nearest, pc/settings_pc.inc - and FSR 1 in this one
@@ -3942,6 +3963,14 @@ MENU_ENTRY("graphics/screen", 85, rows_graphics_screen_85, reset_graphics_screen
 // Graphics & Audio > Picture and sound
 void rows_graphics_picture_10(std::vector<Row>& r) {
     add_switch(r, "aa", "Anti-aliasing", &s.draft.antialiasing, "antialiasing");
+    // (2.2.0) the app's own FXAA: one pass on the scaled picture. The row above is the
+    // game's own AA (drawn by the engine); this one smooths what the upscaler leaves.
+    add_bool(r, "fxaa", en_es("Smooth edges (FXAA)", "Bordes suaves (FXAA)"), &s.draft.fxaa, "Fxaa");
+    add_number(r, "clarity", en_es("Game clarity", "Claridad del juego"), &s.draft.clarity, 0, 100, 5, "%d%%", "Clarity");
+    r.back().help = en_es("Local contrast: the picture's own detail pushed back into it, in the colour pass it already runs (no extra pass - it costs almost nothing on a Mali). 0 off.",
+                          "Contraste local: el detalle propio de la imagen devuelto a ella, en la pasada de color que ya corre (sin pasada extra - casi nada de costo en un Mali). 0 apagado.");
+    r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture after the upscaler, on the screen's own pixels - the jaggies the scale leaves at the edges of what moves. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture): this one works on what you see. It costs one pass of the shown size: on a weak phone, leave it off. It does nothing while the picture shows at its own size with no upscaler running.",
+                          "El antialiasing propio de la app: una pasada FXAA sobre la imagen despues del escalado, en los propios pixeles de la pantalla - los serruchos que la escala deja en los bordes de lo que se mueve. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen): este trabaja sobre lo que ves. Cuesta una pasada del tamano mostrado: en un telefono debil, dejalo apagado. No hace nada mientras la imagen se muestre a su tamano sin escalador.");
 }
 void reset_graphics_picture_10() { s.draft.antialiasing = defaults().antialiasing; }
 MENU_ENTRY("graphics/picture", 10, rows_graphics_picture_10, reset_graphics_picture_10);
@@ -3951,6 +3980,16 @@ void rows_graphics_picture_60(std::vector<Row>& r) {
     add_switch(r, "bloom", "Bloom", &c.bloom, "bloom");
     add_switch(r, "motion", "Motion blur", &c.motion_blur, "motion_blur");
     add_switch(r, "dof", "Depth of field", &c.depth_of_field, "depth_of_field");
+    // (2.2.0) THE APP'S OWN DoF, on the picture after the engine's: the strength row
+    // (the engine's own dof/bokeh is the real one - the game's depth; this blur is ours)
+    add_number(r, "dofstrength", en_es("Blur strength (ours)", "Fuerza de desenfoque (nuestra)"),
+               &c.dof_strength, 0, 100, 5, "%d%%", "DofStrength");
+    r.back().help = en_es("The app's own depth of field, ON TOP of the game's: the picture blurred at half its size and mixed back where it reads smooth (the far ground and sky), the detailed near kept sharp, the hunting HUD never blurred. The engine's own Depth of field row above is the real one (the game's depth buffer, drawn by the game); this one works from the picture alone - an honest blur, not a depth-true one. 0 is off and costs nothing. Half its size is where the blur runs: cheap on a Mali.",
+                          "El desenfoque de profundidad propio de la app, ENCIMA del del juego: la imagen desenfocada a la mitad de su tamano y mezclada de vuelta donde se lee lisa (el suelo y el cielo lejanos), el cercano detallado queda nitido, el HUD de caza nunca se desenfoca. La fila de Profundidad de campo del motor de arriba es la real (el buffer de profundidad del juego, dibujado por el juego); esta trabaja solo desde la imagen - un desenfoque honesto, no uno fiel a la profundidad. 0 esta apagado y no cuesta nada. La mitad del tamano es donde corre el desenfoque: barato en un Mali.");
+    add_number(r, "doffocus", en_es("Blur focus (ours)", "Foco del desenfoque (nuestro)"),
+               &c.dof_focus, -100, 100, 5, "%+d", "DofFocus");
+    r.back().help = en_es("Where the app's own blur lands: at -100 the smooth ground blurs sooner and the near keeps more of its pixels; at +100 only the very sharpest edges stay and everything smooth blurs. 0 is the middle.",
+                          "Donde cae el desenfoque propio de la app: a -100 el suelo liso se desenfoca antes y el cercano conserva mas de sus pixeles; a +100 solo los bordes muy nitidos quedan y todo lo liso se desenfoca. 0 es el punto medio.");
     add_switch(r, "radial", "Radial blur", &c.radial_blur, "radial_blur");
     add_switch(r, "haze", "Heat haze", &c.haze, "haze");
     add_switch(r, "dither", "Dither pattern", &c.dither, "dither");
@@ -7750,6 +7789,19 @@ void settings_panel(bool* open) {
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
+        // (2.2.0) the app's own chain rides the same call: the DoF, the kernel, FXAA.
+        { int kernel = 0;
+          if (!now.ps1_filter && now.low_end != LOW_END_BRICK) {
+            if (now.upscale == "sharp") kernel = 1;
+            else if (now.upscale == "nearest") kernel = 2;
+            else if (now.upscale == "catmull") kernel = 3;
+            else if (now.upscale == "mmpx") kernel = 4;
+            else if (now.upscale == "xbrz") kernel = 5;
+            else if (now.upscale == "anime4k") kernel = 6;
+          }
+          fsr1_picture_chain(now.dof_strength / 100.0f, now.dof_focus / 100.0f, kernel,
+                             now.fxaa, nullptr, 0); }
+        shared_screens_set_clarity(now.clarity / 100.0f);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
     }
     {  // (1.0.2) Screen and HUD > HUD size: the game's HUD follows the row at once, before Save (mh4u.ini keeps it at Save;

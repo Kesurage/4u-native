@@ -581,8 +581,22 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    fsr1_set(!strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1") && !ps1,
+    const std::string upscale = app_setting("Graphics", "Upscale", "fsr1");
+    fsr1_set(strcasecmp(upscale.c_str(), "fsr1") == 0 && !ps1,
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95) / 95.0f);
+    // (2.2.0) the app's own chain: the kernels are Upscale choices of their own; the DoF
+    // and FXAA run on the same path whatever the scaler. The kernel numbers: 1 sharp,
+    // 2 nearest, 3 catmull, 4 mmpx, 5 xbrz, 6 anime4k (0: fsr1's EASU, as before).
+    int kernel = 0;
+    if (upscale == "sharp") kernel = 1;
+    else if (upscale == "nearest") kernel = 2;
+    else if (upscale == "catmull") kernel = 3;
+    else if (upscale == "mmpx") kernel = 4;
+    else if (upscale == "xbrz") kernel = 5;
+    else if (upscale == "anime4k") kernel = 6;
+    fsr1_picture_chain(std::clamp(app_setting_int("Graphics", "DofStrength", 0), 0, 100) / 100.0f,
+                       std::clamp(app_setting_int("Graphics", "DofFocus", 0), -100, 100) / 100.0f,
+                       ps1 ? 0 : kernel, app_setting_bool("Graphics", "Fxaa", false), nullptr, 0);
     topfx_set();  // (1.1: [Graphics] Upscale = sgsr1. 1.1.9: the tuned bloom is gone - the SGSR mode alone)
 }
 
@@ -1609,6 +1623,12 @@ int main(int argc, char* argv[]) {
             int nb = 0;
             for (int k = 0; k < Port::Hooks::HUD_PART_COUNT; ++k)
                 if (game.hud[k].shown == 1) std::memcpy(boxes[nb++].r, game.hud[k].rect, sizeof boxes[0].r);
+            // (2.2.0) the same parts, every frame, for the DoF's hold-out list
+            { float dof_boxes[Port::Hooks::HUD_PART_COUNT * 4]; int dn = 0;
+              for (int k = 0; k < Port::Hooks::HUD_PART_COUNT; ++k)
+                  if (game.hud[k].shown == 1) std::memcpy(dof_boxes + (dn++) * 4, game.hud[k].rect, sizeof(float) * 4);
+              extern void fsr1_dof_boxes(const float*, int);
+              fsr1_dof_boxes(dof_boxes, dn); }
             int follow = 0;
             SDL_Texture* made = frame_gen_make(renderer, top_view, present_pacing_cadence(), boxes, nb, skip, &follow);
             if (made != nullptr) {
