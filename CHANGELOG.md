@@ -2,6 +2,17 @@
 
 [Español más abajo](#español)
 
+## 2.4.0
+
+The "focus on what currently is available and can be better" round: the rows that promised and never delivered are gone, and the two that stayed were made to work.
+
+- **FSR 1: removed.** Its two passes (EASU + RCAS) never drew one pixel at your settings - the same dead-chain gate that silenced the depth of field and FXAA - so the row promised what never ran. The Upscale filter row is now: Smooth, SGSR 1, Sharp bilinear. A saved "fsr1" reads as Smooth.
+- **Frame generation: removed whole** - the app's own (the made-picture engine) and the add-in slot (liblsfg.so), rows and all. The game's pictures are shown as they come; the FPS limiter and the refresh-rate picker stay.
+- **Ray tracing: the row that refused is gone too**, at your own rule - "if ray tracing is not possible don't do it". The reason it refused (the renderer hands no depth buffer to the picture side) is still true, and it is now said in the Game clarity help instead of on a row of its own.
+- **Colour grade HD: removed** ("barely changes anything" - a 0.42 luma S-curve is a whisper by design; the whisper read as nothing). The depth people want from a grade is in Game clarity now.
+- **Game clarity: rebuilt on RTShade's look** (the free ray-tracing ReShade presets you sent - github.com/DHYCIX/RTShade). Honest words: RTShade's core - RTGI bounce light and AO contact shadows - reads the game's depth buffer, which this renderer never exposes, so no ray tracing is claimed here. What its look does WITHOUT depth, in the colour pass the screen already runs: bounce light (lights warmed, shadows cooled), crease depth (a wide two-ring unsharp - the 2.3.0 one-tap ring at the picture's own 240p was erased by the upscale, so "doesn't do shit" was the literal truth), and vibrance. It sticks, and it is visible.
+- **THE DAMAGE NUMBERS BUG, found and fixed**: the size, colour and style rows all said "applies at once" - but they only wrote the menu's draft, the numbers read the settings file (every half second), and the file was written only at Save. So changing the size changed nothing mid-menu - "locked", exactly as you said - and closing without Save lost it. All three rows now write their key at the moment you change it. (The damage-driven size scale itself works: 0.9x for a poke, 1.9x for a Wyvern's Fire, and the pop/crit/marks animations all play - they were only ever invisible behind the row that never applied.)
+
 ## 2.3.0
 
 The round your reports asked for: the rows that did nothing are gone or fixed, and the ones that stayed were made to actually work - the code agreed with every report.
@@ -33,6 +44,17 @@ The ReShade layer is gone entirely, at your word, replaced by the app's own pict
 - **HDR is gone** (the PC-side rows and keys), as you asked - useless on this app's window.
 - **Ray tracing: refused honestly, not faked.** It needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the picture side - a screen-space reflection would be built on a depth it cannot read. The row says exactly that, and points at what IS real: the engine's own lighting, the app's own DoF, the clarity.
 - **Better for Mali**: the DoF blurs at half size, the clarity rides a pass that already runs, the kernels are one pass each - and off is zero draws, always.
+
+## Espanol (2.4.0)
+
+La ronda de "enfoquemonos en lo que ya esta disponible y puede mejorar": las filas que prometian y nunca cumplieron se fueron, y las dos que se quedaron fueron hechas funcionar.
+
+- **FSR 1: quitado.** Sus dos pasadas (EASU + RCAS) nunca dibujaron un pixel con tus ajustes - la misma compuerta de la cadena muerta que silencio el desenfoque y el FXAA - asi que la fila prometia lo que nunca corrio. La fila de filtro de escalado ahora es: Suave, SGSR 1, Bilineal nitido. Un "fsr1" guardado se lee como Suave.
+- **Generacion de cuadros: quitada entera** - la propia de la app (el motor de cuadros hechos) y el slot del complemento (liblsfg.so), filas y todo. Las imagenes del juego se muestran como vienen; el limitador de FPS y el selector de tasa de refresco se quedan.
+- **Ray tracing: la fila que se negaba tambien se fue**, por tu propia regla - "si el ray tracing no es posible, no lo hagas". La razon de su negativa (el renderizador no entrega el buffer de profundidad al lado de la imagen) sigue siendo verdad, y ahora se dice en la ayuda de la Claridad del juego en vez de en una fila propia.
+- **Etalonaje HD: quitado** ("apenas cambia algo" - una curva S de 0.42 en la luma es un susurro a proposito; el susurro se leyo como nada). La profundidad que se quiere de un etalonaje esta en la Claridad del juego ahora.
+- **Claridad del juego: reconstruida sobre el aspecto de RTShade** (los presets gratis de ray tracing para ReShade que enviaste - github.com/DHYCIX/RTShade). Palabras honestas: el nucleo de RTShade - la luz rebotada RTGI y las sombras de contacto AO - lee el buffer de profundidad del juego, que este renderizador nunca expone, asi que aqui no se promete ray tracing. Lo que su aspecto hace SIN profundidad, en la pasada de color que la pantalla ya corre: luz rebotada (las luces calientes, las sombras frias), profundidad de pliegues (un enfoque ancho de dos anillos - el anillo de un texel de 2.3.0 al 240p propio de la imagen lo borraba el escalado, asi que el "no hace nada" era la verdad literal) y vibracion. Se queda, y se ve.
+- **EL BUG DE LOS NUMEROS DE DANO, encontrado y arreglado**: las filas de tamano, color y estilo decian "se aplica al momento" - pero solo escribian el borrador del menu, los numeros leen el archivo de ajustes (cada medio segundo), y el archivo solo se escribia al Guardar. Cambiar el tamano no cambiaba nada en el menu - "bloqueado", tal como dijiste - y cerrar sin Guardar lo perdia. Las tres filas escriben su clave en el momento de cambiarla. (La escala por dano en si funciona: 0.9x para un golpe leve, 1.9x para un Fuego de Wyvern, y las animaciones de salto/critico/marcas se reproducen - solo eran invisibles detras de la fila que nunca se aplicaba.)
 
 ## Espanol (2.3.0)
 

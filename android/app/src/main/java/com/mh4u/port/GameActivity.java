@@ -569,15 +569,8 @@ public class GameActivity extends SDLActivity {
         if (activity instanceof GameActivity) activity.runOnUiThread(((GameActivity) activity)::pickRefreshRate);
     }
 
-    private static volatile boolean frameGen;  // ([Graphics] FrameGen: the refresh rate at twice the limit, pickRefreshRate)
-
-    /** [Graphics] FrameGen se prendió o se apagó (android_main.cpp, settings_panel.cpp): la pantalla elige de nuevo su tasa de refresco. */
-    public static void setFrameGen(boolean on) {
-        if (frameGen == on) return;
-        frameGen = on;
-        SDLActivity activity = mSingleton;
-        if (activity instanceof GameActivity) activity.runOnUiThread(((GameActivity) activity)::pickRefreshRate);
-    }
+    // (2.4.0) setFrameGen is gone with frame generation itself (android_main.cpp); pickRefreshRate
+    // follows the FPS cap alone, as it always did before it.
 
     // (1.0.1) The screen's refresh rate as it changes, the system's own switches too (a Galaxy S25 Ultra's panel went
     // 60 -> 120 -> 60 Hz by itself 3 minutes into a 30 FPS run with frame generation): an event in log.txt, with the rate
@@ -626,26 +619,21 @@ public class GameActivity extends SDLActivity {
         try {
             Display display = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
             if (display == null) return;
-            Display.Mode current = display.getMode(), best = null, fastest = current, doubled = null;
+            Display.Mode current = display.getMode(), best = null, fastest = current;
             float want = frameCap > 0 ? Math.max(frameCap, 60) - .5f : Float.MAX_VALUE;
-            float twice = frameGen && frameCap > 0 ? 2 * frameCap - .5f : Float.MAX_VALUE;  // (FrameGen off: never)
             for (Display.Mode m : display.getSupportedModes()) {
                 if (m.getPhysicalWidth() != current.getPhysicalWidth() || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
                 if (m.getRefreshRate() > fastest.getRefreshRate()) fastest = m;
                 if (m.getRefreshRate() >= want && (best == null || m.getRefreshRate() < best.getRefreshRate())) best = m;
-                if (m.getRefreshRate() >= twice && (doubled == null || m.getRefreshRate() < doubled.getRefreshRate())) doubled = m;
             }
             if (best == null) best = fastest;
-            if (doubled != null) best = doubled;
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.preferredDisplayModeId = best.getModeId();
             lp.preferredRefreshRate = best.getRefreshRate();
             getWindow().setAttributes(lp);
             rateAsked = best.getRefreshRate();
-            String fg = !frameGen || frameCap <= 0 ? "" : doubled != null ? ", frame generation: twice the limit or more"
-                                                                          : ", frame generation: no rate twice the limit";
             Diag.event("display mode " + best.getPhysicalWidth() + "x" + best.getPhysicalHeight() + " @ " + best.getRefreshRate() + " Hz"
-                       + (fg.isEmpty() ? "" : " (the FPS limit " + frameCap + fg + ")"));
+                       + (frameCap > 0 ? " (the FPS limit " + frameCap + ")" : ""));
         } catch (Exception e) {
             Log.w(TAG, "refresh rate: " + e);
         }

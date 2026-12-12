@@ -121,7 +121,6 @@ bool g_target_programs_tried = false;
 ColourAdjust g_colour{};
 bool g_colour_on = false;
 ColourMatrix g_colour_matrix{};
-float g_grade = 0.0f;  // ([Graphics] ColourGrade: 0 off, 1 hd; kFilterCode's u_grade)
 float g_glow = 0.0f;   // (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, kFilterCode's u_glow:
                        // 0 off, else the glow's strength (1.0 the default when the game's Bloom row is on)
 TargetProgram g_filter_target_programs[2];  // (the render target's, with the filter: made the first time it is on)
@@ -216,8 +215,7 @@ void main() {
 }
 )";
 // The filter in a fragment shader (GLSL ES 1.00): three rows and the gamma (colour_filter.h ColourMatrix), and the
-// colour grade ([Graphics] ColourGrade: 0 off, 1 hd, in u_grade): (1.3.2) ONE grade, HD - the player's word
-// on the old list: "it is just extra colors we don't want that, we want a more hd look". The five grades
+// (2.4.0) the colour grade uniform is gone with the HD grade row. The five grades
 // before it (aces, vibrant, punch, realism, hdr) were five ways of shifting colour: ACES bleaches the
 // saturation and warms the mids, vibrant/punch pump chroma (a colour cast by another name), realism pales
 // the dyes, hdr lifts exposure. HD is none of that: a luma-only S-curve (the contrast of a modern panel -
@@ -226,7 +224,6 @@ void main() {
 // The old names still parse (GradeOf below maps them to hd) so nobody's saved ini breaks.
 constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
-uniform float u_grade;
 uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
 uniform float u_clarity;    // (2.2.0) the game clarity: the unsharp push, 0 off
 // (2.1.0) u_tex is NOT declared here: every compose site's outer template declares it
@@ -263,46 +260,56 @@ vec3 Filter(vec3 c, vec2 glow_at) {
         r = clamp(r + glow * (u_glow * 0.072 / wsum), 0.0, 1.0);
     }
     if (u_clarity > 0.001) {
-        // (2.3.0) GAME CLARITY, the owner's look: "a shader similar to HDR - more
-        // vibrant and realistic, the waters and the rest clearer". Two parts, both in
-        // the colour's own pass (no pass of its own - the Mali rule; the four taps
-        // below are the SAME taps the glow reads above when it runs, so clarity alone
-        // costs four taps of a texture already bound):
-        //   1. VIBRANCE: saturation pushed hardest where colour is WEAKEST and least
-        //      where it is already strong (no clip, no plastic skin), the luma held
-        //      so nothing dims or brightens - the "more vibrant" the owner asked for.
-        //   2. LOCAL CONTRAST, at a strength you can SEE this time (the 2.2.0 push was
-        //      a x2.5 nudge nobody ever found): the pixel against its four neighbours,
-        //      the far ones sharpened harder (a soft unsharp mask), luma only, the
-        //      colour carried - textures, water sparkle and edges stand out. The old
-        //      bug the owner called out ("doesn't work / doesn't stick") had two
-        //      halves: this strength, and the start never applying the row at all
-        //      (android_main now does).
+        // (2.4.0) GAME CLARITY, rebuilt on RTShade's look (github.com/DHYCIX/RTShade -
+        // free ray-tracing ReShade presets). The honest split: RTShade's core is RTGI
+        // bounce light and AO contact shadows, and BOTH read the depth buffer, which
+        // this renderer never hands the picture side - so no ray tracing is claimed and
+        // none is faked (the owner's own rule: "if ray tracing is not possible don't do
+        // it"). What its look does WITHOUT depth, all in the colour's own pass (no new
+        // pass - the Mali rule), is here:
+        //   1. BOUNCE LIGHT (RTGI's visible signature): the lights warmed, the shadows
+        //      cooled, gently, by luma - the warm/cool split every GI picture shows.
+        //   2. CREASE DEPTH (the AO half depth can give): a WIDE unsharp - two rings,
+        //      +/-1 and +/-3 texels, 8 taps - because the 2.3.0 one-tap ring at the
+        //      picture's own 240p was a hair the upscale erased (the owner's "game
+        //      clarity doesn't do shit" was the truth: at that radius nothing could).
+        //      The wide ring reads as creases and folds darkening, near AO on a flat
+        //      picture.
+        //   3. VIBRANCE: saturation pushed hardest where weakest (no clip, no plastic
+        //      skin), kept from 2.3.0.
+        // It sticks (applied at the app's start since 2.3.0) and it is VISIBLE (the
+        // rings are 3x wider, the bounce splits warm/cool, the strength x9).
         vec3 n1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x, 0.0)).rgb;
         vec3 n2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x, 0.0)).rgb;
         vec3 n3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y)).rgb;
         vec3 n4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y)).rgb;
-        vec3 mean = (n1 + n2 + n3 + n4) * 0.25;
-        // 1. vibrance: the saturation's distance from its own luma, pushed where low
+        // the WIDE ring (+/-3 texels): the crease depth the upscale leaves visible
+        vec3 w1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x * 3.0, 0.0)).rgb;
+        vec3 w2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x * 3.0, 0.0)).rgb;
+        vec3 w3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y * 3.0)).rgb;
+        vec3 w4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y * 3.0)).rgb;
+        vec3 near_mean = (n1 + n2 + n3 + n4) * 0.25;
+        vec3 wide_mean = (w1 + w2 + w3 + w4) * 0.25;
         float l0 = dot(r, vec3(0.2126, 0.7152, 0.0722));
-        float sat = length(r.rgb - vec3(l0));
-        float boost = u_clarity * (1.0 - clamp(sat * 1.4, 0.0, 1.0));  // weak colour gains most
-        vec3 vib = mix(vec3(l0), r, 1.0 + boost * 0.9);
-        // 2. local contrast: the luma against its neighbours, an unsharp push
-        float lm = dot(mean, vec3(0.2126, 0.7152, 0.0722));
-        float push = clamp((l0 - lm) * u_clarity * 7.0, -0.30, 0.30);
-        vib += vec3(push) * (0.35 + 0.65 * clamp(vib, 0.0, 1.0));   // (shadows sharpen less)
+        // 1. bounce light: warm in the light, cool in the shade, by luma
+        float warmth = u_clarity * 0.10 * (l0 - 0.5);
+        vec3 bounce = r + vec3(warmth, warmth * 0.6, -warmth * 0.8);
+        // 2. crease depth: the pixel against BOTH rings (the near ring for edge, the
+        //    wide one for fold), luma only, shadow-weighted
+        float ln = dot(near_mean, vec3(0.2126, 0.7152, 0.0722));
+        float lw = dot(wide_mean, vec3(0.2126, 0.7152, 0.0722));
+        float crease = (l0 - ln) * 0.6 + (l0 - lw) * 0.4;
+        float push = clamp(crease * u_clarity * 9.0, -0.32, 0.32);
+        bounce += vec3(push) * (0.35 + 0.65 * clamp(bounce, 0.0, 1.0));
+        // 3. vibrance: the saturation's distance from its own luma, pushed where low
+        float sat = length(bounce.rgb - vec3(dot(bounce, vec3(0.2126, 0.7152, 0.0722))));
+        float boost = u_clarity * (1.0 - clamp(sat * 1.4, 0.0, 1.0));
+        float lb = dot(bounce, vec3(0.2126, 0.7152, 0.0722));
+        vec3 vib = mix(vec3(lb), bounce, 1.0 + boost * 0.9);
         r = clamp(vib, 0.0, 1.0);
     }
-    if (u_grade > 0.5) {
-        // hd: a luma-only S-curve, the colour carried round the new luma so nothing shifts hue or chroma.
-        // mix(0.42) is the whole strength: enough to read as depth (a modern panel's look), gentle enough
-        // that no shadow crushes and no highlight clips that the game did not clip itself.
-        float l = dot(r, vec3(0.2126, 0.7152, 0.0722));
-        float s = l * l * (3.0 - 2.0 * l);          // the smoothstep S
-        float nl = mix(l, s, 0.42);
-        r = l > 0.0001 ? r * (nl / l) : r;          // the colour rides the luma's own ratio
-    }
+    // (2.4.0) the HD grade's block is gone with its row ("barely changes anything -
+    // kill that too"); the depth people want from a grade lives in u_clarity now.
     return r;
 }
 )";
@@ -660,17 +667,15 @@ void SetFilterUniforms(GLint f0, GLint f1, GLint f2, GLint fg) {
     glUniform4fv(f1, 1, g_colour_matrix.row[1]);
     glUniform4fv(f2, 1, g_colour_matrix.row[2]);
     glUniform1f(fg, g_colour_matrix.gamma);
-    // ([Graphics] ColourGrade) the filter's programs have u_grade; the others do not (-1, nothing set). A few calls a
+    // (2.4.0) u_grade is gone with the HD grade; the glow's uniform stays. A few calls a
     // frame: the location looked up once per program, cached
-    static GLint prog = 0, grade = -1, glow = -1;
+    static GLint prog = 0, glow = -1;
     GLint cur = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
     if (cur != prog) {
         prog = cur;
-        grade = prog != 0 ? glGetUniformLocation(prog, "u_grade") : -1;
         glow = prog != 0 ? glGetUniformLocation(prog, "u_glow") : -1;  // (1.3.2 the glow's strength)
     }
-    if (grade >= 0) glUniform1f(grade, g_grade);
     if (glow >= 0) glUniform1f(glow, g_glow);
 }
 
@@ -1814,32 +1819,13 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
     g_ps1_mode = mode;
 }
 
-// The grade a name says ([Graphics] ColourGrade = off|hd, as kFilterCode's u_grade numbers it; 1.3.2: the
-// five colour-shifting grades are one HD grade - every old name maps to it, so a saved ini just turns HD on)
-static float GradeOf(const char* grade) {
-    return strcasecmp(grade, "off") ? 1.0f : 0.0f;
-}
-
-void shared_screens_set_colour(const ColourAdjust& colour, const char* grade) {
-    // ([Graphics] ColourGrade: off, aces, vibrant, punch, realism, hdr) the grade rides the colour filter's programs, so
-    // it shows on every screen draw; on its own (the matrix neutral) it turns the filter's variant on with the rows
-    // neutral. (1.2.4) `grade`: the settings panel passes its draft's row while the panel is open - the row applies at
-    // once, as its help always said, not at Save; nullptr (or the PC's call): the saved one, read as before.
-    float want = -1.0f;
-    if (grade != nullptr) {
-        want = GradeOf(grade);
-    } else {
-        want = GradeOf(app_setting("Graphics", "ColourGrade", "off").c_str());
-    }
-    if (!std::memcmp(&colour, &g_colour, sizeof colour) && want == g_grade) return;
-    if (want != g_grade) {
-        g_grade = want;
-        std::fprintf(stderr, "[Info] App: the colour grade %s\n", want > 0.5f ? "hd (luma contrast only, no colour shift)" : "off");
-    }
+void shared_screens_set_colour(const ColourAdjust& colour) {
+    // (2.4.0) the HD grade is gone with its row ("barely changes anything - kill that
+    // too"); the colour rows ride the colour filter's programs as before, and the glow
+    // still turns the filter's programs on (a glow with a neutral matrix needs them).
+    if (!std::memcmp(&colour, &g_colour, sizeof colour)) return;
     g_colour = colour;
-    // (1.3.2) the glow turns the filter's programs on too: a glow with a neutral colour matrix and no grade
-    // still needs them (the rows stay neutral - only the glow's taps do anything)
-    g_colour_on = !colour_neutral(&colour) || g_grade > 0.5f || g_glow > 0.001f;
+    g_colour_on = !colour_neutral(&colour) || g_glow > 0.001f;
     if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
 }
 

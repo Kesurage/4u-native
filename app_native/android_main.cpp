@@ -56,9 +56,8 @@
 #include "diag.h"
 #include "display_vsync.h"
 #include "first_run.h"
-#include "frame_gen.h"
+// (2.4.0) frame generation removed at the owner's word ("the new game gen does not work - remove it")
 #include "fsr1.h"
-#include "lsfg.h"   // (2.3.0) the frame-generation add-in's user folder
 #include "game_options.h"
 #include "gpu_driver.h"
 #include "perf_hint.h"
@@ -582,14 +581,12 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    const std::string upscale = app_setting("Graphics", "Upscale", "fsr1");
-    fsr1_set(strcasecmp(upscale.c_str(), "fsr1") == 0 && !ps1,
-             std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95) / 95.0f);
-    // (2.3.0) the app's own chain at the start: the kernel (sharp bilinear, the one
-    // left) and FXAA. The DoF is gone with its rows; the five pixel-art kernels are
-    // gone with theirs. THE CLARITY STARTUP BUG, fixed here: the row was never applied
-    // at the start - only the panel's own call did - so every start of the app began
-    // with clarity 0 and the player's "it doesn't stick".
+    // (2.4.0) FSR 1 is gone; a saved "fsr1" here reads as Smooth (the row is gone with
+    // it - the settings' own map sends every removed value to the honest default).
+    const std::string upscale = app_setting("Graphics", "Upscale", "smooth");
+    // The chain at the start: the kernel (sharp bilinear, the one left) and FXAA - and
+    // THE CLARITY STARTUP FIX (2.3.0), kept: the row is applied at the start, or every
+    // start began with it 0 ("it doesn't stick").
     { int kernel = 0;
       if (!ps1 && upscale == "sharp") kernel = 1;
       fsr1_picture_chain(kernel, app_setting_bool("Graphics", "Fxaa", false)); }
@@ -641,10 +638,6 @@ int main(int argc, char* argv[]) {
     const std::string game = launch.count("game") ? launch["game"] : ext + "/game";
     const std::string code_src = launch.count("code") ? launch["code"] : ext + "/libmh4u_code_native.so";
     const std::string user = launch.count("user") ? launch["user"] : ext + "/user";
-    // (2.3.0) the frame-generation add-in reads its library from the game's user
-    // folder (the one launch.txt names here): told before the first try, so the row
-    // can load what the player drops in it.
-    lsfg_set_user_folder(user.c_str());
     // Settings -> Save folder: the folder that holds the save's sdmc/ (the runtime opens no save there, and makes no new
     // one, while it can't be reached; SaveFolderActivity's start gate says so before the game starts). Only with the
     // app's own user folder, the one the entry's launch.txt always names: a test run's launch.txt names a user folder of
@@ -820,8 +813,6 @@ int main(int argc, char* argv[]) {
         // and the game ran at half what it could. The panel itself stays where the system put it (120 Hz on
         // this phone) - the vote is only SurfaceFlinger's hint, not the mode - so this changes nothing but
         // the vote's honesty.
-        const bool frame_gen = app_setting_bool("Graphics", "FrameGen", false);
-        (void)frame_gen;
         const float vote = fps > 0 ? fps : 30;
         display_set_frame_rate(window, vote);
     }
@@ -850,10 +841,7 @@ int main(int argc, char* argv[]) {
         g_publish_event = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         if (g_publish_event >= 0) SDL_AddEventWatch(WakeMainLoop, nullptr);
         Logf("screens: %s", g_want_shared ? "straight from the renderer's buffers" : "pixels read back and uploaded");
-        const bool frame_gen = app_setting_bool("Graphics", "FrameGen", false);
-        frame_gen_set_enabled(frame_gen);  // ([Graphics] FrameGen: frame_gen.h)
-        // (and the screen's refresh rate picked again: twice the FPS limit or more with it on, where the screen has one)
-        CallActivity("setFrameGen", "(Z)V", static_cast<int>(frame_gen));  // (a boolean goes as an int)
+        // (2.4.0) frame generation's enable is gone with it ([Graphics] FrameGen read as off)
         std::fprintf(stderr, "[Info] App: screens: %s\n",
                      g_want_shared ? "straight from the renderer's buffers" : "pixels read back and uploaded");
     }
@@ -1324,7 +1312,6 @@ int main(int argc, char* argv[]) {
                 // the GL context was lost: every texture of the screens is made again from the next picture
                 shared_screens_reset(views, 2);
                 second_screen_reset();
-                frame_gen_reset();
                 fsr1_reset();
                 topfx_reset();
                 shown_sequence = 0;
@@ -1609,65 +1596,9 @@ int main(int argc, char* argv[]) {
             last_present_ms = now;
             new_picture = false;
         }
-        // FRAMEGEN: ([Graphics] FrameGen, frame_gen.h) a new top picture at half the display's rate or less: the picture
-        // made between the last one and it is presented first, with the touch screen, the controls and the menus over it
-        // as over the game's own; the game's follows the vsyncs frame_gen says. With the setting off nothing here runs.
-        bool made_shown = false;
-        if (new_frame && frame_gen_enabled()) {
-            const Port::Hooks::GameState game = Port::Hooks::CurrentGameState();
-            const char* skip = ui_settings_open() || touch_editor_holds() ? "the settings or the layout editor are open"
-                               : game.front_end == 1                       ? frame_gen_title_skip()
-                               : game.menu == 1                            ? "a menu or a window of the game's"
-                               : !problem.empty()                          ? "a message on the screen"
-                                                                           : nullptr;
-            FrameGenBox boxes[Port::Hooks::HUD_PART_COUNT];
-            int nb = 0;
-            for (int k = 0; k < Port::Hooks::HUD_PART_COUNT; ++k)
-                if (game.hud[k].shown == 1) std::memcpy(boxes[nb++].r, game.hud[k].rect, sizeof boxes[0].r);
-            // (2.3.0) the DoF's per-frame HUD-boxes block is gone with the DoF itself
-            int follow = 0;
-            SDL_Texture* made = frame_gen_make(renderer, top_view, present_pacing_cadence(), boxes, nb, skip, &follow);
-            if (made != nullptr) {
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-                SDL_RenderClear(renderer);
-                SDL_FRect top = layout.top;
-                if (top.y < 0.5f) {  // (as the game's picture below: one 3DS row taller, that row above the window)
-                    const float row = top.h / 240.0f * 2;
-                    top.y -= row;
-                    top.h += row;
-                }
-                {  // (drawn as a screen SDL would draw: whatever shared_screens puts on the game's screens goes on it too)
-                    SharedScreenView made_view;
-                    float fw = 0, fh = 0;
-                    SDL_GetTextureSize(made, &fw, &fh);
-                    made_view.texture = made;
-                    made_view.top = true;
-                    made_view.source = SDL_FRect{0, 0, fw, fh};
-                    made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
-                    if (!fsr1_draw(renderer, made_view, top, win_w, win_h) &&
-                        !topfx_draw(renderer, made_view, top, win_w, win_h))  // (1.1.9: SGSR 1's path alone - the tuned bloom is gone)
-                        shared_screens_draw(made_view, top, win_w, win_h);
-                }
-                if (layout.bottom_shown) {
-                    if (town_large) {
-                        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-                        SDL_SetRenderDrawColor(renderer, 0, 0, 0, static_cast<u8>(160 * std::clamp(town_alpha, 0.0f, 1.0f)));
-                        SDL_RenderFillRect(renderer, nullptr);
-                    }
-                    shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
-                }
-                if (g_items_picture.load(std::memory_order_relaxed))  // (1.0.1.1: the quick items' piece)
-                    quick_items_draw(bottom_view, win_w, win_h, display.opacity);
-                static const bool no_ui_made = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
-                if (!no_ui_made) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
-                send_input();
-                present_pacing_before_present(true, perfstats_fps_cap());
-                SDL_RenderPresent(renderer);
-                frame_gen_presented();
-                present_pacing_follow(follow);
-                made_shown = true;
-            }
-        }
+        // (2.4.0) THE MADE-FRAME BLOCK, REMOVED at the owner's word ("the new game gen does not
+        // work - remove it"). Frame generation - the app's own (frame_gen.cpp, 976 lines) and the
+        // add-in slot - is gone whole in 2.4.0; the game's pictures are shown as they come.
         shared_screens_frame_begin();
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -1704,8 +1635,7 @@ int main(int argc, char* argv[]) {
         }
         // MH4U_DEBUG_NO_UI=1 (a measurement aid): the screens alone, without the touch controls and the menus
         static const bool no_ui = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
-        if (!no_ui && made_shown) ui_redraw();  // (FRAMEGEN: the same controls as over the made picture just presented)
-        else if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+        if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
         send_input();  // (the touch controls' input of this frame now: the present may wait for a buffer)
         // A test run (launch.txt's args with a scripted input) ignores the controls: say so on the screen, or a player who
         // picks the phone up thinks the game is broken

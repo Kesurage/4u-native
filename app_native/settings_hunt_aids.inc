@@ -40,7 +40,15 @@ void hunt_aids_rows(std::vector<Row>& r) {
     add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
                index_of(SIZE_KEYS, 3, s.draft.number_size),
                {en_es("Small", "Chico"), en_es("Medium", "Mediano"), en_es("Large", "Grande")},
-               [](int v) { s.draft.number_size = SIZE_KEYS[v]; }, "DamageNumberSize", s.draft.number_size);
+               [](int v) { s.draft.number_size = SIZE_KEYS[v];
+                           // (2.4.0) THE SIZE BUG, FIXED: the row's help said "applies at
+                           // once" but the draft was all it wrote - the draw reads the
+                           // FILE (every 500 ms), and the file was written only at Save.
+                           // The row changed nothing until Save, and a close without Save
+                           // lost it: the owner's "the numbers don't change size, they
+                           // are just locked". The key is written HERE now.
+                           app_setting_set("Graphics", "DamageNumberSize", SIZE_KEYS[v]); },
+               "DamageNumberSize", s.draft.number_size);
     r.back().help = en_es("How big the damage numbers are on the top screen. It applies at once.",
                           "Qué tan grandes se ven los números de daño en la pantalla de arriba. Se aplica al momento.");
     if (!mh4sd) {
@@ -48,7 +56,9 @@ void hunt_aids_rows(std::vector<Row>& r) {
                    index_of(COLOUR_KEYS, 5, s.draft.number_colour),
                    {en_es("White", "Blanco"), en_es("Yellow", "Amarillo"), en_es("Red", "Rojo"), en_es("Light blue", "Celeste"),
                     en_es("Green", "Verde")},
-                   [](int v) { s.draft.number_colour = COLOUR_KEYS[v]; }, "DamageNumberColour", s.draft.number_colour);
+                   [](int v) { s.draft.number_colour = COLOUR_KEYS[v];
+                           app_setting_set("Graphics", "DamageNumberColour", COLOUR_KEYS[v]); },  // (2.4.0 live, as the help says)
+                   "DamageNumberColour", s.draft.number_colour);
         r.back().help = en_es("The damage numbers' colour, always with a dark outline so they read on any ground. It applies "
                               "at once.",
                               "El color de los números de daño, siempre con un borde oscuro para que se lean sobre cualquier "
@@ -59,7 +69,14 @@ void hunt_aids_rows(std::vector<Row>& r) {
                mh4sd ? 4 : index_of(STYLE_KEYS, 5, s.draft.number_style),
                {en_es("Classic", "Clásico"), en_es("Outlined", "Con contorno"), en_es("Compact", "Compacto"),
                 en_es("Burst", "Ráfaga"), "MH4U system damage (mh4sd)"},
-               [](int v) { s.draft.number_style = STYLE_KEYS[v]; }, "DamageNumberStyle", mh4sd ? "mh4sd" : s.draft.number_style);
+               [](int v) { s.draft.number_style = STYLE_KEYS[v];
+                            // (2.4.0) live, as the help always said: the style drives the
+                            // ANIMATIONS (the pop, the marks, the wireframe look) and the
+                            // draw reads the file every 500 ms. The Burst sum is a game
+                            // side (mh4n) - fed the same call Save used, now.
+                            app_setting_set("Graphics", "DamageNumberStyle", STYLE_KEYS[v]);
+                            game_option_set("damage_number_burst", STYLE_KEYS[v] == "burst" ? "on" : "off"); },
+                "DamageNumberStyle", mh4sd ? "mh4sd" : s.draft.number_style);
     r.back().help = en_es(
         "How the damage numbers look. It applies at once. Classic: as they came, rising and fading. Outlined: a thicker "
         "outline, and each number pops in. Compact: smaller and shorter. Burst: a run of hits on one monster adds up "

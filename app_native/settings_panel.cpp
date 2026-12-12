@@ -24,7 +24,6 @@
 // Nothing changes until Save; leaving with something unsaved asks first. Text is typed on the menu's own keyboard (a
 // view of keys in its style, which a controller works too), on a physical keyboard, or on the phone's if asked for.
 #include "display_vsync.h"
-#include "lsfg.h"   // (2.2.0) the frame generation add-in slot
 #include "settings_panel.h"
 #include "topfx.h"  // topfx_set: the scalers re-read their rows live
 
@@ -59,7 +58,6 @@
 #include "content.h"
 #include "controls.h"
 #include "first_run.h"
-#include "frame_gen.h"
 #include "fsr1.h"
 #include "game_options.h"
 #include "gpu_driver.h"
@@ -209,7 +207,6 @@ struct Draft {
     // (2.3.0) DofStrength / DofFocus gone with the DoF itself ("it does nothing" - and it never could)
     bool fxaa = false;                      // (2.2.0) [Graphics] Fxaa: the app's own anti-aliasing pass
     int clarity = 0;   // (2.2.0) [Graphics] Clarity
-    int frame_gen_mult = 0;   // (2.2.0) [Graphics] FrameGenMult: the add-in's multiplier
     std::string hud_size;  // (1.0.2: mh4u.ini hud_size, the HUD's size in percent, 60 to 100)
     std::string kick, target, skip, skip_end, skip_end_hold;
     std::string gather_all;  // (Gameplay, Gathering: a gather gives all the point had left, mh4n gather.cpp, 1.0.1)
@@ -231,8 +228,8 @@ struct Draft {
     std::string bow_aim;             // (1.0.1.1: a bow's shot to the monster as it is let go, mh4n hooks.cpp BowAimStep)
     std::string number_size = "medium", number_colour = "white";  // ([Graphics] DamageNumberSize / DamageNumberColour)
     std::string number_style = "mh4sd";  // ([Graphics] DamageNumberStyle, 1.0.2: hunt_numbers.cpp; mh4sd, 1.3.3: was wilds)
-    std::string upscale = "fsr1";      // ([Graphics] Upscale = smooth|fsr1|sgsr1, 1.1: topfx.h; fsr1 as the G100 patch brings it)
-    std::string colour_grade = "off";   // ([Graphics] ColourGrade = off|hd; 1.3.2: one grade, the old names map to it)
+    std::string upscale = "smooth";    // ([Graphics] Upscale = smooth|sgsr1|sharp; 2.4.0: fsr1 is gone - a saved fsr1 reads as smooth)
+    // (2.4.0) colour_grade gone with the HD grade row ("barely changes anything - kill that too")
     // (1.2.4) the engine's bloom rows are gone (the tone never reached the picture, the drawn-by chain never drew):
     // the Bloom switch alone remains, mh4u.ini's own bloom row
     // mh4u-app.ini (app_settings.h)
@@ -244,12 +241,10 @@ struct Draft {
     bool mipmaps = true;  // [Graphics] Mipmaps: the textures' own smaller levels for what is far (the renderer's, app_live)
     bool rec_audio = false;  // (1.0.2) [Audio] ScreenRecording: the sound through the phone's usual path (android_main.cpp)
     bool hd_half = false;  // Texture packs > Pack texture size: half ([Graphics] HdPackSize = half; MH4N_HD_SCALE, 1.0.1)
-    bool frame_gen = false;  // [Graphics] FrameGen: a made-up picture between each two of the game's (frame_gen.h)
     bool ps1_filter = false;  // (1.0.1.1) [Graphics] Ps1Filter: the PS1 filter (settings_ps1.inc), off as the app comes
     // (1.0.2, S6) [Graphics] Upscale = smooth|fsr1 (fsr1.h: the top screen scaled up by FSR 1 where it is shown larger
     // than its picture; 1.0.3: fsr1 as it comes) and Fsr1Sharpness = 0..100 (%, 80 as it comes)
-    bool fsr1 = true;
-    int fsr1_sharpness = 80;
+    // (2.4.0) fsr1 / fsr1_sharpness gone with the FSR 1 rows ("barely does anything - remove it")
     bool text_outline = false;  // (1.0.2, GU#243) [Graphics] TextOutline: a dark outline round the game's letters (app_live)
     // (1.0.3, 4u-native #55 and #104) [Graphics] Anisotropy = 0 (off) or 2, 4, 8, 16 (the strength, 16 as it comes):
     // the host's anisotropic filtering over the game's textures (app_live_anisotropy)
@@ -967,15 +962,11 @@ Draft load() {
     // (1.3.3) a saved "wilds" is mh4sd's old name (the option renamed): read as mh4sd, so nobody's setting breaks
     d.number_style = app_setting("Graphics", "DamageNumberStyle", "mh4sd");
     if (d.number_style == "wilds") d.number_style = "mh4sd";
-    d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
-    d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
     d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
     d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
-    d.frame_gen_mult = std::clamp(app_setting_int("Graphics", "FrameGenMult", 0), 0, 3);
-    d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
-    d.upscale = app_setting("Graphics", "Upscale", "fsr1");
-    d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
+    d.upscale = app_setting("Graphics", "Upscale", "smooth");
+    if (d.upscale == "fsr1") d.upscale = "smooth";  // (2.4.0: FSR 1 is gone; the honest default)
     d.text_outline = app_setting_bool("Graphics", "TextOutline", false);
     d.fast_top = app_setting_bool("Graphics", "FastTopScreen", false);
 #ifndef __ANDROID__
@@ -1136,24 +1127,7 @@ void frame_cap(float fps) {
 
 // [Graphics] FrameGen on or off to GameActivity.setFrameGen: the screen's refresh rate picked again (twice the FPS limit
 // or more with it on, where the screen has such a rate)
-void frame_gen_to_activity(bool on) {
-#ifndef __ANDROID__
-    (void)on;
-#else
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (!env || !activity) return;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID id = env->GetStaticMethodID(cls, "setFrameGen", "(Z)V");
-    if (id) env->CallStaticVoidMethod(cls, id, static_cast<jboolean>(on ? JNI_TRUE : JNI_FALSE));
-    if (env->ExceptionCheck()) {
-        env->ExceptionDescribe();
-        env->ExceptionClear();
-    }
-    env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
-#endif
-}
+// (2.4.0) frame_gen_to_activity is gone with frame generation itself
 
 void remember_typed(Draft& d, const Draft& before);  // (the lobbies typed and saved: with the Lobby row, further down)
 bool save() {
@@ -1209,13 +1183,9 @@ bool save() {
     if (d.number_colour != o.number_colour) app_setting_set("Graphics", "DamageNumberColour", d.number_colour);
     if (d.number_style != o.number_style) app_setting_set("Graphics", "DamageNumberStyle", d.number_style);
     if (d.upscale != o.upscale) app_setting_set("Graphics", "Upscale", d.upscale);
-    if (d.colour_grade != o.colour_grade) app_setting_set("Graphics", "ColourGrade", d.colour_grade);
-    if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
-    if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
     if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
     if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
-    if (d.frame_gen_mult != o.frame_gen_mult) app_setting_set_int("Graphics", "FrameGenMult", d.frame_gen_mult);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
     if (d.fast_top != o.fast_top) app_setting_set("Graphics", "FastTopScreen", d.fast_top ? "on" : "off");
@@ -1326,7 +1296,6 @@ bool save() {
     if (d.mipmaps != o.mipmaps) app_live_mipmaps(d.mipmaps);
     if (d.ps1_filter != o.ps1_filter || (d.low_end == LOW_END_BRICK) != (o.low_end == LOW_END_BRICK))
         app_live_ps1(d.ps1_filter, d.low_end == LOW_END_BRICK);  // (the renderer's part: the textures and the geometry)
-    if (d.frame_gen != o.frame_gen) frame_gen_set_enabled(d.frame_gen), frame_gen_to_activity(d.frame_gen);
     if (d.text_outline != o.text_outline) app_live_text_outline(d.text_outline);
     if (d.anisotropy != o.anisotropy) app_live_anisotropy(d.anisotropy);
     perfstats_set(d.stats, fps, spanish());
@@ -3826,33 +3795,29 @@ MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 void rows_graphics_35(std::vector<Row>& r) {
     Draft& c = s.draft;
 #ifdef __ANDROID__
-    // (2.3.0) the five pixel-art kernels REMOVED at the owner's word ("remove the other
-    // upscale"), and they were dead by their own wiring anyway: the row that chose one
-    // set FSR 1 OFF, but the draw path they fed only ran with it ON - a loop that made
-    // every one of them a dead choice for everyone. A saved ini holding one of the old
-    // values reads as Smooth now (nobody's setting breaks; nobody sees a dead row).
-    // What stays: Smooth, FSR 1, SGSR 1, and Sharp bilinear (the pixel-break fix).
-    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1", "sharp"};
-    static const char* const UP_NAMES[] = {nullptr, "FSR 1", "SGSR 1", "Sharp bilinear"};
+    // (2.4.0) FSR 1 REMOVED at the owner's word ("the fass or whatever barely does
+    // anything - remove it"): the EASU+RCAS passes never drew one pixel at the settings
+    // the player runs (Upscale smooth, RenderScale 100 - the same dead-chain gate the
+    // 2.3.0 round found under the DoF and FXAA), so its row promised what never ran.
+    // A saved ini holding "fsr1" reads as Smooth now (nobody's setting breaks).
+    // What stays: Smooth, SGSR 1, and Sharp bilinear (the pixel-break fix).
+    static const char* const UP_KEYS[] = {"smooth", "sgsr1", "sharp"};
+    static const char* const UP_NAMES[] = {nullptr, "SGSR 1", "Sharp bilinear"};
     int up = 0;
-    if (c.fsr1) up = 1;
-    else if (!strcasecmp(c.upscale.c_str(), "sgsr1")) up = 2;
-    else if (!strcasecmp(c.upscale.c_str(), "sharp")) up = 3;
+    if (!strcasecmp(c.upscale.c_str(), "sgsr1")) up = 1;
+    else if (!strcasecmp(c.upscale.c_str(), "sharp")) up = 2;
     add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), up,
-               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1", "Sharp bilinear"},
-               [](int v) {
-                   s.draft.fsr1 = v == 1;
-                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 3)];
-               }, "Upscale");
+               {en_es("Smooth", "Suave"), "SGSR 1", "Sharp bilinear"},
+               [](int v) { s.draft.upscale = UP_KEYS[std::clamp(v, 0, 2)]; }, "Upscale");
     r.back().value = up == 0 ? en_es("Smooth", "Suave") : UP_NAMES[up];
     r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution) keep the edges sharp and sharpen the picture. Sharp bilinear (ours) snaps the blend to the picture's texel grid: crisp blocks at a whole 2x/3x, no shimmer - the fix for the pixel break at a lower 3D resolution. The pixel-art kernels (Nearest, Catmull-Rom, MMPX, xBRZ, Anime4K) are gone in 2.3.0, at your word - and they never ran: their row switched the upscaler path off under them. None of the scalers runs at 100 %; the game draws its HUD and text into the same picture, so they are scaled with it.",
                           "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) y SGSR 1 (el Snapdragon Game Super Resolution de Qualcomm) mantienen los bordes nítidos y afilan la imagen. Bilineal nítido (nuestro) ajusta la mezcla a la retícula de texeles de la imagen: bloques nítidos a un 2x/3x entero, sin titileo - la solución del pixel roto a una resolución 3D menor. Los kernels pixel-art (Vecino más cercano, Catmull-Rom, MMPX, xBRZ, Anime4K) se fueron en 2.3.0, a tu palabra - y nunca corrieron: su fila apagaba el camino del escalador debajo de ellos. Ningún escalador corre al 100 %; el juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #else
-    // (the PC: its picture filter of before - Smooth, Sharp pixels, Nearest, pc/settings_pc.inc - and FSR 1 in this one
-    // row, [Graphics] Upscale = smooth, sharp, nearest or fsr1; PcDraft::upscale 3 is FSR 1)
-    add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), c.fsr1 ? 3 : std::clamp(c.pc.upscale, 0, 2),
-               {en_es("Smooth", "Suave"), en_es("Sharp pixels", "Píxeles nítidos"), en_es("Nearest", "Vecino más cercano"), "FSR 1"},
-               [](int v) { s.draft.fsr1 = v == 3, s.draft.pc.upscale = v; }, "Upscale");
+    // (the PC: its picture filter of before - Smooth, Sharp pixels, Nearest, pc/settings_pc.inc; FSR 1 gone in 2.4.0
+    // with the rest of the scaler rows)
+    add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), std::clamp(c.pc.upscale, 0, 2),
+               {en_es("Smooth", "Suave"), en_es("Sharp pixels", "Píxeles nítidos"), en_es("Nearest", "Vecino más cercano")},
+               [](int v) { s.draft.pc.upscale = v; }, "Upscale");
     r.back().help = en_es("How the 3D picture is scaled to the window. Smooth: blended, as the game always looked. Sharp pixels: each of the picture's pixels a crisp square, all the same size (best with a low 3D resolution). Nearest: the nearest pixel, crisp but uneven at some sizes. FSR 1 (AMD FidelityFX Super Resolution 1.0): keeps the edges sharp and sharpens the picture where the window shows it larger than the 3D resolution draws it, a little more work for the GPU; shown at its size or smaller, it is drawn as with Smooth. The PS1 filter and Brick use their own. The game draws its HUD and text into the same picture, so they are scaled with it.",
                           "Cómo se escala la imagen 3D a la ventana. Suave: mezclada, como se vio siempre. Píxeles nítidos: cada píxel de la imagen un cuadrado nítido, todos del mismo tamaño (mejor con una resolución 3D baja). Vecino más cercano: el píxel más cercano, nítido pero desparejo en algunos tamaños. FSR 1 (AMD FidelityFX Super Resolution 1.0): mantiene los bordes nítidos y afila la imagen donde la ventana la muestra más grande de lo que la dibuja la resolución 3D, un poco más de trabajo para la GPU; mostrada a su tamaño o más chica, se dibuja como con Suave. El filtro PS1 y Ladrillo usan el suyo. El juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #endif
@@ -3877,29 +3842,14 @@ void rows_graphics_35(std::vector<Row>& r) {
         "aplica al momento. El renderizador dibuja la cadena del motor a la resolución propia de la "
         "3DS - los búferes del resplandor una escala interna arriba de la de la consola - así que su "
         "costo es una fracción del que era; apagado sigue siendo más nítido y más rápido.");
-    // (1.3.2) the five colour-shifting grades are ONE HD grade: the player's word on them - "it is just
-    // extra colors we don't want that, we want a more hd look". HD touches the luma alone (a modern
-    // panel's contrast); no hue, no saturation, no white point ever moves. A saved ini's old grade name
-    // (aces, vibrant, punch, realism, hdr) turns HD on, so nobody's setting breaks.
-    static const char* const GRADE_KEYS[] = {"off", "hd"};
-    add_choice(r, "grade", en_es("Colour grade", "Etalonaje"),
-               strcasecmp(c.colour_grade.c_str(), "off") && !c.colour_grade.empty() ? 1 : 0,
-               {tr("Off"), en_es("HD", "HD")},
-               [](int v) { s.draft.colour_grade = GRADE_KEYS[v]; }, "ColourGrade");
-    r.back().help = en_es("HD: contrast only - a modern panel's look, the shadows pressed and the highlights held, the colour untouched (no hue shift, no saturation change, no tint). The old grades (ACES, Vibrant, Punch, Realism, HDR) each shifted colour in their own way; this one adds depth and nothing else. It applies at once. Note: the Colour sliders below (Brightness, Contrast, Saturation...) also shift colour - for the plain HD look the game draws, set them to their middle (0).",
-                          "HD: solo contraste - el aspecto de un panel moderno, las sombras apretadas y las luces conservadas, el color sin tocar (sin cambio de tono, ni de saturación, ni tinte). Los etalonajes viejos (ACES, Vibrante, Impacto, Realismo, HDR) cambiaban el color cada uno a su manera; este añade profundidad y nada más. Se aplica al momento. Nota: los deslizadores de color de abajo (Brillo, Contraste, Saturación...) también cambian el color - para el aspecto HD puro que dibuja el juego, ponlos en su punto medio (0).");
-    if (c.fsr1) {
-        // (1.1.4) capped at 95: the player's 100 (the row's old top) is RCAS at its full strength, and the
-        // over-sharpening rings - a bright and a dark line along every wall's edge, their "line shadows"
-        add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 95, 5, "%d%%", "Fsr1Sharpness");
-        r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 95 % the most (100 used to ring - a bright and a dark line along every edge, the \"shadows\" beside the walls). 80 % as it comes.",
-                              "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 95 % lo más (el 100 de antes hacía un halo - una línea clara y una oscura junto a cada borde). 80 % de fábrica.");
-    }
+    // (2.4.0) THE HD GRADE, REMOVED at the owner's word ("color grade hd barely changes
+    // anything - kill that as well"): a 0.42 S-curve on the luma is a whisper by design,
+    // and the whisper read as nothing. The depth people want from a grade now lives in
+    // Game clarity (the RTShade-inspired look); a saved ini's grade key (off, hd, or the
+    // old names aces/vibrant/punch/realism/hdr) is read as off and breaks nothing.
 }
 void reset_graphics_35() {
-    s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness;
-    s.draft.upscale = defaults().upscale;
-    s.draft.colour_grade = defaults().colour_grade;
+    s.draft.upscale = defaults().upscale;   // (2.4.0) fsr1 / fsr1_sharpness / colour_grade gone with their rows
 #ifndef __ANDROID__
     s.draft.pc.upscale = 0;  // (the PC's Smooth)
 #endif
@@ -3969,17 +3919,14 @@ void rows_graphics_picture_10(std::vector<Row>& r) {
     // game's own AA (drawn by the engine); this one smooths what the upscaler leaves.
     add_bool(r, "fxaa", en_es("Smooth edges (FXAA)", "Bordes suaves (FXAA)"), &s.draft.fxaa, "Fxaa");
     add_number(r, "clarity", en_es("Game clarity", "Claridad del juego"), &s.draft.clarity, 0, 100, 5, "%d%%", "Clarity");
-    r.back().help = en_es("The look you asked for, made real: vibrance (the colours pushed hardest where they are weakest - the water, the sky, the grass - without clipping or plastic skin) plus a visible local contrast on edges and textures. It rides the colour pass the screen already runs, so it costs almost nothing, and it STAYS now: the bug that made it 'not stick' was the start of the app never applying the row - fixed in 2.3.0. 0 off, 50 a clear step, 100 the full look.",
-                          "El aspecto que pediste, hecho real: vibracion (los colores empujados mas donde mas flojos estan - el agua, el cielo, la hierba - sin saturar ni pieles plasticas) mas un contraste local visible en bordes y texturas. Va en la pasada de color que la pantalla ya corre, asi que casi no cuesta, y ahora SE QUEDA: el fallo que hacia que 'no se guardara' era que el arranque de la app nunca aplicaba la fila - arreglado en 2.3.0. 0 apagado, 50 un paso claro, 100 el aspecto completo.");
-    {  // (2.2.0) RAY TRACING: the honest refusal, said once, on its own row
-       Row rt;
-       rt.id = "raytracing";
-       rt.title = en_es("Ray tracing", "Trazado de rayos");
-       rt.value = en_es("not possible here", "no es posible aqui");
-       rt.cold = true;
-       rt.help = en_es("Ray tracing needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the app's picture side - a real reflection or GI would be built on a depth it cannot read. What IS here: the engine's own lighting rows (the game's Bloom, its Depth of field) and the picture chain's clarity - each says exactly what it does. A fake 'ray tracing' that is a rename of a blur would be a lie; this row refuses instead.",
-                       "El trazado de rayos necesita el buffer de profundidad del juego, y el renderizador en que se basa esta app no entrega la profundidad al lado de la imagen - un reflejo o GI reales se construirian sobre una profundidad que no puede leer. Lo que SI hay: las filas de luz del motor (el Bloom del juego, su Profundidad de campo) y la claridad de la cadena de imagen - cada uno dice exactamente lo que hace. Un 'ray tracing' falso que renombrara un desenfoque seria una mentira; esta fila se niega.");
-       r.push_back(std::move(rt)); }
+    r.back().help = en_es("Rebuilt in 2.4.0 on the look of RTShade (the free ray-tracing ReShade presets you sent). Honest words first: RTShade's core - RTGI bounce light and AO contact shadows - reads the game's depth buffer, and this renderer never hands the depth to the picture side, so true ray tracing cannot run here and this row does not claim it. What it DOES, from RTShade's look, without depth: bounce light (lights warmed, shadows cooled, gently), crease depth (a wide two-ring unsharp - the old one-tap ring at the picture's own 240p was erased by the upscale, which is why 2.3.0's 'didn't do shit' was true), and vibrance (colours pushed hardest where weakest). All in the colour pass the screen already runs - near-free on the GPU. It sticks (the start applies it) and it is visible. 0 off, 50 a clear step, 100 the full look.",
+                          "Reconstruido en 2.4.0 sobre el aspecto de RTShade (los presets gratis de ray tracing para ReShade que enviaste). Primero las palabras honestas: el nucleo de RTShade - la luz rebotada RTGI y las sombras de contacto AO - lee el buffer de profundidad del juego, y este renderizador nunca entrega la profundidad al lado de la imagen, asi que un ray tracing real no puede correr aqui y esta fila no lo promete. Lo que SI hace, del aspecto de RTShade, sin profundidad: luz rebotada (las luces calientes, las sombras frias, suave), profundidad de pliegues (un enfoque ancho de dos anillos - el anillo de un texel de 2.3.0 al 240p propio de la imagen lo borraba el escalado, por eso el 'no hace nada' era verdad) y vibracion (los colores empujados mas donde mas flojos). Todo en la pasada de color que la pantalla ya corre - casi gratis en la GPU. Se queda (el arranque la aplica) y se ve. 0 apagado, 50 un paso claro, 100 el aspecto completo.");
+    // (2.4.0) THE RAY TRACING ROW, GONE at the owner's word ("if ray tracing is not
+    // possible don't do it"): the refusal was honest, but the owner's rule is better -
+    // a row that only says "no" is a row nobody needs. The truth stays in the Game
+    // clarity help: the renderer exposes no depth buffer, so RTGI/AO (RTShade's own
+    // core) cannot run; the depthless half of that look is what clarity does.
+
     r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture - the jaggies at the edges of what moves, smoothed on the pixels you see. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture). 2.3.0 fixed the two reasons it did nothing for you: the pass was hung behind the FSR 1 upscaler (it now runs at any upscale setting, at the picture's own size when no scaler runs), and a colour bug in its flat-area shortcut would have greyed the calm parts of the picture. It costs one pass: on a weak phone, leave it off.",
                           "El antialiasing propio de la app: una pasada FXAA sobre la imagen - los serruchos en los bordes de lo que se mueve, suavizados en los pixeles que ves. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen). 2.3.0 arreglo las dos razones por las que no hacia nada: la pasada colgaba del escalador FSR 1 (ahora corre con cualquier filtro de escalado, al tamano propio de la imagen cuando no hay escalador), y un fallo de color en su atajo de zonas planas habria puesto grises las partes tranquilas de la imagen. Cuesta una pasada: en un telefono debil, dejalo apagado.");
 }
@@ -4296,33 +4243,12 @@ MENU_ENTRY("graphics/advanced", 20, rows_graphics_advanced_20, reset_graphics_ad
 void reset_graphics_advanced_60() { s.draft.driver = defaults().driver; }
 // (1.0.2: the GPU driver's section last, as the MHGU port's GPU driver row: no other row under its title)
 MENU_ENTRY("graphics/advanced", 80, driver_rows, reset_graphics_advanced_60);
-void rows_graphics_advanced_70(std::vector<Row>& r) {  // [Graphics] FrameGen (frame_gen.h)
-    add_bool(r, "framegen", "Frame generation", &s.draft.frame_gen, "FrameGen");
-    // (2.2.0) THE ADD-IN SLOT: a frame-generation library of the player's own
-    // (liblsfg.so, the ABI in the app's lsfg.h - the open-source framegen cases'
-    // shape), beside the app's own Simple. Nothing faked: no library, the Simple runs.
-    { const char* st = lsfg_status();
-      Row row;
-      row.id = "framegen_addin";
-      row.title = en_es("Frame generation add-in", "Complemento de generacion de cuadros");
-      row.value = st;
-      row.help = en_es("The honest answer to \"I can't add the dll\": a Windows .dll cannot load on Android, and this slot could never find ANY file before 2.3.0 (it looked in a place nothing ever set, and even a loaded library was never called). Now: put an ARM64 liblsfg.so - a build of an open-source frame-generation project wired to the four C calls in the app's lsfg.h - in the game's USER folder (the one with your saves and mh4u.ini, the folder your file manager shows; Settings, System, Your game tells its place). The app copies it to its own storage and, with Frame generation on and x2 below, the library draws the made frame; without it the built-in generation runs exactly as before. x3/x4 are refused until the present loop can truly show two made frames between a pair - no fake numbers.",
-                       "La respuesta honesta a \"no puedo agregar la dll\": una .dll de Windows no puede cargarse en Android, y este slot nunca pudo encontrar NINGUN archivo antes de 2.3.0 (buscaba en un lugar que nada fijaba, y aun una biblioteca cargada nunca fue llamada). Ahora: pon un liblsfg.so ARM64 - una build de un proyecto abierto de generacion de cuadros conectada a las cuatro llamadas C del lsfg.h de la app - en la carpeta de USUARIO del juego (la de tus partidas y el mh4u.ini, la que muestra tu explorador de archivos; Ajustes, Sistema, Tu juego dice su lugar). La app la copia a su almacenamiento y, con la generacion de cuadros activada y x2 abajo, la biblioteca dibuja el cuadro hecho; sin ella la generacion incluida corre igual que antes. x3/x4 se rechazan hasta que el bucle de presentacion pueda mostrar de verdad dos cuadros hechos entre un par - sin numeros falsos.");
-      r.push_back(std::move(row));
-      lsfg_set_multiplier(s.draft.frame_gen_mult);   // (the row shows the state each time it is drawn)
-      if (lsfg_try_load() > 0) {
-          // loaded: x2 is live, the multiplier row says so
-      }
-    }
-    static const char* const FG_KEYS[] = {"off", "2", "3", "4"};
-    const int fg_mult = s.draft.frame_gen_mult;
-    add_choice(r, "framegen_mult", en_es("Made frames per game frame", "Cuadros hechos por cuadro del juego"), fg_mult,
-               {en_es("Off (the built-in Simple alone)", "Apagado (solo la Simple incluida)"), "x2", "x3", "x4"},
-               [](int v) { s.draft.frame_gen_mult = v; }, "FrameGenMult");
-    r.back().help = en_es("The add-in's multiplier. x2 works from 2.3.0: with the library above loaded and Frame generation on, the library draws the one made frame between each two of the game's (30 FPS shown as 60). x3 and x4 are refused for now, in the row's own words: showing two or three made frames between a pair needs the present loop rebuilt for it (each made frame on its own vsync), and a row that promised it without that would be the same fake the rest of this round removed. Without the library, this row does nothing.",
-                          "El multiplicador del complemento. x2 funciona desde 2.3.0: con la biblioteca de arriba cargada y la generacion de cuadros activada, la biblioteca dibuja el unico cuadro hecho entre cada dos del juego (30 FPS vistos como 60). x3 y x4 se rechazan por ahora, con sus propias palabras: mostrar dos o tres cuadros hechos entre un par necesita reconstruir el bucle de presentacion (cada cuadro hecho en su propio vsync), y una fila que lo prometiera sin eso seria el mismo fake que el resto de esta ronda quito. Sin la biblioteca, esta fila no hace nada.");
+void rows_graphics_advanced_70(std::vector<Row>& r) {  // (2.4.0) [Graphics] FrameGen rows REMOVED
+    (void)r;  // at the owner's word ("the new game gen does not work - remove it"): the app's own
+              // frame generation and the add-in slot are gone whole, their rows with them. A saved
+              // ini's FrameGen/FrameGenMult keys are read as off and break nothing.
 }
-void reset_graphics_advanced_70() { s.draft.frame_gen = defaults().frame_gen; }
+void reset_graphics_advanced_70() {}  // (2.4.0) the frame generation rows are gone; nothing to reset
 // (1.0.2: after Clear shader cache, as the MHGU port's)
 MENU_ENTRY("graphics/advanced", 55, rows_graphics_advanced_70, reset_graphics_advanced_70);
 #ifndef __ANDROID__
@@ -7802,8 +7728,7 @@ void settings_panel(bool* open) {
     text_input(*open && s.view == View::Keyboard ? std::max(1, g_text_input) : 0);
     if (!net_lines().empty()) s.seen_line = net_lines().back().serial;
     is_dirty = *open && (dirty() || confirmation());
-    shared_screens_set_colour(colour_of(*open ? s.draft : s.saved),
-                              *open ? s.draft.colour_grade.c_str() : nullptr);  // (Graphics & Audio > Colour: the screens follow the draft; 1.2.4: the grade's row too, at once)
+    shared_screens_set_colour(colour_of(*open ? s.draft : s.saved));  // (Graphics & Audio > Colour: the screens follow the draft; 2.4.0: the grade parameter is gone with the HD grade row)
 #ifndef __ANDROID__
 #endif
     {  // (1.3.2) the low-threshold glow follows the Bloom row at once (the draft's while the panel is open,
@@ -7816,7 +7741,7 @@ void settings_panel(bool* open) {
         shared_screens_set_ps1(now.ps1_filter, now.low_end == LOW_END_BRICK);
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
-        fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
+        // (2.4.0) FSR 1 is gone: nothing sets it here any more
         // (2.3.0) the app's own chain rides the same call: the kernel (sharp bilinear,
         // the one left) and FXAA. The DoF is gone with its rows; the five pixel-art
         // kernels are gone with theirs.
