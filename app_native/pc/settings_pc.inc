@@ -14,9 +14,6 @@ void pc_draft_load(PcDraft& d) {
     d.stats = stats == "full" ? 2 : stats == "basic" ? 1 : stats == "off" ? 0 : app_setting_bool("Graphics", "FpsCounter", false) ? 1 : 0;
     d.hud_anchor = game_option_get("hud_anchor", "whole");
     d.gpu = app_setting("Graphics", "Gpu");
-    d.hdr = app_setting_bool("Colour", "HDR", false);
-    d.hdr_brightness = std::clamp(app_setting_int("Colour", "HDRBrightness", 0), -100, 100);
-    d.hdr_highlights = std::clamp(app_setting_int("Colour", "HDRHighlights", 0), -100, 100);
 }
 
 void pc_draft_save(const PcDraft& d, const PcDraft& o) {
@@ -30,9 +27,6 @@ void pc_draft_save(const PcDraft& d, const PcDraft& o) {
     app_setting_set("Graphics", "Upscale", kUpscale[std::clamp(d.upscale, 0, 3)]);
     app_setting_set("Graphics", "PcStats", kStats[std::clamp(d.stats, 0, 2)]);
     app_setting_set("Graphics", "Gpu", d.gpu);
-    app_setting_set("Colour", "HDR", d.hdr ? "on" : "off");
-    app_setting_set_int("Colour", "HDRBrightness", d.hdr_brightness);
-    app_setting_set_int("Colour", "HDRHighlights", d.hdr_highlights);
     if (d.hud_anchor != o.hud_anchor) game_option_set("hud_anchor", d.hud_anchor);
 }
 
@@ -154,54 +148,6 @@ void pc_reset_stats() {
     s.draft.stats = false;
 }
 MENU_ENTRY("graphics/screen", 85, pc_rows_stats, pc_reset_stats);
-
-// Colour: the HDR output (pc_hdr.h; the MHGU port's rows and words). Shown where Windows' HDR is on for the window's
-// display, and while it is On (to turn it off); On where it couldn't start says so
-bool pc_hdr_shown() { return s.draft.pc.hdr || pc_hdr_state() != 0 || pc_hdr_display(pc_window()); }
-void pc_rows_hdr(std::vector<Row>& r) {
-    PcDraft& d = s.draft.pc;
-    header(r, "hdr.head", "HDR");
-    add_bool(r, "hdr", "HDR output", &d.hdr);
-    r.back().title = en_es("HDR output", "Salida HDR");
-    r.back().cold = true;
-    r.back().help = en_es("On a screen with HDR, the bright parts of the game's picture (the sky, fire, lightning) shine brighter "
-                          "than the rest, as in HDR video. The game draws an ordinary picture, so this spreads its light out; "
-                          "it adds no detail. The touch controls and the menus stay at the picture's white. Needs a restart, "
-                          "and Windows' HDR on for the screen (Settings > Display > Use HDR).",
-                          "En una pantalla con HDR, las partes brillantes de la imagen del juego (el cielo, el fuego, los "
-                          "rayos) brillan más que el resto, como en un video HDR. El juego dibuja una imagen común, así que "
-                          "esto reparte su luz; no agrega detalle. Los controles táctiles y los menús quedan en el blanco de "
-                          "la imagen. Necesita reiniciar, y el HDR de Windows activado para la pantalla (Configuración > "
-                          "Pantalla > Usar HDR).");
-    const int state = pc_hdr_state();
-    if (d.hdr && (state == 2 || state == 3)) {  // (On since the start, and the picture stayed SDR)
-        r.back().value = en_es("On (not available)", "Activada (no disponible)");
-        r.back().help = state == 2 ? en_es("Windows' HDR was off for this screen when the game started: the picture stayed as it "
-                                           "is. Turn on Settings > Display > Use HDR and restart the game.",
-                                           "El HDR de Windows estaba apagado para esta pantalla cuando empezó el juego: la "
-                                           "imagen quedó como está. Activa Configuración > Pantalla > Usar HDR y reinicia el juego.")
-                                   : en_es("The graphics driver can't show the HDR picture here (the log says why): the "
-                                           "picture stayed as it is.",
-                                           "El driver gráfico no puede mostrar la imagen HDR acá (el registro dice por qué): "
-                                           "la imagen quedó como está.");
-    }
-    if (!d.hdr) return;
-    add_number(r, "hdr.bright", "HDR brightness", &d.hdr_brightness, -100, 100, 10, "%d");
-    char nits[32];
-    std::snprintf(nits, sizeof nits, "%.0f nits", 203.0 * std::exp2(d.hdr_brightness / 100.0));
-    r.back().title = en_es("HDR brightness", "Brillo HDR");
-    r.back().value = nits;
-    r.back().help = en_es("The picture's white in HDR: higher if the game looks dim next to the rest of the desktop.",
-                          "El blanco de la imagen en HDR: más alto si el juego se ve apagado al lado del resto del escritorio.");
-    colour_number(r, "hdr.high", "HDR highlights", "Realces HDR", &d.hdr_highlights, nullptr, 100, "",
-                  "How far the brightest parts go towards the screen's peak: -100 not at all (the ordinary picture), 100 all the way.",
-                  "Cuánto suben las partes más brillantes hacia el máximo de la pantalla: -100 nada (la imagen común), 100 todo.");
-}
-void pc_reset_hdr() {
-    s.draft.pc.hdr = false;
-    s.draft.pc.hdr_brightness = s.draft.pc.hdr_highlights = 0;
-}
-MENU_ENTRY("graphics/colour", 50, pc_rows_hdr, pc_reset_hdr, pc_hdr_shown);
 
 // (1.0.2) The 3D picture's filter as it is scaled to the window (Smooth, Sharp pixels, Nearest) is the Upscale filter's
 // row now, with FSR 1, where Android has it (settings_panel.cpp rows_graphics_35): [Graphics] Upscale, the same key

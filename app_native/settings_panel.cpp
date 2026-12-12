@@ -24,6 +24,7 @@
 // Nothing changes until Save; leaving with something unsaved asks first. Text is typed on the menu's own keyboard (a
 // view of keys in its style, which a controller works too), on a physical keyboard, or on the phone's if asked for.
 #include "display_vsync.h"
+#include "lsfg.h"   // (2.2.0) the frame generation add-in slot
 #include "settings_panel.h"
 #include "topfx.h"  // topfx_set: the scalers re-read their rows live
 
@@ -31,7 +32,6 @@
 #include <jni.h>
 #else
 #include "pc_display.h"  // (MH4U for PC: its own rows, pc/settings_pc.inc)
-#include "pc_hdr.h"
 #include "settings_pc.h"
 #endif
 #include <strings.h>
@@ -209,6 +209,7 @@ struct Draft {
     int dof_strength = 0, dof_focus = 0;   // (2.2.0) [Graphics] DofStrength / DofFocus: the app's own picture blur
     bool fxaa = false;                      // (2.2.0) [Graphics] Fxaa: the app's own anti-aliasing pass
     int clarity = 0;   // (2.2.0) [Graphics] Clarity
+    int frame_gen_mult = 0;   // (2.2.0) [Graphics] FrameGenMult: the add-in's multiplier
     std::string hud_size;  // (1.0.2: mh4u.ini hud_size, the HUD's size in percent, 60 to 100)
     std::string kick, target, skip, skip_end, skip_end_hold;
     std::string gather_all;  // (Gameplay, Gathering: a gather gives all the point had left, mh4n gather.cpp, 1.0.1)
@@ -970,6 +971,7 @@ Draft load() {
     d.dof_focus = std::clamp(app_setting_int("Graphics", "DofFocus", 0), -100, 100);
     d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
     d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
+    d.frame_gen_mult = std::clamp(app_setting_int("Graphics", "FrameGenMult", 0), 0, 3);
     d.fsr1 = !strcasecmp(app_setting("Graphics", "Upscale", "fsr1").c_str(), "fsr1");
     d.upscale = app_setting("Graphics", "Upscale", "fsr1");
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 95);
@@ -1214,6 +1216,7 @@ bool save() {
     if (d.dof_focus != o.dof_focus) app_setting_set_int("Graphics", "DofFocus", d.dof_focus);
     if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
     if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
+    if (d.frame_gen_mult != o.frame_gen_mult) app_setting_set_int("Graphics", "FrameGenMult", d.frame_gen_mult);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
     if (d.fast_top != o.fast_top) app_setting_set("Graphics", "FastTopScreen", d.fast_top ? "on" : "off");
@@ -3969,6 +3972,15 @@ void rows_graphics_picture_10(std::vector<Row>& r) {
     add_number(r, "clarity", en_es("Game clarity", "Claridad del juego"), &s.draft.clarity, 0, 100, 5, "%d%%", "Clarity");
     r.back().help = en_es("Local contrast: the picture's own detail pushed back into it, in the colour pass it already runs (no extra pass - it costs almost nothing on a Mali). 0 off.",
                           "Contraste local: el detalle propio de la imagen devuelto a ella, en la pasada de color que ya corre (sin pasada extra - casi nada de costo en un Mali). 0 apagado.");
+    {  // (2.2.0) RAY TRACING: the honest refusal, said once, on its own row
+       Row rt;
+       rt.id = "raytracing";
+       rt.title = en_es("Ray tracing", "Trazado de rayos");
+       rt.value = en_es("not possible here", "no es posible aqui");
+       rt.cold = true;
+       rt.help = en_es("Ray tracing needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the app's picture side - a real reflection or GI would be built on a depth it cannot read. What IS here: the engine's own lighting rows (the game's Bloom, its Depth of field), the app's own depth-of-field blur, and the picture chain's clarity - each says exactly what it does. A fake 'ray tracing' that is a rename of a blur would be a lie; this row refuses instead.",
+                       "El trazado de rayos necesita el buffer de profundidad del juego, y el renderizador en que se basa esta app no entrega la profundidad al lado de la imagen - un reflejo o GI reales se construirian sobre una profundidad que no puede leer. Lo que SI hay: las filas de luz del motor (el Bloom del juego, su Profundidad de campo), el desenfoque propio de la app y la claridad de la cadena de imagen - cada uno dice exactamente lo que hace. Un 'ray tracing' falso que renombrara un desenfoque seria una mentira; esta fila se niega.");
+       r.push_back(std::move(rt)); }
     r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture after the upscaler, on the screen's own pixels - the jaggies the scale leaves at the edges of what moves. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture): this one works on what you see. It costs one pass of the shown size: on a weak phone, leave it off. It does nothing while the picture shows at its own size with no upscaler running.",
                           "El antialiasing propio de la app: una pasada FXAA sobre la imagen despues del escalado, en los propios pixeles de la pantalla - los serruchos que la escala deja en los bordes de lo que se mueve. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen): este trabaja sobre lo que ves. Cuesta una pasada del tamano mostrado: en un telefono debil, dejalo apagado. No hace nada mientras la imagen se muestre a su tamano sin escalador.");
 }
@@ -4292,6 +4304,30 @@ void reset_graphics_advanced_60() { s.draft.driver = defaults().driver; }
 MENU_ENTRY("graphics/advanced", 80, driver_rows, reset_graphics_advanced_60);
 void rows_graphics_advanced_70(std::vector<Row>& r) {  // [Graphics] FrameGen (frame_gen.h)
     add_bool(r, "framegen", "Frame generation", &s.draft.frame_gen, "FrameGen");
+    // (2.2.0) THE ADD-IN SLOT: a frame-generation library of the player's own
+    // (liblsfg.so, the ABI in the app's lsfg.h - the open-source framegen cases'
+    // shape), beside the app's own Simple. Nothing faked: no library, the Simple runs.
+    { const char* st = lsfg_status();
+      Row row;
+      row.id = "framegen_addin";
+      row.title = en_es("Frame generation add-in", "Complemento de generacion de cuadros");
+      row.value = st;
+      row.help = en_es("A frame-generation library of your own can run BESIDE the app's built-in one: put liblsfg.so in the app's user folder and this row shows its state. The ABI is four C calls, documented in the app's lsfg.h (lsfg_abi, lsfg_init, lsfg_frame, lsfg_shutdown) - a build of an open-source frame-generation project wired to them works. Without the library nothing changes: the built-in generation runs exactly as before, and a library that does not speak the ABI is refused in its own words here.",
+                       "Una biblioteca de generacion de cuadros propia puede correr JUNTO a la incluida: pon liblsfg.so en la carpeta de usuario de la app y esta fila muestra su estado. El ABI son cuatro llamadas C, documentadas en el lsfg.h de la app (lsfg_abi, lsfg_init, lsfg_frame, lsfg_shutdown) - una build de un proyecto abierto de generacion de cuadros conectada a ellas funciona. Sin la biblioteca nada cambia: la generacion incluida corre igual que antes, y una que no hable el ABI se rechaza aqui con sus propias palabras.");
+      r.push_back(std::move(row));
+      if (lsfg_try_load() > 0) {
+          lsfg_set_multiplier(s.draft.frame_gen_mult);
+      } else {
+          // the honest state on the row: the refusal text is already the value
+      }
+    }
+    static const char* const FG_KEYS[] = {"off", "2", "3", "4"};
+    const int fg_mult = s.draft.frame_gen_mult;
+    add_choice(r, "framegen_mult", en_es("Made frames per game frame", "Cuadros hechos por cuadro del juego"), fg_mult,
+               {en_es("Off (the built-in Simple alone)", "Apagado (solo la Simple incluida)"), "x2", "x3", "x4"},
+               [](int v) { s.draft.frame_gen_mult = v; }, "FrameGenMult");
+    r.back().help = en_es("How many made frames the add-in draws between each two of the game's. The built-in Simple makes one between each pair (30 FPS shown as 60); the add-in can draw 2 or 3 (30 shown as 90 or 120), on phones whose screens take it. It needs the add-in library above; without it, this row does nothing.",
+                          "Cuantos cuadros hace el complemento entre cada dos del juego. La Simple incluida hace uno entre cada par (30 FPS vistos como 60); el complemento puede dibujar 2 o 3 (30 vistos como 90 o 120), en telefonos cuyas pantallas lo aguanten. Necesita la biblioteca de arriba; sin ella, esta fila no hace nada.");
 }
 void reset_graphics_advanced_70() { s.draft.frame_gen = defaults().frame_gen; }
 // (1.0.2: after Clear shader cache, as the MHGU port's)
@@ -7776,7 +7812,6 @@ void settings_panel(bool* open) {
     shared_screens_set_colour(colour_of(*open ? s.draft : s.saved),
                               *open ? s.draft.colour_grade.c_str() : nullptr);  // (Graphics & Audio > Colour: the screens follow the draft; 1.2.4: the grade's row too, at once)
 #ifndef __ANDROID__
-    pc_hdr_preview((*open ? s.draft : s.saved).pc.hdr_brightness, (*open ? s.draft : s.saved).pc.hdr_highlights);
 #endif
     {  // (1.3.2) the low-threshold glow follows the Bloom row at once (the draft's while the panel is open,
         // the saved one after): the glow rides the row - on with it, off without it

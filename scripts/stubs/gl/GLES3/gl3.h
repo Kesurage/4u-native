@@ -135,3 +135,6 @@ void glBindBuffer(GLenum, GLuint);
 void glFinish(void);
 }
 #endif
+#pragma once
+typedef void (*PFNGLTEXSTORAGE2DPROC)(unsigned, int, int, int, int);
+#define GL_TEXTURE_2D 0x0DE1

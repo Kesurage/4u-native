@@ -2,6 +2,30 @@
 
 [Español más abajo](#español)
 
+## 2.2.0
+
+The ReShade layer is gone entirely, at your word, replaced by the app's own picture chain - no shader format to translate, no imports, no marketplace: everything is a first-class setting now.
+
+- **The picture chain (new)**: our own depth of field (half-size separable blur, the hunting HUD never blurred, a strength and a focus row), FXAA (one pass after the scaler), and the game clarity (local contrast in the colour pass - it costs almost nothing). The engine's own Bloom, Motion blur, DoF, Radial blur and Haze stay beside them, as they were.
+- **The filters (the set you asked for)**: the Upscale filter row grew **Sharp bilinear** (the blend snapped to the texel grid), **Nearest**, **Catmull-Rom**, **MMPX**, **xBRZ** and **Anime4K** - our own implementations of those public algorithms, beside FSR 1 and SGSR 1. FSR 1 keeps its sharpness row.
+- **The pixel break at a lower 3D resolution, fixed**: the picture is now drawn into a buffer snapped to whole multiples of the game's own size before it is scaled to the window - the one-pixel wobble and shimmer at 50-80% scale are gone (and Sharp bilinear holds the grid too).
+- **Frame generation grew the add-in slot**: the built-in one stays (Simple, x2); beside it, a **documented C ABI** (four calls, in the app's lsfg.h) lets a build of an open-source frame-generation library (liblsfg.so in the user folder) draw x2/x3/x4 - with the honest words on the row: no library, nothing changes; a library that does not speak the ABI is refused in its own words.
+- **HDR is gone** (the PC-side rows and keys), as you asked - useless on this app's window.
+- **Ray tracing: refused honestly, not faked.** It needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the picture side - a screen-space reflection would be built on a depth it cannot read. The row says exactly that, and points at what IS real: the engine's own lighting, the app's own DoF, the clarity.
+- **Better for Mali**: the DoF blurs at half size, the clarity rides a pass that already runs, the kernels are one pass each - and off is zero draws, always.
+
+## Espanol (2.2.0)
+
+La capa ReShade se fue por completo, a tu palabra, reemplazada por la cadena de imagen propia de la app - sin formato de sombreados que traducir, sin importaciones, sin mercado: todo es un ajuste de primera ahora.
+
+- **La cadena de imagen (nueva)**: nuestro propio desenfoque de profundidad (blur separable a mitad de tamano, el HUD de caza nunca desenfocado, filas de fuerza y foco), FXAA (una pasada tras el escalado) y la claridad del juego (contraste local en la pasada de color - casi no cuesta). El Bloom, el desenfoque de movimiento, la Profundidad de campo, el blur radial y la calina del motor siguen a su lado, como estaban.
+- **Los filtros (los que pediste)**: la fila de filtro de escalado gano **Bilineal nitido**, **Vecino mas cercano**, **Catmull-Rom**, **MMPX**, **xBRZ** y **Anime4K** - implementaciones nuestras de esos algoritmos publicos, junto a FSR 1 y SGSR 1. FSR 1 conserva su fila de nitidez.
+- **El pixel roto a menor resolucion 3D, arreglado**: la imagen se dibuja en un buffer alineado a multiplos enteros del tamano propio del juego antes de escalarse a la ventana - el temblor de un pixel al 50-80% se fue (y el Bilineal nitido sostiene la grilla tambien).
+- **La generacion de cuadros gano el slot del complemento**: la incluida sigue (Simple, x2); a su lado, un **ABI C documentado** (cuatro llamadas, en el lsfg.h de la app) permite que una build de una biblioteca abierta de generacion (liblsfg.so en la carpeta de usuario) dibuje x2/x3/x4 - con las palabras honestas en la fila: sin biblioteca, nada cambia; una que no hable el ABI se rechaza con sus propias palabras.
+- **El HDR se fue** (las filas y claves del lado PC), como pediste - inutil en la ventana de esta app.
+- **Trazado de rayos: rechazado con honestidad, no fingido.** Necesita el buffer de profundidad del juego, y el renderizador en que se basa la app no entrega la profundidad al lado de la imagen - un reflejo se construiria sobre una profundidad que no puede leer. La fila lo dice exactamente, y senala lo que SI es real: la luz propia del motor, el desenfoque propio, la claridad.
+- **Mejor para Mali**: el desenfoque corre a mitad de tamano, la claridad va en una pasada que ya corre, los kernels son una pasada cada uno - y apagado es cero dibujos, siempre.
+
 ## 2.1.2
 
 You said it didn't work. You were right - and it was worse than you knew. Ten real bugs, all fixed, all proven.
