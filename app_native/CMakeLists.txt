@@ -33,6 +33,8 @@ set_property(SOURCE ${CHAT_SRC} APPEND PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURR
 set_source_files_properties(chat/chat_secp256k1.c PROPERTIES COMPILE_OPTIONS "-O2;-w")
 target_include_directories(main PRIVATE ${MH4N_DIR}/native/src ${MH4N_DIR}/port/src third_party/imgui_backends)
 target_link_libraries(main PRIVATE mh4n::app mh4n_imgui SDL3::SDL3 android log)
+# (reshade_fx.cpp loads the <source> pictures - the LUT tables - through lodepng)
+target_link_libraries(main PRIVATE mh4n_hdpack_lodepng)
 # the screens straight from the renderer's buffers (shared_screens.cpp): EGL images and fences, GLES calls on SDL's context
 target_link_libraries(main PRIVATE EGL GLESv2 nativewindow)
 # A player's own GPU driver for an Adreno (gpu_driver.cpp): libadrenotools, BSD-2-Clause, commit 8fae8ce of

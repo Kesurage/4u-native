@@ -21,6 +21,7 @@
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <lodepng.h>
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -821,6 +822,8 @@ struct FxTexture {
     bool back_buffer = false;    // 'texture X : COLOR;' - the picture itself, bound read-only
     bool depth_stand_in = false; // 'texture X : DEPTH;' - the depth stand-in (no depth buffer:
                                  // the picture itself; the technique's status line says it)
+    std::string file;            // <source="name.png">: a picture from the fx folder (LUT.fx's
+                                 // lut.png, crosire's FontAtlas) - loaded RGBA at build time
 };
 struct FxSampler {
     std::string name;
@@ -1130,6 +1133,7 @@ private:
         if (ann.count("Height")) tex.height = ann["Height"];
         if (ann.count("Format")) tex.format = ann["Format"];
         if (ann.count("MipLevels")) tex.mips = std::atoi(ann["MipLevels"].c_str());
+        if (ann.count("source")) tex.file = ann["source"];
         textures.push_back(std::move(tex));
         return true;
     }
@@ -3015,7 +3019,8 @@ private:
             //  call is truncated back to its name token and re-emitted wrapped.
             if (w == "." && i + 1 < to && t_[i + 1].kind == ParserTok::Id &&
                 t_[i + 1].text.size() >= 2 &&
-                t_[i + 1].text.find_first_not_of("rgba") == std::string::npos &&
+                (t_[i + 1].text.find_first_not_of("rgba") == std::string::npos ||
+                 t_[i + 1].text.find_first_not_of("xyzw") == std::string::npos) &&
                 i > from && t_[i - 1].text == ")") {
                 // find the call's head: back through the balanced ')' ... '('
                 std::size_t p9 = i - 1;
@@ -3031,7 +3036,13 @@ private:
                     static const std::set<std::string> kScalar9 = {"saturate", "abs",
                         "frac", "sin", "cos", "sqrt", "exp", "log", "inversesqrt", "floor",
                         "ceil", "min", "max", "clamp", "smoothstep"};
-                    if (kScalar9.count(head9)) {
+                    bool scalar_base9 = kScalar9.count(head9) > 0;
+                    if (!scalar_base9) {   // (a USER function with a scalar return: DisplayDepth's
+                        //  GetLinearizedDepth(...).xxx - the same ES rule, the table the proof)
+                        for (const auto& fn9 : p_.functions)
+                            if (fn9.name == head9 && fn9.ret == "float") { scalar_base9 = true; break; }
+                    }
+                    if (scalar_base9) {
                         const std::size_t cut9 = marks_.count(p9 - 1) ? marks_[p9 - 1] : std::string::npos;
                         if (cut9 != std::string::npos && cut9 <= out.size()) {
                             out.resize(cut9);
@@ -3277,6 +3288,7 @@ struct LoadedTexture {
     GLuint gl = 0;
     int w = 0, h = 0;
     bool back_buffer = false;   // the ping-pong pair the runtime owns
+    bool from_file = false;     // a <source> picture: made once, never remade at a size change
 };
 struct Runtime {
     Model model;
@@ -3299,6 +3311,9 @@ struct Runtime {
     bool drawing = false;
 };
 Runtime g_rt;
+static std::string g_fx_dir;   // (the folder Load() was last given: the <source> pictures resolve here)
+struct SourcePic { std::string name, file; };
+static std::vector<SourcePic> g_source_pics;   // (every <source> texture the files declare)
 
 void RtLog(const std::string& line) {
     if (g_rt.model.log.size() > 200) g_rt.model.log.erase(g_rt.model.log.begin());
@@ -3472,6 +3487,8 @@ void BuildFile(const Parser& parser, const std::vector<ParserTok>& toks,
                const std::string& fname, int file_index);
 
 void Load(const char* dir) {
+    g_fx_dir = dir;
+    g_source_pics.clear();
     // (the full reload: the model rebuilt, the programs recompiled - called at the start
     //  and after an import or a rescan. The GL state: the caller's thread, its context.)
     g_rt = Runtime{};   // (the textures of the last load are deleted below - the model too)
@@ -3529,6 +3546,8 @@ void Load(const char* dir) {
         Parser parser(fname, toks, g_rt.model.log);
         const int tech_before = (int)g_rt.model.techniques.size();
         parser.Run(g_rt.model, fi);
+        for (const auto& t : parser.textures)
+            if (!t.file.empty()) g_source_pics.push_back({t.name, t.file});
         // the file's own row updated
         const int techs = (int)g_rt.model.techniques.size() - tech_before;
         g_rt.model.files[fi].techniques = techs;
@@ -3749,9 +3768,40 @@ unsigned int Enhance(unsigned int picture_name, int picture_w, int picture_h) {
         g_rt.pp_w = picture_w, g_rt.pp_h = picture_h;
         // the declared textures too (the file's own sizes resolve here, at the picture's)
         // (freed and remade at every size change: a portrait rotation must not leak)
-        for (auto& t : g_rt.textures) if (t.gl && !t.back_buffer) glDeleteTextures(1, &t.gl);
-        g_rt.textures.clear();
+        for (auto& t : g_rt.textures)
+            if (t.gl && !t.back_buffer && !t.from_file) glDeleteTextures(1, &t.gl);
+        g_rt.textures.erase(std::remove_if(g_rt.textures.begin(), g_rt.textures.end(),
+            [](const LoadedTexture& t) { return !t.from_file; }), g_rt.textures.end());
     }
+    // the <source> pictures (LUT.fx's lut.png): loaded ONCE from the fx folder, RGBA,
+    // LINEAR + CLAMP (the format's own texture-copy semantics); a miss leaves the texture
+    // empty and the shader's status line says the file's name (the technique still runs -
+    // ReShade's own behaviour with a missing image)
+    for (const auto& t : g_source_pics) {
+            if (std::any_of(g_rt.textures.begin(), g_rt.textures.end(),
+                            [&](const LoadedTexture& lt) { return lt.name == t.name; }))
+                continue;
+            LoadedTexture lt;
+            lt.name = t.name;
+            lt.from_file = true;
+            std::vector<unsigned char> rgba;
+            unsigned pw = 0, ph = 0;
+            const std::string png = std::string(g_fx_dir) + "/" + t.file;
+            if (lodepng::decode(rgba, pw, ph, png) == 0 && pw > 0 && ph > 0) {
+                glGenTextures(1, &lt.gl);
+                glBindTexture(GL_TEXTURE_2D, lt.gl);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (int)pw, (int)ph, 0, GL_RGBA,
+                             GL_UNSIGNED_BYTE, rgba.data());
+                lt.w = (int)pw, lt.h = (int)ph;
+            } else {
+                RtLog(t.file + ": not loaded (the fx folder has no such picture)");
+            }
+            g_rt.textures.push_back(lt);
+        }
     // the file-declared textures (made once a size, by name)
     // (the pass loop below reads the technique's own rt_names -> the LoadedTexture list)
     auto tex_of = [&](const std::string& name, const FxTexture* decl, int* w, int* h) -> GLuint {

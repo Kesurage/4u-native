@@ -127,7 +127,8 @@ public class FxImportActivity extends Activity {
                     String base = new File(entry.getName()).getName();  // (a pack's own subfolders flattened)
                     if (entry.isDirectory()) continue;
                     String lower = base.toLowerCase(Locale.ROOT);
-                    if (!lower.endsWith(".fx") && !lower.endsWith(".fxh") && !lower.endsWith(".h")) continue;
+                    if (!lower.endsWith(".fx") && !lower.endsWith(".fxh") && !lower.endsWith(".h")
+                            && !lower.endsWith(".png")) continue;
                     if (entry.getSize() > MAX_FILE) throw new IOException(base + ": too large");
                     File to = new File(dir, base);
                     try (FileOutputStream out = new FileOutputStream(to)) {
@@ -157,8 +158,11 @@ public class FxImportActivity extends Activity {
             if (taken.size() > fxCount) sb.append(" +").append(taken.size() - fxCount).append(" more");
             return sb.toString();
         }
-        // a single file: the native twin's own rule - a shader's own .fx
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".fx")) throw new IOException("not a .fx file");
+        // a single file: a shader's own .fx, or a picture a shader needs (a LUT table,
+        // a noise texture - same folder, same name the shader's source= asks for)
+        final String lower1 = name.toLowerCase(Locale.ROOT);
+        if (!lower1.endsWith(".fx") && !lower1.endsWith(".png"))
+            throw new IOException("not a .fx or .png file");
         try (InputStream in = content(picked);
              FileOutputStream out = new FileOutputStream(new File(dir, name))) {
             byte[] buf = new byte[8192];
