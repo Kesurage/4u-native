@@ -57,6 +57,8 @@
 #include "perfstats.h"
 #include "shared_screens.h"
 
+#include "lsfg.h"  // (2.3.0) the add-in: when one is loaded and x2 asked, the library draws the made frame
+
 #include "display_vsync.h"  // (1.1.2: the surface's frame-rate vote, following the verdict below)
 
 namespace {
@@ -924,6 +926,16 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
         const Tex* sm[] = {&g.fd[1]};
         Pass(g.clean, g.vm, sm, nn, 1);
         // 5. the made picture
+        // (2.3.0) THE ADD-IN, finally called: a library loaded and x2 asked - its frame
+        // REPLACES the built-in compose (step 5 here; steps 0-4 and the cadence, the
+        // vote, the pauses and the HUD hold-out all stay the app's own, around it).
+        // The 2.2.0 slot loaded a library and then called nothing: a display case.
+        // The library speaks the ABI (lsfg.h): src the upright B, dst the made picture.
+        bool made = false;
+        if (lsfg_x2() && lsfg_frame(g.up[slot].name, &g.gen.name, 1, w, h)) {
+            made = true;
+            if (g.timer) std::fprintf(stderr, "[Info] App: frame generation: the add-in drew the made picture (%dx%d)\n", w, h);
+        }
         const float t = eval || n < 2 ? 0.5f : static_cast<float>(n / 2) / n;
         glUseProgram(g.compose.id);
         glUniform4f(g.compose.u[U_A], static_cast<float>(w), static_cast<float>(h), 1.0f / w, 1.0f / h);
@@ -932,7 +944,7 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
         glUniform4f(g.compose.u[U_D], 1.0f / (4.0f * g.lw[1]), 1.0f / (4.0f * g.lh[1]), g.edge ? 1.0f : 0.0f, 0);
         const Tex* sp[] = {&g.up[a], &g.up[slot], &g.vm, &g.lv[slot][1], &g.lv[a][1]};
         const bool lp[] = {true, true, true, true, true};
-        Pass(g.compose, g.gen, sp, lp, 5);
+        if (!made) Pass(g.compose, g.gen, sp, lp, 5);
     }
     if (make && g.timer) {
         p_glEndQuery(kTimeElapsed);

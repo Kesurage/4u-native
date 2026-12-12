@@ -263,17 +263,36 @@ vec3 Filter(vec3 c, vec2 glow_at) {
         r = clamp(r + glow * (u_glow * 0.072 / wsum), 0.0, 1.0);
     }
     if (u_clarity > 0.001) {
-        // (2.2.0) GAME CLARITY, in the colour's own pass (no pass of its own - the Mali
-        //  rule: the 3-tap unsharp on the LUMA only, the colour carried round it)
+        // (2.3.0) GAME CLARITY, the owner's look: "a shader similar to HDR - more
+        // vibrant and realistic, the waters and the rest clearer". Two parts, both in
+        // the colour's own pass (no pass of its own - the Mali rule; the four taps
+        // below are the SAME taps the glow reads above when it runs, so clarity alone
+        // costs four taps of a texture already bound):
+        //   1. VIBRANCE: saturation pushed hardest where colour is WEAKEST and least
+        //      where it is already strong (no clip, no plastic skin), the luma held
+        //      so nothing dims or brightens - the "more vibrant" the owner asked for.
+        //   2. LOCAL CONTRAST, at a strength you can SEE this time (the 2.2.0 push was
+        //      a x2.5 nudge nobody ever found): the pixel against its four neighbours,
+        //      the far ones sharpened harder (a soft unsharp mask), luma only, the
+        //      colour carried - textures, water sparkle and edges stand out. The old
+        //      bug the owner called out ("doesn't work / doesn't stick") had two
+        //      halves: this strength, and the start never applying the row at all
+        //      (android_main now does).
         vec3 n1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x, 0.0)).rgb;
         vec3 n2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x, 0.0)).rgb;
         vec3 n3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y)).rgb;
         vec3 n4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y)).rgb;
         vec3 mean = (n1 + n2 + n3 + n4) * 0.25;
+        // 1. vibrance: the saturation's distance from its own luma, pushed where low
         float l0 = dot(r, vec3(0.2126, 0.7152, 0.0722));
+        float sat = length(r.rgb - vec3(l0));
+        float boost = u_clarity * (1.0 - clamp(sat * 1.4, 0.0, 1.0));  // weak colour gains most
+        vec3 vib = mix(vec3(l0), r, 1.0 + boost * 0.9);
+        // 2. local contrast: the luma against its neighbours, an unsharp push
         float lm = dot(mean, vec3(0.2126, 0.7152, 0.0722));
-        float push = clamp((l0 - lm) * u_clarity * 2.5, -0.25, 0.25);
-        r = clamp(r + push * max(r, vec3(0.02)), 0.0, 1.0);
+        float push = clamp((l0 - lm) * u_clarity * 7.0, -0.30, 0.30);
+        vib += vec3(push) * (0.35 + 0.65 * clamp(vib, 0.0, 1.0));   // (shadows sharpen less)
+        r = clamp(vib, 0.0, 1.0);
     }
     if (u_grade > 0.5) {
         // hd: a luma-only S-curve, the colour carried round the new luma so nothing shifts hue or chroma.

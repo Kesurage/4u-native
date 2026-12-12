@@ -20,14 +20,11 @@ struct SharedScreenView;
 
 // The settings (the panel's draft while it is open, the saved ones otherwise: settings_panel.cpp)
 void fsr1_set(bool on, float sharpness);
-// (2.2.0) the app's own picture chain, on the same path: the DoF strength 0..1 + focus
-// -1..1, the upscale kernel (0 EASU/RCAS as before, 1..6 picture_fx.h's kernels), FXAA,
-// and the HUD boxes (uv, the frame generation's parts) the DoF holds out.
-void fsr1_picture_chain(float dof_strength, float dof_focus, int filter, bool fxaa,
-                        const float* boxes, int nboxes);
+// (2.3.0) the app's own picture chain, on the same path: the kernel (0 EASU/RCAS as
+// before, 1 sharp bilinear - the pixel-art kernels are gone at the owner's word) and
+// FXAA, which now runs at any upscale setting (fsr1.cpp's gate).
+void fsr1_picture_chain(int filter, bool fxaa);
 // Draws `view` into `dst` of the window with FSR 1 and true, or false (nothing drawn: draw it as before)
 bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h);
 // The GL context was lost (SDL_EVENT_RENDER_DEVICE_RESET): every program and picture made again when needed
 void fsr1_reset();
-// (2.2.0) the HUD parts' boxes (uv), every frame, for the DoF's hold-out list
-void fsr1_dof_boxes(const float* boxes, int nboxes);

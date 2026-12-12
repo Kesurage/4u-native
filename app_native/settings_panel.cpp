@@ -206,7 +206,7 @@ const char* const END_KEYS[] = {"ZL+ZR", "L+R", "off"};
 struct Draft {
     // mh4u.ini (game_options.h), as the file has them
     std::string fps, steady, widescreen, hud_edges, bloom, motion_blur, depth_of_field, radial_blur, haze, dither, antialiasing, fov;
-    int dof_strength = 0, dof_focus = 0;   // (2.2.0) [Graphics] DofStrength / DofFocus: the app's own picture blur
+    // (2.3.0) DofStrength / DofFocus gone with the DoF itself ("it does nothing" - and it never could)
     bool fxaa = false;                      // (2.2.0) [Graphics] Fxaa: the app's own anti-aliasing pass
     int clarity = 0;   // (2.2.0) [Graphics] Clarity
     int frame_gen_mult = 0;   // (2.2.0) [Graphics] FrameGenMult: the add-in's multiplier
@@ -970,8 +970,6 @@ Draft load() {
     d.colour_grade = app_setting("Graphics", "ColourGrade", "off");
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.ps1_filter = app_setting_bool("Graphics", "Ps1Filter", false);
-    d.dof_strength = std::clamp(app_setting_int("Graphics", "DofStrength", 0), 0, 100);
-    d.dof_focus = std::clamp(app_setting_int("Graphics", "DofFocus", 0), -100, 100);
     d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
     d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
     d.frame_gen_mult = std::clamp(app_setting_int("Graphics", "FrameGenMult", 0), 0, 3);
@@ -1215,8 +1213,6 @@ bool save() {
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.ps1_filter != o.ps1_filter) app_setting_set("Graphics", "Ps1Filter", d.ps1_filter ? "on" : "off");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
-    if (d.dof_strength != o.dof_strength) app_setting_set_int("Graphics", "DofStrength", d.dof_strength);
-    if (d.dof_focus != o.dof_focus) app_setting_set_int("Graphics", "DofFocus", d.dof_focus);
     if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
     if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
     if (d.frame_gen_mult != o.frame_gen_mult) app_setting_set_int("Graphics", "FrameGenMult", d.frame_gen_mult);
@@ -3830,27 +3826,27 @@ MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 void rows_graphics_35(std::vector<Row>& r) {
     Draft& c = s.draft;
 #ifdef __ANDROID__
-    // (2.2.0) the row grew the app's own kernels: sharp bilinear, nearest, Catmull-Rom,
-    // MMPX and xBRZ (our own implementations of the public algorithms), Anime4K-style
-    // clarity - beside FSR 1 and SGSR 1. Each is ONE pass; FSR keeps its sharpness row.
-    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1", "sharp", "nearest",
-                                           "catmull", "mmpx", "xbrz", "anime4k"};
-    static const char* const UP_NAMES[] = {nullptr, "FSR 1", "SGSR 1", "Sharp bilinear",
-                                           "Nearest", "Catmull-Rom", "MMPX", "xBRZ", "Anime4K"};
+    // (2.3.0) the five pixel-art kernels REMOVED at the owner's word ("remove the other
+    // upscale"), and they were dead by their own wiring anyway: the row that chose one
+    // set FSR 1 OFF, but the draw path they fed only ran with it ON - a loop that made
+    // every one of them a dead choice for everyone. A saved ini holding one of the old
+    // values reads as Smooth now (nobody's setting breaks; nobody sees a dead row).
+    // What stays: Smooth, FSR 1, SGSR 1, and Sharp bilinear (the pixel-break fix).
+    static const char* const UP_KEYS[] = {"smooth", "fsr1", "sgsr1", "sharp"};
+    static const char* const UP_NAMES[] = {nullptr, "FSR 1", "SGSR 1", "Sharp bilinear"};
     int up = 0;
     if (c.fsr1) up = 1;
-    else for (int k = 2; k < 9; ++k)
-        if (!strcasecmp(c.upscale.c_str(), UP_KEYS[k])) { up = k; break; }
+    else if (!strcasecmp(c.upscale.c_str(), "sgsr1")) up = 2;
+    else if (!strcasecmp(c.upscale.c_str(), "sharp")) up = 3;
     add_choice(r, "upscale", en_es("Upscale filter", "Filtro de escalado"), up,
-               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1", "Sharp bilinear", "Nearest",
-                "Catmull-Rom", "MMPX", "xBRZ", "Anime4K"},
+               {en_es("Smooth", "Suave"), "FSR 1", "SGSR 1", "Sharp bilinear"},
                [](int v) {
                    s.draft.fsr1 = v == 1;
-                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 8)];
+                   s.draft.upscale = UP_KEYS[std::clamp(v, 0, 3)];
                }, "Upscale");
     r.back().value = up == 0 ? en_es("Smooth", "Suave") : UP_NAMES[up];
-    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution 1) keep the edges sharp and sharpen the picture. Sharp bilinear (our own) snaps the blend to the picture's texel grid: crisp blocks at a whole 2x/3x, no shimmer - the fix for the pixel break at a lower 3D resolution. Nearest, Catmull-Rom, MMPX, xBRZ and Anime4K are our own implementations of those public algorithms (the emulator filter set's own names): Nearest the crisp blocks, Catmull-Rom the sharp bicubic, MMPX and xBRZ the pixel-art edge rules, Anime4K the edge-aware sharpen. Each is one pass. None of them runs at 100 %, nor with the PS1 filter or Brick. The game draws its HUD and text into the same picture, so they are scaled with it.",
-                          "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) y SGSR 1 (el Snapdragon Game Super Resolution 1 de Qualcomm, hecho para las GPUs de los teléfonos) mantienen los bordes nítidos y afilan la imagen: un poco más de trabajo para la GPU. No hace nada al 100 %, ni con el filtro PS1 o Ladrillo. El juego dibuja su HUD y su texto en la misma imagen, así que se agrandan con ella.");
+    r.back().help = en_es("How the 3D picture is scaled up when it is smaller than the screen shows it (a 3D resolution below 100 %, or the console's own size): Smooth blends it, as always. FSR 1 (AMD FidelityFX Super Resolution 1.0) and SGSR 1 (Qualcomm's Snapdragon Game Super Resolution) keep the edges sharp and sharpen the picture. Sharp bilinear (ours) snaps the blend to the picture's texel grid: crisp blocks at a whole 2x/3x, no shimmer - the fix for the pixel break at a lower 3D resolution. The pixel-art kernels (Nearest, Catmull-Rom, MMPX, xBRZ, Anime4K) are gone in 2.3.0, at your word - and they never ran: their row switched the upscaler path off under them. None of the scalers runs at 100 %; the game draws its HUD and text into the same picture, so they are scaled with it.",
+                          "Cómo se agranda la imagen 3D cuando es más chica que como la muestra la pantalla (una resolución 3D por debajo de 100 %, o el tamaño de la consola): Suave la mezcla, como siempre. FSR 1 (AMD FidelityFX Super Resolution 1.0) y SGSR 1 (el Snapdragon Game Super Resolution de Qualcomm) mantienen los bordes nítidos y afilan la imagen. Bilineal nítido (nuestro) ajusta la mezcla a la retícula de texeles de la imagen: bloques nítidos a un 2x/3x entero, sin titileo - la solución del pixel roto a una resolución 3D menor. Los kernels pixel-art (Vecino más cercano, Catmull-Rom, MMPX, xBRZ, Anime4K) se fueron en 2.3.0, a tu palabra - y nunca corrieron: su fila apagaba el camino del escalador debajo de ellos. Ningún escalador corre al 100 %; el juego dibuja su HUD y su texto en la misma imagen, así que se escalan con ella.");
 #else
     // (the PC: its picture filter of before - Smooth, Sharp pixels, Nearest, pc/settings_pc.inc - and FSR 1 in this one
     // row, [Graphics] Upscale = smooth, sharp, nearest or fsr1; PcDraft::upscale 3 is FSR 1)
@@ -3973,19 +3969,19 @@ void rows_graphics_picture_10(std::vector<Row>& r) {
     // game's own AA (drawn by the engine); this one smooths what the upscaler leaves.
     add_bool(r, "fxaa", en_es("Smooth edges (FXAA)", "Bordes suaves (FXAA)"), &s.draft.fxaa, "Fxaa");
     add_number(r, "clarity", en_es("Game clarity", "Claridad del juego"), &s.draft.clarity, 0, 100, 5, "%d%%", "Clarity");
-    r.back().help = en_es("Local contrast: the picture's own detail pushed back into it, in the colour pass it already runs (no extra pass - it costs almost nothing on a Mali). 0 off.",
-                          "Contraste local: el detalle propio de la imagen devuelto a ella, en la pasada de color que ya corre (sin pasada extra - casi nada de costo en un Mali). 0 apagado.");
+    r.back().help = en_es("The look you asked for, made real: vibrance (the colours pushed hardest where they are weakest - the water, the sky, the grass - without clipping or plastic skin) plus a visible local contrast on edges and textures. It rides the colour pass the screen already runs, so it costs almost nothing, and it STAYS now: the bug that made it 'not stick' was the start of the app never applying the row - fixed in 2.3.0. 0 off, 50 a clear step, 100 the full look.",
+                          "El aspecto que pediste, hecho real: vibracion (los colores empujados mas donde mas flojos estan - el agua, el cielo, la hierba - sin saturar ni pieles plasticas) mas un contraste local visible en bordes y texturas. Va en la pasada de color que la pantalla ya corre, asi que casi no cuesta, y ahora SE QUEDA: el fallo que hacia que 'no se guardara' era que el arranque de la app nunca aplicaba la fila - arreglado en 2.3.0. 0 apagado, 50 un paso claro, 100 el aspecto completo.");
     {  // (2.2.0) RAY TRACING: the honest refusal, said once, on its own row
        Row rt;
        rt.id = "raytracing";
        rt.title = en_es("Ray tracing", "Trazado de rayos");
        rt.value = en_es("not possible here", "no es posible aqui");
        rt.cold = true;
-       rt.help = en_es("Ray tracing needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the app's picture side - a real reflection or GI would be built on a depth it cannot read. What IS here: the engine's own lighting rows (the game's Bloom, its Depth of field), the app's own depth-of-field blur, and the picture chain's clarity - each says exactly what it does. A fake 'ray tracing' that is a rename of a blur would be a lie; this row refuses instead.",
-                       "El trazado de rayos necesita el buffer de profundidad del juego, y el renderizador en que se basa esta app no entrega la profundidad al lado de la imagen - un reflejo o GI reales se construirian sobre una profundidad que no puede leer. Lo que SI hay: las filas de luz del motor (el Bloom del juego, su Profundidad de campo), el desenfoque propio de la app y la claridad de la cadena de imagen - cada uno dice exactamente lo que hace. Un 'ray tracing' falso que renombrara un desenfoque seria una mentira; esta fila se niega.");
+       rt.help = en_es("Ray tracing needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the app's picture side - a real reflection or GI would be built on a depth it cannot read. What IS here: the engine's own lighting rows (the game's Bloom, its Depth of field) and the picture chain's clarity - each says exactly what it does. A fake 'ray tracing' that is a rename of a blur would be a lie; this row refuses instead.",
+                       "El trazado de rayos necesita el buffer de profundidad del juego, y el renderizador en que se basa esta app no entrega la profundidad al lado de la imagen - un reflejo o GI reales se construirian sobre una profundidad que no puede leer. Lo que SI hay: las filas de luz del motor (el Bloom del juego, su Profundidad de campo) y la claridad de la cadena de imagen - cada uno dice exactamente lo que hace. Un 'ray tracing' falso que renombrara un desenfoque seria una mentira; esta fila se niega.");
        r.push_back(std::move(rt)); }
-    r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture after the upscaler, on the screen's own pixels - the jaggies the scale leaves at the edges of what moves. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture): this one works on what you see. It costs one pass of the shown size: on a weak phone, leave it off. It does nothing while the picture shows at its own size with no upscaler running.",
-                          "El antialiasing propio de la app: una pasada FXAA sobre la imagen despues del escalado, en los propios pixeles de la pantalla - los serruchos que la escala deja en los bordes de lo que se mueve. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen): este trabaja sobre lo que ves. Cuesta una pasada del tamano mostrado: en un telefono debil, dejalo apagado. No hace nada mientras la imagen se muestre a su tamano sin escalador.");
+    r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture - the jaggies at the edges of what moves, smoothed on the pixels you see. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture). 2.3.0 fixed the two reasons it did nothing for you: the pass was hung behind the FSR 1 upscaler (it now runs at any upscale setting, at the picture's own size when no scaler runs), and a colour bug in its flat-area shortcut would have greyed the calm parts of the picture. It costs one pass: on a weak phone, leave it off.",
+                          "El antialiasing propio de la app: una pasada FXAA sobre la imagen - los serruchos en los bordes de lo que se mueve, suavizados en los pixeles que ves. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen). 2.3.0 arreglo las dos razones por las que no hacia nada: la pasada colgaba del escalador FSR 1 (ahora corre con cualquier filtro de escalado, al tamano propio de la imagen cuando no hay escalador), y un fallo de color en su atajo de zonas planas habria puesto grises las partes tranquilas de la imagen. Cuesta una pasada: en un telefono debil, dejalo apagado.");
 }
 void reset_graphics_picture_10() { s.draft.antialiasing = defaults().antialiasing; }
 MENU_ENTRY("graphics/picture", 10, rows_graphics_picture_10, reset_graphics_picture_10);
@@ -3995,16 +3991,11 @@ void rows_graphics_picture_60(std::vector<Row>& r) {
     add_switch(r, "bloom", "Bloom", &c.bloom, "bloom");
     add_switch(r, "motion", "Motion blur", &c.motion_blur, "motion_blur");
     add_switch(r, "dof", "Depth of field", &c.depth_of_field, "depth_of_field");
-    // (2.2.0) THE APP'S OWN DoF, on the picture after the engine's: the strength row
-    // (the engine's own dof/bokeh is the real one - the game's depth; this blur is ours)
-    add_number(r, "dofstrength", en_es("Blur strength (ours)", "Fuerza de desenfoque (nuestra)"),
-               &c.dof_strength, 0, 100, 5, "%d%%", "DofStrength");
-    r.back().help = en_es("The app's own depth of field, ON TOP of the game's: the picture blurred at half its size and mixed back where it reads smooth (the far ground and sky), the detailed near kept sharp, the hunting HUD never blurred. The engine's own Depth of field row above is the real one (the game's depth buffer, drawn by the game); this one works from the picture alone - an honest blur, not a depth-true one. 0 is off and costs nothing. Half its size is where the blur runs: cheap on a Mali.",
-                          "El desenfoque de profundidad propio de la app, ENCIMA del del juego: la imagen desenfocada a la mitad de su tamano y mezclada de vuelta donde se lee lisa (el suelo y el cielo lejanos), el cercano detallado queda nitido, el HUD de caza nunca se desenfoca. La fila de Profundidad de campo del motor de arriba es la real (el buffer de profundidad del juego, dibujado por el juego); esta trabaja solo desde la imagen - un desenfoque honesto, no uno fiel a la profundidad. 0 esta apagado y no cuesta nada. La mitad del tamano es donde corre el desenfoque: barato en un Mali.");
-    add_number(r, "doffocus", en_es("Blur focus (ours)", "Foco del desenfoque (nuestro)"),
-               &c.dof_focus, -100, 100, 5, "%+d", "DofFocus");
-    r.back().help = en_es("Where the app's own blur lands: at -100 the smooth ground blurs sooner and the near keeps more of its pixels; at +100 only the very sharpest edges stay and everything smooth blurs. 0 is the middle.",
-                          "Donde cae el desenfoque propio de la app: a -100 el suelo liso se desenfoca antes y el cercano conserva mas de sus pixeles; a +100 solo los bordes muy nitidos quedan y todo lo liso se desenfoca. 0 es el punto medio.");
+    // (2.3.0) THE APP'S OWN DoF ROWS, REMOVED at the owner's word ("remove depth of
+    // field, it does nothing") - and the code agreed: the pass hung behind the FSR 1
+    // upscale gate, so at the Smooth default it never drew once. The engine's own
+    // Depth of field row above stays (the game's real one, its depth, drawn by the
+    // game). The DepthOfField blur of the ENGINE is this row; nothing of ours remains.
     add_switch(r, "radial", "Radial blur", &c.radial_blur, "radial_blur");
     add_switch(r, "haze", "Heat haze", &c.haze, "haze");
     add_switch(r, "dither", "Dither pattern", &c.dither, "dither");
@@ -4315,13 +4306,12 @@ void rows_graphics_advanced_70(std::vector<Row>& r) {  // [Graphics] FrameGen (f
       row.id = "framegen_addin";
       row.title = en_es("Frame generation add-in", "Complemento de generacion de cuadros");
       row.value = st;
-      row.help = en_es("A frame-generation library of your own can run BESIDE the app's built-in one: put liblsfg.so in the app's user folder and this row shows its state. The ABI is four C calls, documented in the app's lsfg.h (lsfg_abi, lsfg_init, lsfg_frame, lsfg_shutdown) - a build of an open-source frame-generation project wired to them works. Without the library nothing changes: the built-in generation runs exactly as before, and a library that does not speak the ABI is refused in its own words here.",
-                       "Una biblioteca de generacion de cuadros propia puede correr JUNTO a la incluida: pon liblsfg.so en la carpeta de usuario de la app y esta fila muestra su estado. El ABI son cuatro llamadas C, documentadas en el lsfg.h de la app (lsfg_abi, lsfg_init, lsfg_frame, lsfg_shutdown) - una build de un proyecto abierto de generacion de cuadros conectada a ellas funciona. Sin la biblioteca nada cambia: la generacion incluida corre igual que antes, y una que no hable el ABI se rechaza aqui con sus propias palabras.");
+      row.help = en_es("The honest answer to \"I can't add the dll\": a Windows .dll cannot load on Android, and this slot could never find ANY file before 2.3.0 (it looked in a place nothing ever set, and even a loaded library was never called). Now: put an ARM64 liblsfg.so - a build of an open-source frame-generation project wired to the four C calls in the app's lsfg.h - in the game's USER folder (the one with your saves and mh4u.ini, the folder your file manager shows; Settings, System, Your game tells its place). The app copies it to its own storage and, with Frame generation on and x2 below, the library draws the made frame; without it the built-in generation runs exactly as before. x3/x4 are refused until the present loop can truly show two made frames between a pair - no fake numbers.",
+                       "La respuesta honesta a \"no puedo agregar la dll\": una .dll de Windows no puede cargarse en Android, y este slot nunca pudo encontrar NINGUN archivo antes de 2.3.0 (buscaba en un lugar que nada fijaba, y aun una biblioteca cargada nunca fue llamada). Ahora: pon un liblsfg.so ARM64 - una build de un proyecto abierto de generacion de cuadros conectada a las cuatro llamadas C del lsfg.h de la app - en la carpeta de USUARIO del juego (la de tus partidas y el mh4u.ini, la que muestra tu explorador de archivos; Ajustes, Sistema, Tu juego dice su lugar). La app la copia a su almacenamiento y, con la generacion de cuadros activada y x2 abajo, la biblioteca dibuja el cuadro hecho; sin ella la generacion incluida corre igual que antes. x3/x4 se rechazan hasta que el bucle de presentacion pueda mostrar de verdad dos cuadros hechos entre un par - sin numeros falsos.");
       r.push_back(std::move(row));
+      lsfg_set_multiplier(s.draft.frame_gen_mult);   // (the row shows the state each time it is drawn)
       if (lsfg_try_load() > 0) {
-          lsfg_set_multiplier(s.draft.frame_gen_mult);
-      } else {
-          // the honest state on the row: the refusal text is already the value
+          // loaded: x2 is live, the multiplier row says so
       }
     }
     static const char* const FG_KEYS[] = {"off", "2", "3", "4"};
@@ -4329,8 +4319,8 @@ void rows_graphics_advanced_70(std::vector<Row>& r) {  // [Graphics] FrameGen (f
     add_choice(r, "framegen_mult", en_es("Made frames per game frame", "Cuadros hechos por cuadro del juego"), fg_mult,
                {en_es("Off (the built-in Simple alone)", "Apagado (solo la Simple incluida)"), "x2", "x3", "x4"},
                [](int v) { s.draft.frame_gen_mult = v; }, "FrameGenMult");
-    r.back().help = en_es("How many made frames the add-in draws between each two of the game's. The built-in Simple makes one between each pair (30 FPS shown as 60); the add-in can draw 2 or 3 (30 shown as 90 or 120), on phones whose screens take it. It needs the add-in library above; without it, this row does nothing.",
-                          "Cuantos cuadros hace el complemento entre cada dos del juego. La Simple incluida hace uno entre cada par (30 FPS vistos como 60); el complemento puede dibujar 2 o 3 (30 vistos como 90 o 120), en telefonos cuyas pantallas lo aguanten. Necesita la biblioteca de arriba; sin ella, esta fila no hace nada.");
+    r.back().help = en_es("The add-in's multiplier. x2 works from 2.3.0: with the library above loaded and Frame generation on, the library draws the one made frame between each two of the game's (30 FPS shown as 60). x3 and x4 are refused for now, in the row's own words: showing two or three made frames between a pair needs the present loop rebuilt for it (each made frame on its own vsync), and a row that promised it without that would be the same fake the rest of this round removed. Without the library, this row does nothing.",
+                          "El multiplicador del complemento. x2 funciona desde 2.3.0: con la biblioteca de arriba cargada y la generacion de cuadros activada, la biblioteca dibuja el unico cuadro hecho entre cada dos del juego (30 FPS vistos como 60). x3 y x4 se rechazan por ahora, con sus propias palabras: mostrar dos o tres cuadros hechos entre un par necesita reconstruir el bucle de presentacion (cada cuadro hecho en su propio vsync), y una fila que lo prometiera sin eso seria el mismo fake que el resto de esta ronda quito. Sin la biblioteca, esta fila no hace nada.");
 }
 void reset_graphics_advanced_70() { s.draft.frame_gen = defaults().frame_gen; }
 // (1.0.2: after Clear shader cache, as the MHGU port's)
@@ -7827,18 +7817,12 @@ void settings_panel(bool* open) {
         // (FSR 1 on the top screen, the same; never with PS1 style, whose pixels are meant to be blocks. 1.1.4:
         // the sharpness / 95 of the row's new top, not / 100 - the row's 100 was RCAS at full, the ringing)
         fsr1_set(now.fsr1 && !now.ps1_filter && now.low_end != LOW_END_BRICK, std::clamp(now.fsr1_sharpness, 0, 95) / 95.0f);
-        // (2.2.0) the app's own chain rides the same call: the DoF, the kernel, FXAA.
+        // (2.3.0) the app's own chain rides the same call: the kernel (sharp bilinear,
+        // the one left) and FXAA. The DoF is gone with its rows; the five pixel-art
+        // kernels are gone with theirs.
         { int kernel = 0;
-          if (!now.ps1_filter && now.low_end != LOW_END_BRICK) {
-            if (now.upscale == "sharp") kernel = 1;
-            else if (now.upscale == "nearest") kernel = 2;
-            else if (now.upscale == "catmull") kernel = 3;
-            else if (now.upscale == "mmpx") kernel = 4;
-            else if (now.upscale == "xbrz") kernel = 5;
-            else if (now.upscale == "anime4k") kernel = 6;
-          }
-          fsr1_picture_chain(now.dof_strength / 100.0f, now.dof_focus / 100.0f, kernel,
-                             now.fxaa, nullptr, 0); }
+          if (!now.ps1_filter && now.low_end != LOW_END_BRICK && now.upscale == "sharp") kernel = 1;
+          fsr1_picture_chain(kernel, now.fxaa); }
         shared_screens_set_clarity(now.clarity / 100.0f);
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
     }

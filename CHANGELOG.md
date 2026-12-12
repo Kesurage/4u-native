@@ -2,6 +2,18 @@
 
 [Español más abajo](#español)
 
+## 2.3.0
+
+The round your reports asked for: the rows that did nothing are gone or fixed, and the ones that stayed were made to actually work - the code agreed with every report.
+
+- **The picture chain's rows were dead, and now they run.** Everything the 2.2.0 round added (the depth of field, the pixel-art upscale filters, FXAA) hung behind a gate that only opened with the FSR 1 upscaler on - and the FSR 1 row is not the default, so at your settings none of it ever drew a single pass. That is why the depth of field "did nothing" and FXAA "didn't work". The gate is fixed: FXAA now runs at any upscale setting, at the picture's own size when no scaler runs.
+- **Depth of field: removed, at your word** - the engine's own Depth of field row (the game's real one, drawn from the game's depth) stays.
+- **The other upscale filters: removed** (Nearest, Catmull-Rom, MMPX, xBRZ, Anime4K) - they were doubly dead: choosing one switched the upscaler path off under it, so no one ever saw one run. What stays: Smooth, FSR 1, SGSR 1 and Sharp bilinear (the pixel-break fix). A saved setting holding a removed filter reads as Smooth.
+- **FXAA had a colour bug besides**: its flat-area shortcut would have returned grey pixels for most of the picture had it ever run. Fixed with the gate.
+- **Game clarity, made the look you described** - "similar to HDR, more vibrant and realistic, waters clearer": vibrance (the colours pushed hardest where they are weakest, no plastic skin, no clipping) plus a visible local contrast on edges and textures. And it STAYS now: the row was never applied at the app's start - every start began with it off, your "it doesn't stick". Both fixed.
+- **The frame generation add-in, made real.** The honest answer to "I can't add the dll": a Windows .dll cannot load on Android - the file must be an ARM64 liblsfg.so (a build of an open-source frame-generation project wired to the four C calls in lsfg.h). And the slot could never find any file anyway: it searched a place nothing ever set, and a library that loaded was never once called. Now: drop liblsfg.so in the game's USER folder (the one with your saves and mh4u.ini), the app copies it to its own storage, and with Frame generation on and x2 the library draws the made frame. x3/x4 are refused in the row's own words until the present loop can truly show two made frames between a pair - no fake numbers.
+- **Performance**: the removed filters are four passes and five shader programs the picture will never pay for again; the chain's programs are compiled only when their row is on; clarity rides the colour pass the screen already runs.
+
 ## 2.2.1
 
 This one fixes the way the app reaches your phone - found in a player's own log, which showed a phone still on 2.1.1 after "updating" twice in one day.
@@ -21,6 +33,18 @@ The ReShade layer is gone entirely, at your word, replaced by the app's own pict
 - **HDR is gone** (the PC-side rows and keys), as you asked - useless on this app's window.
 - **Ray tracing: refused honestly, not faked.** It needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the picture side - a screen-space reflection would be built on a depth it cannot read. The row says exactly that, and points at what IS real: the engine's own lighting, the app's own DoF, the clarity.
 - **Better for Mali**: the DoF blurs at half size, the clarity rides a pass that already runs, the kernels are one pass each - and off is zero draws, always.
+
+## Espanol (2.3.0)
+
+La ronda que pidieron tus reportes: las filas que no hacian nada se quitaron o se arreglaron, y las que se quedaron fueron hechas para funcionar de verdad - el codigo estaba de acuerdo con cada reporte.
+
+- **Las filas de la cadena de imagen estaban muertas, y ahora corren.** Todo lo que agrego la ronda 2.2.0 (el desenfoque de profundidad, los filtros pixel-art de escalado, FXAA) colgaba de una compuerta que solo se abria con el escalador FSR 1 activado - y la fila FSR 1 no es la que viene de fabrica, asi que con tus ajustes nada de eso dibujo una sola pasada. Por eso el desenfoque "no hacia nada" y el FXAA "no funcionaba". La compuerta esta arreglada: FXAA corre con cualquier filtro de escalado, al tamano propio de la imagen cuando no hay escalador.
+- **Desenfoque de profundidad: quitado, a tu palabra** - la fila de Profundidad de campo del motor (la real, dibujada desde la profundidad del juego) se queda.
+- **Los otros filtros de escalado: quitados** (Vecino mas cercano, Catmull-Rom, MMPX, xBRZ, Anime4K) - estaban doblemente muertos: elegir uno apagaba el camino del escalador debajo, asi que nadie vio correr uno nunca. Quedan: Suave, FSR 1, SGSR 1 y Bilineal nitido (la solucion del pixel roto). Un ajuste guardado con un filtro quitado se lee como Suave.
+- **FXAA tenia ademas un fallo de color**: su atajo de zonas planas habria devuelto pixeles grises en casi toda la imagen, de haber corrido. Arreglado con la compuerta.
+- **Claridad del juego, hecha el aspecto que describiste** - "similar a HDR, mas vibrante y realista, las aguas mas claras": vibracion (los colores empujados mas donde mas flojos, sin pieles plasticas, sin saturar) mas un contraste local visible en bordes y texturas. Y ahora SE QUEDA: la fila nunca se aplicaba al arrancar la app - cada arranque empezaba con ella apagada, tu "no se guarda". Ambos arreglados.
+- **El complemento de generacion de cuadros, hecho real.** La respuesta honesta a "no puedo agregar la dll": una .dll de Windows no puede cargarse en Android - el archivo debe ser un liblsfg.so ARM64 (una build de un proyecto abierto de generacion conectada a las cuatro llamadas C del lsfg.h). Y el slot nunca pudo encontrar archivo alguno: buscaba en un lugar que nada fijaba, y una biblioteca cargada nunca fue llamada. Ahora: pon liblsfg.so en la carpeta de USUARIO del juego (la de tus partidas y el mh4u.ini), la app la copia a su almacenamiento, y con la generacion activada y x2 la biblioteca dibuja el cuadro hecho. x3/x4 se rechazan con las palabras de la fila hasta que el bucle pueda mostrar de verdad dos cuadros hechos entre un par - sin numeros falsos.
+- **Rendimiento**: los filtros quitados son cuatro pasadas y cinco programas de sombreado que la imagen nunca volvera a pagar; los programas de la cadena se compilan solo cuando su fila esta activada; la claridad va en la pasada de color que la pantalla ya corre.
 
 ## Espanol (2.2.1)
 
