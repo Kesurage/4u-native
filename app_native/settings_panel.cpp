@@ -3959,11 +3959,15 @@ void rows_graphics_30(std::vector<Row>& r) {
              theme().warn);
 #endif
     }
-    // (2.6.1) [Graphics] WindowScale: the honest lever for the 1080 round's spikes. The app draws
-    // its own picture at this height at the most (the width follows the window's own shape), and
-    // the phone scales the whole thing up smooth - no crop, no bars, no stretch, the touch screen
-    // and the HUD exactly where they always were. The 3D resolution above reads the CAPPED size
-    // too (the row above's own help says the multiple of the 3DS's): one row owns the cost.
+    // (2.6.2) [Graphics] WindowScale: the honest lever for the 1080 round's spikes. The app's
+    // own drawing SURFACE is made at this height at the most (the width follows the screen's own
+    // shape, set before the first buffer is allocated: SDLSurface's constructor, the Java side's
+    // SurfaceHolder.setFixedSize), and the phone's compositor scales the whole thing up to the
+    // panel - no crop, no bars, no stretch, the touch screen and the HUD exactly where they
+    // always were. The 3D resolution above reads this size too (the row above's own help says
+    // the multiple of the 3DS's): one row owns the cost. (The phone only: a PC window has no
+    // such surface, and the row is not shown there.)
+#ifdef __ANDROID__
     {
         static const char* const kKeys[] = {"native", "720", "540"};
         int pick = 0;
@@ -3974,27 +3978,33 @@ void rows_graphics_30(std::vector<Row>& r) {
                    [](int v) { s.draft.window_scale = kKeys[v];
                                app_setting_set("Graphics", "WindowScale", kKeys[v]); },  // (live: the next size read takes it)
                    "WindowScale", s.draft.window_scale);
-        r.back().help = en_es("The size the app draws its own picture at: the top screen, the touch screen, the HUD and the "
-                              "controls are all drawn into a picture of this height at the most (the width follows the "
-                              "window's own shape), and the phone scales it up to its own screen - smooth, nothing cropped, "
-                              "nothing barred, nothing stretched, every control exactly where it was. Your phone's own "
-                              "screen resolution is not touched: a 1080p phone stays 1080p. Why smaller: a 1080p window "
-                              "costs the GPU 2.25 times what a 720p one does, and on a phone that cannot carry it the "
-                              "frame time spikes (the 15-FPS moments) - at 720p the app draws what it drew when the phone "
-                              "itself was 720, and the spikes go with the cost. The 3D resolution row above reads this "
-                              "size too: 100% of 720 is the same 3x of the 3DS it always was. Native: as the versions "
-                              "before 2.6.1 drew.",
-                              "El tamano al que la app dibuja su propia imagen: la pantalla de arriba, la tactil, el HUD y "
-                              "los controles se dibujan en una imagen de esta altura como mucho (el ancho sigue la forma "
-                              "propia de la ventana), y el telefono la agranda hasta su propia pantalla - suave, sin "
-                              "recortes, sin barras, sin estirar, cada control donde estaba. La resolucion propia de tu "
-                              "telefono no se toca: un telefono 1080p sigue en 1080p. Por que mas chica: una ventana "
-                              "1080p cuesta 2.25 veces lo que una 720p, y en un telefono que no puede con eso el tiempo "
-                              "de cuadro se dispara (los momentos de 15 FPS) - a 720p la app dibuja lo que dibujaba "
-                              "cuando el telefono mismo era 720, y los picos se van con el costo. La fila de resolucion "
-                              "3D de arriba tambien lee este tamano: 100% de 720 son los mismos 3x de la 3DS de siempre. "
-                              "Nativa: como dibujaban las versiones antes de 2.6.1.");
+        r.back().help = en_es("The size the app's own picture is DRAWN at: the app's drawing surface is made at this "
+                              "height at the most (the width follows your screen's own shape), and the phone scales the "
+                              "whole thing up to its own panel - smooth, nothing cropped, nothing barred, nothing "
+                              "stretched, every control exactly where your finger expects. Your phone's own screen "
+                              "resolution is not touched: a 1080p phone stays 1080p. Why smaller: a 1080p window costs "
+                              "the GPU 2.25 times what a 720p one does, and on a phone that cannot carry it the frame "
+                              "time spikes - at 720p the app draws what it drew when the phone itself was 720. Takes "
+                              "effect at the NEXT start of the app (the surface is made then; the row does not re-create "
+                              "it under the game). The 3D resolution row above reads this size too: 100% of 720 is the "
+                              "same 3x of the 3DS it always was, and Frame generation is allowed at a 60 FPS limit with "
+                              "it on (the cheaper surface carries the made pictures). 540p: for the weakest phones, "
+                              "softer still. Native: exactly as every version before 2.6.1 drew.",
+                              "El tamano al que se DIBUJA la propia imagen de la app: la superficie de dibujo de la app "
+                              "se crea con esta altura como mucho (el ancho sigue la forma propia de tu pantalla), y el "
+                              "telefono agranda todo hasta su propio panel - suave, sin recortes, sin barras, sin "
+                              "estirar, cada control donde tu dedo lo espera. La resolucion propia de tu telefono no se "
+                              "toca: un telefono 1080p sigue en 1080p. Por que mas chica: una ventana 1080p cuesta 2.25 "
+                              "veces lo que una 720p, y en un telefono que no puede con eso el tiempo de cuadro se "
+                              "dispara - a 720p la app dibuja lo que dibujaba cuando el telefono mismo era 720. Se "
+                              "aplica al VOLVER A ABRIR la app (la superficie se crea entonces; la fila no la recrea "
+                              "bajo el juego). La fila de resolucion 3D de arriba tambien lee este tamano: 100% de 720 "
+                              "son los mismos 3x de la 3DS de siempre, y la generacion de cuadros se permite con un "
+                              "limite de 60 FPS con esta fila puesta (la superficie mas barata puede con las imagenes "
+                              "hechas). 540p: para los telefonos mas debiles, todavia mas suave. Nativa: "
+                              "exactamente como dibujaban las versiones antes de 2.6.1.");
     }
+#endif
 }
 void reset_graphics_30() { s.draft.scale = defaults().scale; s.draft.window_scale = defaults().window_scale; }
 MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
@@ -5688,8 +5698,8 @@ const Help HELP[] = {
      "El antialiasing del propio juego, que suaviza los bordes. Apagado se ahorra su pasada: con mucha resolución 3D los bordes siguen finos, y un teléfono débil gana cuadros."},
     {"HdPackSize", "Full: each texture of the pack as it comes, the pack's own look. Half: half its width and height, a quarter of the memory, for a phone that runs short of it with a whole pack (only textures four times the game's or more, so they stay at least twice as sharp as the game's own). It applies at the next start.",
      "Completo: cada textura del pack como viene, el aspecto propio del pack. Mitad: la mitad de ancho y de alto, un cuarto de la memoria, para un teléfono al que no le alcanza con un pack entero (solo las texturas de cuatro veces la del juego o más, así siguen siendo al menos el doble de nítidas que las del juego). Se aplica al volver a abrir el juego."},
-    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only with a 30 or 40 FPS limit on a screen at twice that or more (60 on a 120 Hz screen) - with the limit over 40 it refuses, honestly: at 60 the made pictures cost more GPU than they are worth, and that cost is why it is off by default. Not in the game's menus. The screen's rate is only asked for twice the limit while pictures are really being made, and only when a pause or a resume lasts. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself, and after the third time it turns off for the rest of the hunt, the screen going back to the FPS limit's rate. The HUD is never warped. Off by default.",
-     "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo con un límite de 30 o 40 FPS en una pantalla al doble de eso o más (60 en una de 120 Hz) - con el límite sobre 40 se rehúsa, con honestidad: a 60 las imágenes hechas cuestan más GPU de lo que valen, y ese costo es por lo que viene apagada. No en los menús del juego. La tasa de la pantalla solo se pide al doble del límite mientras las imágenes se hacen de verdad, y solo cuando una pausa o una reanudación dura. Agrega un poco de retardo de entrada (una refrescada de la pantalla), el movimiento rápido puede mostrar artefactos (manchas en los bordes de lo que se mueve), y cuesta trabajo de GPU: si el juego queda por debajo de su límite con ella por unos segundos (un teléfono débil), se pausa sola, y a la tercera vez se apaga por el resto de la cacería, volviendo la pantalla a la tasa del límite. El HUD nunca se deforma. Apagada de fábrica."},
+    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only with a 30 or 40 FPS limit on a screen at twice that or more (60 on a 120 Hz screen) - with the limit over 40 it refuses, honestly: at 60 the made pictures cost more GPU than they are worth, and that cost is why it is off by default. The one exception: with App picture size (Picture and sound) at 720p or 540p the app's own drawing is 2.25x cheaper, and a 60 limit can carry the made pictures again - there the row is worth a try. Not in the game's menus. The screen's rate is only asked for twice the limit while pictures are really being made, and only when a pause or a resume lasts. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself, and after the third time it turns off for the rest of the hunt, the screen going back to the FPS limit's rate. The HUD is never warped. Off by default.",
+     "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo con un límite de 30 o 40 FPS en una pantalla al doble de eso o más (60 en una de 120 Hz) - con el límite sobre 40 se rehúsa, con honestidad: a 60 las imágenes hechas cuestan más GPU de lo que valen, y ese costo es por lo que viene apagada. La única excepción: con Tamano de la imagen de la app (Imagen y sonido) en 720p o 540p el propio dibujo de la app cuesta 2.25 veces menos, y un límite de 60 puede con las imágenes hechas otra vez - ahí la fila vale la pena probarla. No en los menús del juego. La tasa de la pantalla solo se pide al doble del límite mientras las imágenes se hacen de verdad, y solo cuando una pausa o una reanudación dura. Agrega un poco de retardo de entrada (una refrescada de la pantalla), el movimiento rápido puede mostrar artefactos (manchas en los bordes de lo que se mueve), y cuesta trabajo de GPU: si el juego queda por debajo de su límite con ella por unos segundos (un teléfono débil), se pausa sola, y a la tercera vez se apaga por el resto de la cacería, volviendo la pantalla a la tasa del límite. El HUD nunca se deforma. Apagada de fábrica."},
     {"Shadows", "The shadows of the hunters, the monsters and the scenery. Off: none are drawn, faster on a weak phone. It applies at once.",
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},
     {"Anisotropy", "The host's anisotropic filtering over the game's textures. The ground and the floors shimmer at a grazing angle (the 3D resolution at 3x and more, a Mali-G57's Helio G100 among them): off, the console's exact look; 2x to 16x, the samples taken along the angle. It builds with the game's shaders: at once at the next start.",

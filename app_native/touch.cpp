@@ -3000,10 +3000,6 @@ void window_size(State &s) {  // (the fingers' pixels: the window's, as android_
     if (s.w > 0 && s.h > 0) return;
     int w = 0, h = 0;
     if (g_renderer) SDL_GetRenderOutputSize(g_renderer, &w, &h);
-    // (2.6.1) [Graphics] WindowScale: the controls are drawn in the CAPPED coordinates (the
-    // renderer scale lands them on the window); the fingers are fractions of the real window.
-    // The px they are mapped to must be the capped pair, the same place the draws are.
-    window_scale_capped(w, h, &w, &h);
     s.w = (float)w, s.h = (float)h;
 }
 
@@ -5410,13 +5406,10 @@ bool touch_event(const SDL_Event &e, const UiScreens &screens) {
 #ifndef __ANDROID__
     {  // (the PC: a window resized - the fingers' and the mouse's places in its new size at once, not at the next frame)
         int w = 0, h = 0;
-        if (g_renderer && SDL_GetRenderOutputSize(g_renderer, &w, &h) && w > 0 && h > 0) {
-            window_scale_capped(w, h, &w, &h);  // (2.6.1: the capped pair, as window_size's)
-            if (w != (int)g_s.w || h != (int)g_s.h) {
-                touch_reset();
-                g_s.w = (float)w, g_s.h = (float)h;
-                fprintf(stderr, "[touch] window %dx%d\n", w, h);
-            }
+        if (g_renderer && SDL_GetRenderOutputSize(g_renderer, &w, &h) && w > 0 && h > 0 && (w != (int)g_s.w || h != (int)g_s.h)) {
+            touch_reset();
+            g_s.w = (float)w, g_s.h = (float)h;
+            fprintf(stderr, "[touch] window %dx%d\n", w, h);
         }
     }
 #endif

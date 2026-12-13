@@ -1217,15 +1217,10 @@ int main(int argc, char* argv[]) {
     int win_w = 0, win_h = 0;
     SDL_GetRenderOutputSize(renderer, &win_w, &win_h);
     Logf("window %dx%d, renderer %s, vsync %s", win_w, win_h, SDL_GetRendererName(renderer), pc_display_vsync() ? "on" : "off");
-    // (2.6.1) [Graphics] WindowScale, the PC too: the app's own picture drawn at the capped
-    // height at the most (the width follows the window's shape), landed by the renderer's scale.
-    int draw_w = win_w, draw_h = win_h;
-    window_scale_capped(win_w, win_h, &draw_w, &draw_h);
-    if (draw_w > 0 && draw_h > 0 && (draw_w != win_w || draw_h != win_h)) {
-        Logf("window scale: the app draws at %dx%d, the window %dx%d ([Graphics] WindowScale)",
-             draw_w, draw_h, win_w, win_h);
-        SDL_SetRenderScale(renderer, static_cast<float>(win_w) / draw_w, static_cast<float>(win_h) / draw_h);
-    }
+    // (2.6.2) [Graphics] WindowScale is the phone's own row: the app's SURFACE is made at the
+    // capped size before the renderer is born (Android's SurfaceHolder.setFixedSize), and the
+    # phone's compositor scales it. A PC window has no such surface: the row shows but does not
+    # shrink anything on the PC (its help says so).
     // The screen's own size for the shape and the 3D resolution (the desktop's, as the phone's screen on Android)
     int screen_w = 1920, screen_h = 1080;
     if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window))) {
@@ -1402,7 +1397,7 @@ int main(int argc, char* argv[]) {
     SDL_FingerID touch_finger = 0;
     bool touching = false, touching_items = false;
     DisplayOptions display = ReadDisplayOptions();
-    Layout layout = ComputeLayout(draw_w, draw_h, 400, 240, 320, 240, bottom_shown, display);
+    Layout layout = ComputeLayout(win_w, win_h, 400, 240, 320, 240, bottom_shown, display);
     mh4n::InputState last_sent;
     size_t next_shot = 0;
 
@@ -1628,7 +1623,7 @@ int main(int argc, char* argv[]) {
         }
         SDL_FRect town_rect{};
         float town_alpha = 1;
-        const bool town_large = town_view(draw_w, draw_h, &town_rect, &town_alpha);
+        const bool town_large = town_view(win_w, win_h, &town_rect, &town_alpha);
         bottom_shown = ui_bottom_wanted() || town_large;
         if (settings_panel_closed_now()) {
             display = ReadDisplayOptions();
@@ -1644,7 +1639,7 @@ int main(int argc, char* argv[]) {
             ApplyFsr1();
             vignette_set(app_setting_int("Colour", "Vignette", 0));
         }
-        layout = ComputeLayout(draw_w, draw_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
+        layout = ComputeLayout(win_w, win_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
                                static_cast<u32>(bottom_view.width), static_cast<u32>(bottom_view.height), bottom_shown, display);
         {  // (the part of the picture shown: the HUD's sides go to its edges)
             static float told = -1;
@@ -1654,7 +1649,7 @@ int main(int argc, char* argv[]) {
                 told = shown;
             }
         }
-        quick_items_update(draw_w, draw_h, bottom_shown);
+        quick_items_update(win_w, win_h, bottom_shown);
         {
             static unsigned every_read = ~0u;
             static bool every_frame = false;
@@ -1790,7 +1785,7 @@ int main(int argc, char* argv[]) {
             int follow = 0;
             SDL_Texture* made = frame_gen_make(renderer, top_view, present_pacing_cadence(), boxes, nb, skip, &follow);
             if (made != nullptr) {
-                const bool hdr = pc_hdr_begin(renderer, draw_w, draw_h);
+                const bool hdr = pc_hdr_begin(renderer, win_w, win_h);
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
                 SDL_RenderClear(renderer);
                 SDL_FRect top = layout.top;
@@ -1806,23 +1801,23 @@ int main(int argc, char* argv[]) {
                 made_view.top = true;
                 made_view.source = SDL_FRect{0, 0, fw, fh};
                 made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
-                if (DrawTopFsr1(renderer, made_view, layout.crop, top, draw_w, draw_h)) {
+                if (DrawTopFsr1(renderer, made_view, layout.crop, top, win_w, win_h)) {
                 } else if (layout.crop > 0) {
-                    shared_screens_draw_part(made_view, SDL_FRect{layout.crop, 0, 1 - 2 * layout.crop, 1}, top, draw_w, draw_h);
+                    shared_screens_draw_part(made_view, SDL_FRect{layout.crop, 0, 1 - 2 * layout.crop, 1}, top, win_w, win_h);
                 } else {
-                    shared_screens_draw(made_view, top, draw_w, draw_h);
+                    shared_screens_draw(made_view, top, win_w, win_h);
                 }
                 vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
-                if (layout.bottom_shown) shared_screens_draw(bottom_view, layout.bottom, draw_w, draw_h, layout.bottom_alpha);
+                if (layout.bottom_shown) shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
                 if (hdr) pc_hdr_overlay(renderer);
-                ui_frame(draw_w, draw_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, true);
+                ui_frame(win_w, win_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, true);
                 if (hdr) pc_hdr_present(renderer, pc_display_vsync());
                 else SDL_RenderPresent(renderer);
                 frame_gen_presented();
             }
         }
         new_top = false;
-        const bool hdr = pc_hdr_begin(renderer, draw_w, draw_h);  // (the HDR output: SDL draws into its pictures, pc_hdr.h)
+        const bool hdr = pc_hdr_begin(renderer, win_w, win_h);  // (the HDR output: SDL draws into its pictures, pc_hdr.h)
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         {  // (the top screen's first row is an edge the game never draws: drawn one 3DS row taller, that row above the
@@ -1833,11 +1828,11 @@ int main(int argc, char* argv[]) {
                 top.y -= row;
                 top.h += row;
             }
-            if (DrawTopFsr1(renderer, top_view, layout.crop, top, draw_w, draw_h)) {  // (FSR 1: fsr1.h, 1.0.2)
+            if (DrawTopFsr1(renderer, top_view, layout.crop, top, win_w, win_h)) {  // (FSR 1: fsr1.h, 1.0.2)
             } else if (layout.crop > 0) {
-                shared_screens_draw_part(top_view, SDL_FRect{layout.crop, 0, 1 - 2 * layout.crop, 1}, top, draw_w, draw_h);
+                shared_screens_draw_part(top_view, SDL_FRect{layout.crop, 0, 1 - 2 * layout.crop, 1}, top, win_w, win_h);
             } else {
-                shared_screens_draw(top_view, top, draw_w, draw_h);
+                shared_screens_draw(top_view, top, win_w, win_h);
             }
         }
         vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
@@ -1847,9 +1842,9 @@ int main(int argc, char* argv[]) {
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, static_cast<u8>(160 * std::clamp(town_alpha, 0.0f, 1.0f)));
                 SDL_RenderFillRect(renderer, nullptr);
             }
-            shared_screens_draw(bottom_view, layout.bottom, draw_w, draw_h, layout.bottom_alpha);
+            shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
         }
-        if (g_items_picture.load(std::memory_order_relaxed)) quick_items_draw(bottom_view, draw_w, draw_h, display.opacity);
+        if (g_items_picture.load(std::memory_order_relaxed)) quick_items_draw(bottom_view, win_w, win_h, display.opacity);
         static bool first_picture_told = false;
         if (top_view.texture != nullptr && !first_picture_told) {
             first_picture_told = true;
@@ -1873,13 +1868,13 @@ int main(int argc, char* argv[]) {
         if (hdr) pc_hdr_overlay(renderer);  // (the overlay at the paper white, unspread)
         // (the touch controls: hidden while a controller is connected, as on Android; at Auto touch.cpp keeps them hidden
         // until a real touch screen is touched - a keyboard and a mouse play)
-        ui_frame(draw_w, draw_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, controls_real_pad());
+        ui_frame(win_w, win_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, controls_real_pad());
         send_input();
         while (next_shot < g_shot_frames.size() && ScriptClock(shown_game_frame) >= g_shot_frames[next_shot]) {
             SaveShot(renderer, g_wall_clock ? g_shot_frames[next_shot] : shown_game_frame);
             ++next_shot;
         }
-        LiveShot(renderer, draw_w, draw_h);
+        LiveShot(renderer, win_w, win_h);
         mh4n::pacing::Mark(mh4n::pacing::kAppPresentIn, shown_game_frame);  // (MH4N_PACING_TRACE: the window's presents)
         if (hdr) pc_hdr_present(renderer, pc_display_vsync());
         else SDL_RenderPresent(renderer);
@@ -1993,15 +1988,7 @@ int main(int argc, char* argv[]) {
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 SDL_GetRenderOutputSize(renderer, &win_w, &win_h);
                 // (2.6.1) the cap re-taken at every size change, the scale with it
-                window_scale_capped(win_w, win_h, &draw_w, &draw_h);
-                if (draw_w > 0 && draw_h > 0 && (draw_w != win_w || draw_h != win_h)) {
-                    SDL_SetRenderScale(renderer, static_cast<float>(win_w) / draw_w, static_cast<float>(win_h) / draw_h);
-                } else {
-                    draw_w = win_w, draw_h = win_h;
-                    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
-                }
-                // (the mouse's and the fingers' places in the new layout at once, not at the next picture)
-                layout = ComputeLayout(draw_w, draw_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
+                layout = ComputeLayout(win_w, win_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
                                        static_cast<u32>(bottom_view.width), static_cast<u32>(bottom_view.height), bottom_shown,
                                        display);
                 break;

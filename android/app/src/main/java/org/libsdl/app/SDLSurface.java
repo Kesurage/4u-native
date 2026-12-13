@@ -56,6 +56,38 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         super(context);
         getHolder().addCallback(this);
 
+        // (2.6.2, com.mh4u.port.WindowScale) the app's own drawing surface at a smaller fixed
+        // size (720/540) when the player picked one in the settings: the phone's compositor
+        // scales it up to the panel, and the app itself - every draw, every touch, every menu -
+        // works in the smaller size it is told the surface is. The size is set before the first
+        // buffer is allocated (here, in the constructor: setFixedSize after a buffer exists
+        // would force the surface to be re-created and lose the GL context), so the row takes
+        // effect at the next start of the app. 0 (native): the phone's own size, exactly as
+        // every version before 2.6.1 drew.
+        try {
+            int h = com.mh4u.port.WindowScale.read(context);
+            if (h > 0) {
+                android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+                ((WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+                // the width follows the panel's own aspect (its long side over the height asked):
+                // nothing cropped, barred or stretched on any panel. A panel already at or under
+                // the height asks for nothing (the cap only ever shrinks).
+                int fw = Math.round(h * m.widthPixels / (float)Math.max(1, m.heightPixels));
+                if (m.widthPixels <= m.heightPixels && Math.max(m.widthPixels, m.heightPixels) <= h) {
+                    // (a panel shorter than the cap in both sides: native, as before)
+                    Log.v("SDL", "WindowScale: the panel " + m.widthPixels + "x" + m.heightPixels + " is at or under " + h + " - not applied");
+                } else if (m.widthPixels > m.heightPixels) {
+                    getHolder().setFixedSize(fw, h);
+                    Log.v("SDL", "WindowScale: the app's surface " + fw + "x" + h + ", the panel " + m.widthPixels + "x" + m.heightPixels);
+                } else {
+                    getHolder().setFixedSize(h, fw);  // (portrait at the moment of the start: the pair turned)
+                    Log.v("SDL", "WindowScale: the app's surface " + h + "x" + fw + ", the panel " + m.widthPixels + "x" + m.heightPixels);
+                }
+            }
+        } catch (Exception e) {
+            Log.v("SDL", "WindowScale: not applied (" + e + ")");
+        }
+
         scaleGestureDetector = new ScaleGestureDetector(context, this);
 
         setFocusable(true);

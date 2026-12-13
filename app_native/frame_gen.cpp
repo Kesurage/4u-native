@@ -38,6 +38,7 @@
 //                              made one saved: two builds, or the two ways below, compared on the same pictures
 //   MH4U_FRAMEGEN_EDGE=0       (tests) the field's blend at every pixel, as before 1.0.2.7 (step 5)
 #include "frame_gen.h"
+#include "app_settings.h"  // (2.6.2) window_scale_limit: the surface cap voids the cap-60 refusal
 
 #ifdef __ANDROID__
 #include <jni.h>   // (2.5.0: Tell's verdict reaches GameActivity.setFrameGen)
@@ -758,8 +759,13 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     const int h = view.target ? view.target_layout.UprightHeight() : view.height;
     const char* why = skip;
     if (why != nullptr) ++g.n_skip;
-    else if (!eval && perfstats_fps_cap() > 40.0f)
+    else if (!eval && perfstats_fps_cap() > 40.0f && window_scale_limit() <= 0)
         why = "the FPS limit is over 40: frame generation is for a 30 or 40 limit (at 60 the made pictures cost more GPU than they are worth - this is the honest refusal, not a failure)", ++g.n_cadence;
+    // (2.6.2) the surface cap voids the premise above: the app's own picture is 2.25x cheaper
+    // with [Graphics] WindowScale on, so at a 60 limit the made pictures are worth their GPU
+    // again - the row owns the cost, the framegen rides the cheaper surface.
+    else if (!eval && perfstats_fps_cap() > 40.0f && window_scale_limit() > 0 && n < 2)
+        why = "the surface is capped and the FPS limit is over 40, but the screen is not at twice the limit or more: no picture can be made between the game's", ++g.n_cadence;
     else if (!eval && n < 2) why = "the FPS limit is not half the screen's refresh rate or less", ++g.n_cadence;
     else if (w < 64 || h < 64 || (!view.target && view.texture == nullptr)) why = "no picture of the top screen yet", ++g.n_skip;
     else if (!eval && g.pauses >= 3) why = "the game can't keep its frame rate with it: off until the game starts again", ++g.n_slow;

@@ -282,11 +282,6 @@ void ui_frame(int width, int height, const UiScreens& screens, bool controller) 
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    // (2.6.1) [Graphics] WindowScale: the canvas says the CAPPED size (the draws' own
-    // coordinates) - the backend re-reads the real window every frame and would put every
-    // control off the finger's place. The fingers are real-window fractions; ImGui's mouse
-    // mapping multiplies them by DisplaySize, the capped pair: the same place the draws are.
-    ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
     // this frame's buttons and sticks (the camera's turn adds up until ui_take_input hands it over)
     UiInput in;
     in.cam_yaw = g_input.cam_yaw, in.cam_pitch = g_input.cam_pitch;
@@ -324,12 +319,6 @@ void ui_update(int width, int height, const UiScreens& screens, bool controller)
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    // (2.6.1) [Graphics] WindowScale: the backend sizes the canvas at the REAL window every
-    // frame; the draws are made in the capped coordinates (SDL's renderer scale lands them),
-    // so the canvas says the capped size or every control lands off the finger. The fingers
-    // themselves are fractions of the real window - ImGui's own mouse mapping (ui_event)
-    // multiplies by DisplaySize, which is now the capped pair: the same place the draws are.
-    ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
     UiInput in;
     in.cam_yaw = g_input.cam_yaw, in.cam_pitch = g_input.cam_pitch;
     town_watch();

@@ -73,7 +73,6 @@ int render_scale_times(int percent);
 // the phone's panel is never asked for anything. Aspect-true: the cap is on the height and the
 // width follows the window's own shape - no crop, no bars, no stretch.
 int window_scale_limit();  // 0 native, else 720/540
-void window_scale_capped(int w, int h, int* cw, int* ch);  // the aspect-true cap
 // What the renderer draws a 3D resolution at, the Adreno fix's floor taken in (first_run.h; `adreno_fix`: AdrenoFix is
 // auto), and no more than the GPU can draw (first_run.h gpu_scale_limit). The dither's default follows it: the game's
 // grid over a picture above 1x
