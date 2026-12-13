@@ -24,7 +24,7 @@ public final class WindowScale {
     private WindowScale() {}
 
     /** The height in lines (720/540), 0 for the phone's own. */
-    static int read(Context c) {
+    public static int read(Context c) {
         File ini = new File(AppHome.home(c), "mh4u-app.ini");
         String section = "";
         try (BufferedReader r = new BufferedReader(new FileReader(ini))) {
