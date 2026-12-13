@@ -58,6 +58,7 @@
 #include "first_run.h"
 // (2.4.0) frame generation removed at the owner's word ("the new game gen does not work - remove it")
 #include "fsr1.h"
+#include "vignette.h"
 #include "game_options.h"
 #include "gpu_driver.h"
 #include "perf_hint.h"
@@ -581,17 +582,20 @@ Layout ComputeLayout(int w, int h, u32 top_w, u32 top_h, u32 bot_w, u32 bot_h, b
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    // (2.4.0) FSR 1 is gone; a saved "fsr1" here reads as Smooth (the row is gone with
-    // it - the settings' own map sends every removed value to the honest default).
+    // (2.5.0, the merge) FSR 1 is BACK at the owner's word ("bring the working fsr
+    // back"), on upstream's own v11 machinery: one mode-driven setter for FSR 1 and
+    // SGSR 1 both (fsr1.h's UPSCALE_*), the sharpness row restored with it.
     const std::string upscale = app_setting("Graphics", "Upscale", "smooth");
-    // The chain at the start: the kernel (sharp bilinear, the one left) and FXAA - and
-    // THE CLARITY STARTUP FIX (2.3.0), kept: the row is applied at the start, or every
-    // start began with it 0 ("it doesn't stick").
+    fsr1_set(ps1 ? UPSCALE_OFF : fsr1_mode_of(upscale.c_str()),
+             std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
+    // The fork's chain at the start, kept: the sharp-bilinear kernel, FXAA, and THE
+    // CLARITY STARTUP FIX (2.3.0) - the row is applied at the start or every start
+    // began with it 0 ("it doesn't stick").
     { int kernel = 0;
       if (!ps1 && upscale == "sharp") kernel = 1;
       fsr1_picture_chain(kernel, app_setting_bool("Graphics", "Fxaa", false)); }
     shared_screens_set_clarity(std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100) / 100.0f);
-    topfx_set();  // (1.1: [Graphics] Upscale = sgsr1. 1.1.9: the tuned bloom is gone - the SGSR mode alone)
+    topfx_set();  // (the bloom's rows alone now - SGSR 1 moved to fsr1.cpp in the merge)
 }
 
 }  // namespace
@@ -886,9 +890,12 @@ int main(int argc, char* argv[]) {
         // off when the row is off. mh4u.ini's row is the port's own; the settings panel writes it live.
         shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style, 1.0.1.1: off as it comes)
-                               app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
+                               app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
+                                   app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)
         ApplyFsr1();  // (1.0.2: FSR 1 on the top screen, off as it comes)
         shared_screens_set_fast_top(app_setting_bool("Graphics", "FastTopScreen", false));  // (1.0.2: off as it comes)
+        vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
+        perf_hint_set_high_heat(app_heat_high());  // (v11: the Heat limit, normal as it comes)
     }
 
     std::string problem;
@@ -936,7 +943,7 @@ int main(int argc, char* argv[]) {
                     args.push_back(std::to_string(std::clamp(std::atoi(value.c_str()), 0, 100)));
                 }
                 if (section == "Graphics" && key == "RenderScale") {  // the 3D resolution: % of the phone's, 0 the 3DS's
-                    render_percent = std::clamp(std::atoi(value.c_str()), 0, 100);
+                    render_percent = std::clamp(std::atoi(value.c_str()), 0, kRenderScaleMax);
                 }
                 if (section == "Graphics" && key == "RenderThread") {  // the renderer on a thread of its own (on|off)
                     render_thread = value == "off" ? "off" : "on";
@@ -952,10 +959,13 @@ int main(int argc, char* argv[]) {
             std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d: %dx the 3DS's\n", render_percent, screen_w, screen_h,
                          asked_times);
             if (adreno_fix_applies()) {
-                std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver%s\n",
+                std::fprintf(stderr, "[Info] App: Adreno fix %s: %s on a Vulkan %u.%u.%u driver (V@%04d)%s\n",
                              app_adreno_fix() ? "auto" : "off", first_run_gpu_name().c_str(), (api >> 22) & 0x7Fu,
-                             (api >> 12) & 0x3FFu, api & 0xFFFu,
+                             (api >> 12) & 0x3FFu, api & 0xFFFu, first_run_qualcomm_driver(),
                              scale_times != asked_times ? ": drawn at 3x (it misdraws below 720 lines)" : "");
+            } else if (first_run_gpu_name().find("610") != std::string::npos && first_run_qualcomm_driver() >= 600) {
+                std::fprintf(stderr, "[Info] App: Adreno fix: %s on its driver V@%04d: no 3x floor (its lost devices came on V@0502)\n",
+                             first_run_gpu_name().c_str(), first_run_qualcomm_driver());
             }
             if (const int limit = gpu_scale_limit(); limit > 0 && adreno_fix_scale(asked_times, app_adreno_fix()) > limit) {
                 std::fprintf(stderr, "[Info] App: 3D resolution: drawn at %dx, the most this GPU can (its images go up to %u "
@@ -1431,9 +1441,12 @@ int main(int argc, char* argv[]) {
             shared_screens_set_colour(colour);
             shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);  // (the glow: the Bloom row's)
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style's: the same)
-                                   app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
+                                   app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
+                                       app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)
             ApplyFsr1();
             shared_screens_set_fast_top(app_setting_bool("Graphics", "FastTopScreen", false));
+            vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
+            perf_hint_set_high_heat(app_heat_high());  // (v11: the Heat limit, normal as it comes)
         }
         {  // (the cutout's sides again now and then: the window's insets come after its first frames)
             static Uint64 cut_next = 0;
@@ -1596,9 +1609,63 @@ int main(int argc, char* argv[]) {
             last_present_ms = now;
             new_picture = false;
         }
-        // (2.4.0) THE MADE-FRAME BLOCK, REMOVED at the owner's word ("the new game gen does not
-        // work - remove it"). Frame generation - the app's own (frame_gen.cpp, 976 lines) and the
-        // add-in slot - is gone whole in 2.4.0; the game's pictures are shown as they come.
+        // FRAMEGEN: ([Graphics] FrameGen, frame_gen.h) a new top picture at half the display's rate or less: the picture
+        // made between the last one and it is presented first, with the touch screen, the controls and the menus over it
+        // as over the game's own; the game's follows the vsyncs frame_gen says. With the setting off nothing here runs.
+        bool made_shown = false;
+        if (new_frame && frame_gen_enabled()) {
+            const Port::Hooks::GameState game = Port::Hooks::CurrentGameState();
+            const char* skip = ui_settings_open() || touch_editor_holds() ? "the settings or the layout editor are open"
+                               : game.front_end == 1                       ? "the title or a save's choice"
+                               : game.menu == 1                            ? "a menu or a window of the game's"
+                               : !problem.empty()                          ? "a message on the screen"
+                                                                           : nullptr;
+            FrameGenBox boxes[Port::Hooks::HUD_PART_COUNT];
+            int nb = 0;
+            for (int k = 0; k < Port::Hooks::HUD_PART_COUNT; ++k)
+                if (game.hud[k].shown == 1) std::memcpy(boxes[nb++].r, game.hud[k].rect, sizeof boxes[0].r);
+            int follow = 0;
+            SDL_Texture* made = frame_gen_make(renderer, top_view, present_pacing_cadence(), boxes, nb, skip, &follow);
+            if (made != nullptr) {
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                SDL_RenderClear(renderer);
+                SDL_FRect top = layout.top;
+                if (top.y < 0.5f) {  // (as the game's picture below: one 3DS row taller, that row above the window)
+                    const float row = top.h / 240.0f * 2;
+                    top.y -= row;
+                    top.h += row;
+                }
+                {  // (drawn as a screen SDL would draw: whatever shared_screens puts on the game's screens goes on it too)
+                    SharedScreenView made_view;
+                    float fw = 0, fh = 0;
+                    SDL_GetTextureSize(made, &fw, &fh);
+                    made_view.texture = made;
+                    made_view.top = true;
+                    made_view.source = SDL_FRect{0, 0, fw, fh};
+                    made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
+                    if (!fsr1_draw(renderer, made_view, top, win_w, win_h)) shared_screens_draw(made_view, top, win_w, win_h);
+                }
+                vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
+                if (layout.bottom_shown) {
+                    if (town_large) {
+                        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+                        SDL_SetRenderDrawColor(renderer, 0, 0, 0, static_cast<u8>(160 * std::clamp(town_alpha, 0.0f, 1.0f)));
+                        SDL_RenderFillRect(renderer, nullptr);
+                    }
+                    shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
+                }
+                if (g_items_picture.load(std::memory_order_relaxed))  // (1.0.1.1: the quick items' piece)
+                    quick_items_draw(bottom_view, win_w, win_h, display.opacity);
+                static const bool no_ui_made = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
+                if (!no_ui_made) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+                send_input();
+                present_pacing_before_present(true, perfstats_fps_cap());
+                SDL_RenderPresent(renderer);
+                frame_gen_presented();
+                present_pacing_follow(follow);
+                made_shown = true;
+            }
+        }
         shared_screens_frame_begin();
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -1616,6 +1683,7 @@ int main(int argc, char* argv[]) {
                 shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
             }
         }
+        vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
         shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());
         if (layout.bottom_shown) {
             if (town_large) {  // (the top screen dimmed under the town's large touch screen)
@@ -1635,7 +1703,8 @@ int main(int argc, char* argv[]) {
         }
         // MH4U_DEBUG_NO_UI=1 (a measurement aid): the screens alone, without the touch controls and the menus
         static const bool no_ui = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
-        if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+        if (!no_ui && made_shown) ui_redraw();  // (FRAMEGEN: the same controls as over the made picture just presented)
+        else if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
         send_input();  // (the touch controls' input of this frame now: the present may wait for a buffer)
         // A test run (launch.txt's args with a scripted input) ignores the controls: say so on the screen, or a player who
         // picks the phone up thinks the game is broken

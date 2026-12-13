@@ -45,6 +45,7 @@
 #include "diag.h"
 #include "first_run.h"
 #include "fsr1.h"
+#include "vignette.h"
 #include "present_pacing.h"
 #include "mh4n/pacing_trace.h"
 #include "game_options.h"
@@ -985,7 +986,7 @@ void PresentStats(u32 game_frame) {
 void ApplyFsr1() {
     const bool ps1 = app_setting_bool("Graphics", "Ps1Filter", false) ||
                      app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK;
-    fsr1_set(app_setting("Graphics", "Upscale", "smooth") == "fsr1" && !ps1,
+    fsr1_set(ps1 ? UPSCALE_OFF : fsr1_mode_of(app_setting("Graphics", "Upscale", "smooth").c_str()),  // (v11: SGSR 1 too)
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
 }
 // The top screen into `dst` with FSR 1 (fsr1_draw), the middle of the picture when a narrower window shows that
@@ -1283,6 +1284,7 @@ int main(int argc, char* argv[]) {
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),
                                app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
         ApplyFsr1();  // (1.0.2: FSR 1 on the top screen, off as it comes)
+        vignette_set(app_setting_int("Colour", "Vignette", 0));  // (v11: off as it comes, vignette.h)
     }
 
     // the game, on its own thread
@@ -1305,7 +1307,7 @@ int main(int argc, char* argv[]) {
             args.push_back(std::to_string(std::clamp(std::atoi(volume.c_str()), 0, 100)));
         }
         if (const std::string scale = app_setting("Graphics", "RenderScale"); !scale.empty())
-            render_percent = std::clamp(std::atoi(scale.c_str()), 0, 100);
+            render_percent = std::clamp(std::atoi(scale.c_str()), 0, kRenderScaleMax);
         if (app_setting("Graphics", "RenderThread", "on") == "off") render_thread = "off";
         const int scale_times = render_scale_used(render_percent, false);
         std::fprintf(stderr, "[Info] App: 3D resolution %d %% of %dx%d: %dx the 3DS's\n", render_percent, screen_w, screen_h,
@@ -1631,6 +1633,7 @@ int main(int argc, char* argv[]) {
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),
                                    app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK);
             ApplyFsr1();
+            vignette_set(app_setting_int("Colour", "Vignette", 0));
         }
         layout = ComputeLayout(win_w, win_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
                                static_cast<u32>(bottom_view.width), static_cast<u32>(bottom_view.height), bottom_shown, display);
@@ -1731,8 +1734,85 @@ int main(int argc, char* argv[]) {
             last_present_ms = now;
             new_picture = false;
         }
-        // (2.4.0) THE MADE-FRAME BLOCK, REMOVED with frame generation itself
-        new_top = false;        new_top = false;
+        // FRAMEGEN ([Graphics] FrameGen, frame_gen.h, as android_main.cpp): a new top picture with VSync on and the FPS
+        // limit a whole fraction of the display's refresh rate (half or less): the picture made between the last one and
+        // it is presented first, the touch screen and the menus over it as over the game's; the game's is presented next
+        {
+            static float refresh = 0;
+            static unsigned read_at = ~0u;
+            if (read_at != app_settings_version() || refresh <= 0) {
+                read_at = app_settings_version();
+                const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+                refresh = mode != nullptr && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0f;
+                mh4n::pacing::g_display_period_ns.store(static_cast<u64>(1e9 / refresh), std::memory_order_relaxed);
+            }
+            const float cap = perfstats_fps_cap();
+            const int n = cap > 0 && cap < 1000 ? static_cast<int>(std::lround(refresh / cap)) : 1;
+            pc_set_cadence(pc_display_vsync() && n >= 2 && std::fabs(refresh / n - cap) <= 0.03f * cap ? n : 1);
+            // (performance) VSync on and the FPS limit a whole fraction of the display's rate (60 on a 120 or 240 Hz
+            // display, 30 on 60, 25 on 75): the game's VBlank at the display's own rate, held to its vsync (pc_vsync.h),
+            // and a game frame every n of them (mh4n hooks: the VBlank's grid), one picture every n vsyncs; otherwise the
+            // VBlank as the limit sets it (0: the 3DS's 59.83 Hz, or the limit's own rate above 60)
+            // (a refresh_rate of mh4u.ini's own is left as it is)
+            static std::string told_rate;
+            static const bool own_rate = std::strtof(game_option_get("refresh_rate", "0").c_str(), nullptr) > 0;
+            const std::string rate = own_rate ? std::string()
+                                     : pc_display_vsync() && n >= 2 && std::fabs(refresh / n - cap) <= 0.01f * cap
+                                         ? std::to_string(refresh)
+                                         : "0";
+            if (!rate.empty() && rate != told_rate && game_option_preview("refresh_rate", rate)) {
+                if (!told_rate.empty() || rate != "0")
+                    Logf("the game's VBlank: %s", rate == "0" ? "as the FPS limit sets it"
+                                                              : ("the display's " + rate + " Hz, a frame every " +
+                                                                 std::to_string(n) + " vsyncs").c_str());
+                told_rate = rate;
+            }
+        }
+        if (new_top && frame_gen_enabled() && !live) {
+            const Port::Hooks::GameState game = Port::Hooks::CurrentGameState();
+            const char* skip = ui_settings_open() || touch_editor_holds() ? "the settings or the layout editor are open"
+                               : game.front_end == 1                       ? "the title or a save's choice"
+                               : game.menu == 1                            ? "a menu or a window of the game's"
+                                                                           : nullptr;
+            FrameGenBox boxes[Port::Hooks::HUD_PART_COUNT];
+            int nb = 0;
+            for (int k = 0; k < Port::Hooks::HUD_PART_COUNT; ++k)
+                if (game.hud[k].shown == 1) std::memcpy(boxes[nb++].r, game.hud[k].rect, sizeof boxes[0].r);
+            int follow = 0;
+            SDL_Texture* made = frame_gen_make(renderer, top_view, present_pacing_cadence(), boxes, nb, skip, &follow);
+            if (made != nullptr) {
+                const bool hdr = pc_hdr_begin(renderer, win_w, win_h);
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+                SDL_RenderClear(renderer);
+                SDL_FRect top = layout.top;
+                if (top.y < 0.5f) {
+                    const float row = top.h / 240.0f * 2;
+                    top.y -= row;
+                    top.h += row;
+                }
+                SharedScreenView made_view;
+                float fw = 0, fh = 0;
+                SDL_GetTextureSize(made, &fw, &fh);
+                made_view.texture = made;
+                made_view.top = true;
+                made_view.source = SDL_FRect{0, 0, fw, fh};
+                made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
+                if (DrawTopFsr1(renderer, made_view, layout.crop, top, win_w, win_h)) {
+                } else if (layout.crop > 0) {
+                    shared_screens_draw_part(made_view, SDL_FRect{layout.crop, 0, 1 - 2 * layout.crop, 1}, top, win_w, win_h);
+                } else {
+                    shared_screens_draw(made_view, top, win_w, win_h);
+                }
+                vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
+                if (layout.bottom_shown) shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
+                if (hdr) pc_hdr_overlay(renderer);
+                ui_frame(win_w, win_h, UiScreens{layout.top_full, layout.bottom, layout.bottom_shown}, true);
+                if (hdr) pc_hdr_present(renderer, pc_display_vsync());
+                else SDL_RenderPresent(renderer);
+                frame_gen_presented();
+            }
+        }
+        new_top = false;
         const bool hdr = pc_hdr_begin(renderer, win_w, win_h);  // (the HDR output: SDL draws into its pictures, pc_hdr.h)
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
@@ -1751,6 +1831,7 @@ int main(int argc, char* argv[]) {
                 shared_screens_draw(top_view, top, win_w, win_h);
             }
         }
+        vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
         if (layout.bottom_shown) {
             if (town_large) {
                 SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
