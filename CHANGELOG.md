@@ -2,6 +2,15 @@
 
 [Español más abajo](#español)
 
+## 2.6.1
+
+The 1080p round - your phone's own switch from 720 to 1080 (the default) more than doubled the app's drawing cost, and the GPU carried it only half the time: the average was 47.9 FPS, but one frame in a hundred took 36 ms and more - the "15 FPS" spikes. This round gives that cost back to you, as a row:
+
+- **App picture size ([Graphics] → Picture and sound, right under the 3D resolution): Native / 720p / 540p.** The app draws its whole own picture - the game screens, the HUD, the touch controls - into a picture of at most that height (the width follows your window's own shape), and the phone scales it up to its own screen: smooth, nothing cropped, nothing barred, nothing stretched, every control exactly where your finger expects it. Your phone's own screen resolution is not touched - a 1080p phone stays 1080p. On your 2460x1080 phone, 720p means the app draws at 1640x720 (a 1.5x scale) instead of 2460x1080 - the composite costs what it did when the phone itself was 720.
+- **The 3D resolution follows it.** The 3D resolution row reads the capped size too, so 100% on a 1080p phone capped at 720p draws the game at the same 3x of the 3DS's 400x240 (1200x720) it always drew at 720 - one row owns the whole cost, not two rows to tune against each other.
+- **Why this and not the phone's own setting:** turning the phone back to 720 would shrink EVERYTHING (the HUD, the menus, the text) to 720's blur; the row keeps the phone at its sharp 1080 default and only the app's own picture is drawn lighter. If you prefer the phone at 720, both work - the row never fights the device.
+- The "consistent 60" honest note: the spikes were the GPU's cost crossing the frame budget, and this row moves that cost down 2-3x on your phone. What it cannot do is make the phone's thermal governor never slow the CPU after a long hunt - at 33°C yours was still at full speed, so with this row the 60 should hold. Native: exactly the behaviour of 2.6.0 and before.
+
 ## 2.6.0
 
 The performance round - every change here answers "better fps and better performance", and the first one is a fix of my own:
@@ -66,6 +75,15 @@ The ReShade layer is gone entirely, at your word, replaced by the app's own pict
 - **HDR is gone** (the PC-side rows and keys), as you asked - useless on this app's window.
 - **Ray tracing: refused honestly, not faked.** It needs the game's depth buffer, and the renderer this app is built on does not hand the depth to the picture side - a screen-space reflection would be built on a depth it cannot read. The row says exactly that, and points at what IS real: the engine's own lighting, the app's own DoF, the clarity.
 - **Better for Mali**: the DoF blurs at half size, the clarity rides a pass that already runs, the kernels are one pass each - and off is zero draws, always.
+
+## Espanol (2.6.1)
+
+La ronda del 1080p - el cambio del propio telefono de 720 a 1080 (el valor de fabrica) duplico con creces el costo de dibujo de la app, y la GPU lo sostuvo solo la mitad del tiempo: el promedio era 47.9 FPS, pero un cuadro de cada cien tardaba 36 ms o mas - los picos de "15 FPS". Esta ronda te devuelve ese costo, como una fila:
+
+- **Tamano de la imagen de la app ([Gráficos] → Imagen y sonido, justo bajo la resolucion 3D): Nativa / 720p / 540p.** La app dibuja su imagen entera - las pantallas del juego, el HUD, los controles tactiles - en una imagen de esa altura como mucho (el ancho sigue la forma propia de tu ventana), y el telefono la agranda hasta su propia pantalla: suave, sin recortes, sin barras, sin estirar, cada control exactamente donde tu dedo lo espera. La resolucion propia de tu telefono no se toca - un telefono 1080p sigue en 1080p. En tu telefono de 2460x1080, 720p significa que la app dibuja a 1640x720 (una escala de 1.5x) en vez de 2460x1080 - el compuesto cuesta lo que costaba cuando el telefono mismo era 720.
+- **La resolucion 3D lo sigue.** La fila de resolucion 3D tambien lee el tamano con tope, asi que 100% en un telefono 1080p con tope de 720p dibuja el juego a los mismos 3x de los 400x240 de la 3DS (1200x720) que siempre dibujo a 720 - una fila es duena de todo el costo, no dos filas que pelearse entre si.
+- **Por que esto y no el ajuste del telefono:** volver el telefono a 720 encogeria TODO (el HUD, los menus, el texto) al desenfoque de 720; la fila deja el telefono en su 1080 nítido de fabrica y solo la imagen propia de la app se dibuja mas liviana. Si prefieres el telefono en 720, ambos sirven - la fila nunca pelea con el aparato.
+- La nota honesta del "60 consistente": los picos eran el costo de la GPU cruzando el presupuesto del cuadro, y esta fila baja ese costo 2-3 veces en tu telefono. Lo que no puede hacer es que el gobernador termico del telefono nunca frene el CPU tras una caceria larga - al 33% el tuyo seguia a toda velocidad, asi que con esta fila el 60 deberia sostenerse. Nativa: exactamente el comportamiento de 2.6.0 y antes.
 
 ## Espanol (2.6.0)
 

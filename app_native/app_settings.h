@@ -64,6 +64,16 @@ inline constexpr int kRenderScaleDefault = 100;
 inline constexpr int kRenderScaleMax = 200;
 void app_set_window_size(int w, int h);
 int render_scale_times(int percent);
+
+// (2.6.1) [Graphics] WindowScale: the cap on the size the app draws its own picture at, a height in
+// lines (720/540) or 0 for the phone's own. The 3D resolution above reads the CAPPED size too, so a
+// 1080-line phone capped at 720 draws the game at the 3x it drew at when the phone itself was 720 -
+// one honest lever for the composite's cost, not two rows to tune against each other. The window is
+// still the phone's own size; SDL's renderer scale (android_main) makes every draw land there, and
+// the phone's panel is never asked for anything. Aspect-true: the cap is on the height and the
+// width follows the window's own shape - no crop, no bars, no stretch.
+int window_scale_limit();  // 0 native, else 720/540
+void window_scale_capped(int w, int h, int* cw, int* ch);  // the aspect-true cap
 // What the renderer draws a 3D resolution at, the Adreno fix's floor taken in (first_run.h; `adreno_fix`: AdrenoFix is
 // auto), and no more than the GPU can draw (first_run.h gpu_scale_limit). The dither's default follows it: the game's
 // grid over a picture above 1x

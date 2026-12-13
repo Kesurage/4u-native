@@ -237,6 +237,7 @@ struct Draft {
     // the Bloom switch alone remains, mh4u.ini's own bloom row
     // mh4u-app.ini (app_settings.h)
     int scale = kRenderScaleDefault, volume = 100;  // scale: the 3D resolution, % of the phone's (0: the 3DS's)
+    std::string window_scale = "native";  // (2.6.1) [Graphics] WindowScale: the cap on what the app itself draws (native|720|540)
     int low_end = LOW_END_OFF;
     // [Colour] (colour_filter.h, Graphics & Audio > Colour): every one 0, the screens as the game draws them
     int hue = 0, temperature = 0, tint = 0, brightness = 0, contrast = 0, saturation = 0, gamma = 0;
@@ -962,6 +963,7 @@ Draft load() {
     d.quick_items = game_option_get("quick_items", f.quick_items);
     d.bow_aim = game_option_get("bow_aim", f.bow_aim);
     d.scale = std::clamp(app_setting_int("Graphics", "RenderScale", kRenderScaleDefault), 0, kRenderScaleMax);
+    d.window_scale = app_setting("Graphics", "WindowScale", "native");  // (2.6.1)
     d.adreno_fix = app_adreno_fix();
     d.dither = game_option_get("dither", render_scale_used(d.scale, d.adreno_fix) > 1 ? "off" : "on");  // (android_main.cpp)
     d.low_end = app_low_end_level(app_setting("Graphics", "LowEnd", "off"));
@@ -1218,6 +1220,7 @@ bool save() {
     // the app's
     static const char* const LOW_END_KEYS[] = {"off", "on", "toaster", "brick"};
     app_setting_set_int("Graphics", "RenderScale", d.scale);
+    if (d.window_scale != o.window_scale) app_setting_set("Graphics", "WindowScale", d.window_scale);  // (2.6.1)
     if (d.adreno_fix != o.adreno_fix) app_setting_set("Graphics", "AdrenoFix", d.adreno_fix ? "auto" : "off");
     app_setting_set("Graphics", "LowEnd", LOW_END_KEYS[std::clamp(d.low_end, 0, 3)]);
     app_setting_set("Graphics", "FpsCounter", d.stats ? "on" : "off");
@@ -3956,8 +3959,44 @@ void rows_graphics_30(std::vector<Row>& r) {
              theme().warn);
 #endif
     }
+    // (2.6.1) [Graphics] WindowScale: the honest lever for the 1080 round's spikes. The app draws
+    // its own picture at this height at the most (the width follows the window's own shape), and
+    // the phone scales the whole thing up smooth - no crop, no bars, no stretch, the touch screen
+    // and the HUD exactly where they always were. The 3D resolution above reads the CAPPED size
+    // too (the row above's own help says the multiple of the 3DS's): one row owns the cost.
+    {
+        static const char* const kKeys[] = {"native", "720", "540"};
+        int pick = 0;
+        for (int i = 0; i < 3; i++)
+            if (kKeys[i] == c.window_scale) pick = i;
+        add_choice(r, "windowscale", en_es("App picture size", "Tamano de la imagen de la app"), pick,
+                   {en_es("Native (the phone's own)", "Nativa (la del telefono)"), "720p", "540p"},
+                   [](int v) { s.draft.window_scale = kKeys[v];
+                               app_setting_set("Graphics", "WindowScale", kKeys[v]); },  // (live: the next size read takes it)
+                   "WindowScale", s.draft.window_scale);
+        r.back().help = en_es("The size the app draws its own picture at: the top screen, the touch screen, the HUD and the "
+                              "controls are all drawn into a picture of this height at the most (the width follows the "
+                              "window's own shape), and the phone scales it up to its own screen - smooth, nothing cropped, "
+                              "nothing barred, nothing stretched, every control exactly where it was. Your phone's own "
+                              "screen resolution is not touched: a 1080p phone stays 1080p. Why smaller: a 1080p window "
+                              "costs the GPU 2.25 times what a 720p one does, and on a phone that cannot carry it the "
+                              "frame time spikes (the 15-FPS moments) - at 720p the app draws what it drew when the phone "
+                              "itself was 720, and the spikes go with the cost. The 3D resolution row above reads this "
+                              "size too: 100% of 720 is the same 3x of the 3DS it always was. Native: as the versions "
+                              "before 2.6.1 drew.",
+                              "El tamano al que la app dibuja su propia imagen: la pantalla de arriba, la tactil, el HUD y "
+                              "los controles se dibujan en una imagen de esta altura como mucho (el ancho sigue la forma "
+                              "propia de la ventana), y el telefono la agranda hasta su propia pantalla - suave, sin "
+                              "recortes, sin barras, sin estirar, cada control donde estaba. La resolucion propia de tu "
+                              "telefono no se toca: un telefono 1080p sigue en 1080p. Por que mas chica: una ventana "
+                              "1080p cuesta 2.25 veces lo que una 720p, y en un telefono que no puede con eso el tiempo "
+                              "de cuadro se dispara (los momentos de 15 FPS) - a 720p la app dibuja lo que dibujaba "
+                              "cuando el telefono mismo era 720, y los picos se van con el costo. La fila de resolucion "
+                              "3D de arriba tambien lee este tamano: 100% de 720 son los mismos 3x de la 3DS de siempre. "
+                              "Nativa: como dibujaban las versiones antes de 2.6.1.");
+    }
 }
-void reset_graphics_30() { s.draft.scale = defaults().scale; }
+void reset_graphics_30() { s.draft.scale = defaults().scale; s.draft.window_scale = defaults().window_scale; }
 MENU_ENTRY("graphics", 30, rows_graphics_30, reset_graphics_30);
 // (1.0.2, S6: Delta's thread and abelhk96's 4u-native #68) Upscale filter, beside the 3D resolution, as the MHGU port's:
 // Smooth (the screens' own blend, as always), FSR 1 (fsr1.h) or SGSR 1 (1.1, topfx.h: Qualcomm's Snapdragon Game Super

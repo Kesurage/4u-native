@@ -309,6 +309,31 @@ void app_set_window_size(int w, int h) {
     g_window_h = std::min(w, h);
 }
 
+int window_scale_limit() {
+    // (2.6.1) [Graphics] WindowScale: native (the phone's own) by default - a player who never
+    // touches the row gets exactly the behaviour of every version before. 720/540 are the caps.
+    const std::string v = app_setting("Graphics", "WindowScale", "native");
+    if (v == "720") return 720;
+    if (v == "540") return 540;
+    return 0;
+}
+
+void window_scale_capped(int w, int h, int* cw, int* ch) {
+    // The cap is on the SHORT side (the height in the app's landscape view), the other side follows
+    // the window's own aspect exactly - the capped picture has the same shape as the window, so
+    // scaling it back up crops nothing, bars nothing, stretches nothing.
+    const int limit = window_scale_limit();
+    if (limit <= 0 || w <= 0 || h <= 0) { *cw = w, *ch = h; return; }
+    const int lo = std::min(w, h), hi = std::max(w, h);
+    if (lo <= limit) { *cw = w, *ch = h; return; }  // (the window is already at or under it)
+    const float k = static_cast<float>(limit) / static_cast<float>(lo);
+    *cw = std::max(1, static_cast<int>(std::lround(hi * k)));
+    *ch = std::max(1, static_cast<int>(std::lround(lo * k)));
+    // the orientation put back as it came (android_main keeps w >= h; the touch editor and the PC
+    // may not) - the cap only ever shrinks the SHORT side to the limit
+    if (w < h) { std::swap(*cw, *ch); }
+}
+
 int render_scale_times(int percent) {
     if (percent <= 0) return 1;
     const int w = g_window_w.load(), h = g_window_h.load();

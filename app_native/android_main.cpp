@@ -822,6 +822,21 @@ int main(int argc, char* argv[]) {
     int win_w = 0, win_h = 0;
     SDL_GetRenderOutputSize(renderer, &win_w, &win_h);
     Logf("window %dx%d, renderer %s", win_w, win_h, SDL_GetRendererName(renderer));
+    // (2.6.1) [Graphics] WindowScale: the app draws its own picture at a smaller size and SDL's
+    // renderer scale lands it on the phone's own window - the honest answer to a 1080p phone whose
+    // composite the GPU cannot carry (the 15-FPS spikes of the 1080 round: the composite cost 2.25
+    // times what it did at 720). The cap is on the height, the width follows the window's own
+    // aspect: nothing is cropped, barred or stretched, and the phone's own screen setting is not
+    // asked for anything - the player keeps the 1080 default they chose.
+    int draw_w = win_w, draw_h = win_h;
+    window_scale_capped(win_w, win_h, &draw_w, &draw_h);
+    if (draw_w != win_w || draw_h != win_h) {
+        Logf("window scale: the app draws at %dx%d, the window %dx%d ([Graphics] WindowScale)",
+             draw_w, draw_h, win_w, win_h);
+        SDL_SetRenderScale(renderer, static_cast<float>(win_w) / draw_w, static_cast<float>(win_h) / draw_h);
+    } else {
+        SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    }
     // The screen's own size for the shape and the 3D resolution: the window can be smaller here, before the system
     // bars are hidden (the Anbernic's came 960x678 on a 960x720 screen, and the picture kept bars above and below)
     int screen_w = win_w, screen_h = win_h;
@@ -831,6 +846,10 @@ int main(int argc, char* argv[]) {
             screen_h = std::min(mode->w, mode->h);
         }
     }
+    // (2.6.1) the 3D resolution reads the CAPPED screen: a 1080-line phone capped at 720 draws the
+    // game at the same 3x it drew when the phone itself was 720 - the whole cost comes down, not
+    // only the composite's; and one row (WindowScale) owns the size, RenderScale stays what it was.
+    { int cw = screen_w, ch = screen_h; window_scale_capped(screen_w, screen_h, &cw, &ch); screen_w = cw, screen_h = ch; }
     Logf("screen %dx%d", screen_w, screen_h);
     g_top_aspect = TopAspectFromIni(user + "/mh4u.ini", screen_w, screen_h);
     Logf("top screen shape %.4f (0: the picture's)", g_top_aspect);
@@ -1132,7 +1151,7 @@ int main(int argc, char* argv[]) {
     bool second_test_new = second_test;
     DisplayOptions display = ReadDisplayOptions(app_settings_path());
     ReadCutoutSides(win_w);
-    Layout layout = ComputeLayout(win_w, win_h, 400, 240, 320, 240, bottom_shown, display);
+    Layout layout = ComputeLayout(draw_w, draw_h, 400, 240, 320, 240, bottom_shown, display);  // (2.6.1: the capped pair)
     mh4n::InputState last_sent;
 
     auto touch_at = [&](float x, float y, bool down) {
@@ -1288,7 +1307,9 @@ int main(int argc, char* argv[]) {
                 paused_in_background = false;
                 break;
             case SDL_EVENT_FINGER_DOWN: {
-                const float x = e.tfinger.x * win_w, y = e.tfinger.y * win_h;
+                // (2.6.1) the fingers are fractions of the REAL window; the layout and the
+                // screens are drawn in the capped coordinates (the renderer scale lands them).
+                const float x = e.tfinger.x * draw_w, y = e.tfinger.y * draw_h;
                 if (!touching && inside_bottom(x, y)) {
                     touching = true, touching_items = false;
                     touch_finger = e.tfinger.fingerID;
@@ -1302,7 +1323,7 @@ int main(int argc, char* argv[]) {
             }
             case SDL_EVENT_FINGER_MOTION:
                 if (touching && !touching_second && e.tfinger.fingerID == touch_finger) {
-                    touch_at(e.tfinger.x * win_w, e.tfinger.y * win_h, true);
+                    touch_at(e.tfinger.x * draw_w, e.tfinger.y * draw_h, true);
                 }
                 break;
             case SDL_EVENT_FINGER_UP:
@@ -1317,7 +1338,17 @@ int main(int argc, char* argv[]) {
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 display_frame_rate_refresh();
                 SDL_GetRenderOutputSize(renderer, &win_w, &win_h);
-                ReadCutoutSides(win_w);
+                ReadCutoutSides(win_w);  // (2.6.1: the REAL width - the cutout is the panel's own px)
+                {  // (2.6.1) the cap re-taken at every size change: the draw size follows the row
+                   // and the window, the scale with them
+                    window_scale_capped(win_w, win_h, &draw_w, &draw_h);
+                    if (draw_w > 0 && draw_h > 0 && (draw_w != win_w || draw_h != win_h)) {
+                        SDL_SetRenderScale(renderer, static_cast<float>(win_w) / draw_w, static_cast<float>(win_h) / draw_h);
+                    } else {
+                        draw_w = win_w, draw_h = win_h;
+                        SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+                    }
+                }
                 break;
             case SDL_EVENT_RENDER_DEVICE_RESET:
                 // the GL context was lost: every texture of the screens is made again from the next picture
@@ -1433,7 +1464,7 @@ int main(int argc, char* argv[]) {
         }
         SDL_FRect town_rect{};
         float town_alpha = 1;
-        const bool town_large = town_view(win_w, win_h, &town_rect, &town_alpha);  // (the town's action's screen: town.h)
+        const bool town_large = town_view(draw_w, draw_h, &town_rect, &town_alpha);  // (the town's action's screen: town.h)
         bottom_shown = ui_bottom_wanted() || town_large;
         if (settings_panel_closed_now()) {
             display = ReadDisplayOptions(app_settings_path());  // (the settings may have moved the touch screen)
@@ -1479,11 +1510,11 @@ int main(int argc, char* argv[]) {
             }
             if (display.mode == DisplayOptions::Second && !active) shown_display.mode = display.before;
         }
-        layout = ComputeLayout(win_w, win_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
+        layout = ComputeLayout(draw_w, draw_h, static_cast<u32>(top_view.width), static_cast<u32>(top_view.height),
                                static_cast<u32>(bottom_view.width), static_cast<u32>(bottom_view.height), bottom_shown,
                                shown_display);
         // (1.0.1.1) the quick items' piece: where it goes this frame; the renderer draws the touch screen for it too
-        quick_items_update(win_w, win_h, bottom_shown && !second_active);
+        quick_items_update(draw_w, draw_h, bottom_shown && !second_active);
         {
             // ([Graphics] QuickItemsEveryFrame on: the touch screen drawn every frame for the piece, as in 1.0.1.1's first
             // build: a way back should a phone show the piece's picture wrong between its refreshes)
@@ -1580,7 +1611,7 @@ int main(int argc, char* argv[]) {
             const bool frames_come = now - last_frame_present_ms < 40 || present_pacing_frame_pending();
             if (no_present || (nothing_new && ((!had_events && !due) || frames_come))) {
                 if (had_events && !no_present) {
-                    ui_update(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+                    ui_update(draw_w, draw_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
                 }
                 send_input();
                 // (a sleep, not SDL_WaitEventTimeout: on Android that polls the controllers and the clock in a loop and
@@ -1644,7 +1675,7 @@ int main(int argc, char* argv[]) {
                     made_view.top = true;
                     made_view.source = SDL_FRect{0, 0, fw, fh};
                     made_view.width = static_cast<int>(fw), made_view.height = static_cast<int>(fh);
-                    if (!fsr1_draw(renderer, made_view, top, win_w, win_h)) shared_screens_draw(made_view, top, win_w, win_h);
+                    if (!fsr1_draw(renderer, made_view, top, draw_w, draw_h)) shared_screens_draw(made_view, top, draw_w, draw_h);
                 }
                 vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
                 if (layout.bottom_shown) {
@@ -1653,12 +1684,12 @@ int main(int argc, char* argv[]) {
                         SDL_SetRenderDrawColor(renderer, 0, 0, 0, static_cast<u8>(160 * std::clamp(town_alpha, 0.0f, 1.0f)));
                         SDL_RenderFillRect(renderer, nullptr);
                     }
-                    shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
+                    shared_screens_draw(bottom_view, layout.bottom, draw_w, draw_h, layout.bottom_alpha);
                 }
                 if (g_items_picture.load(std::memory_order_relaxed))  // (1.0.1.1: the quick items' piece)
-                    quick_items_draw(bottom_view, win_w, win_h, display.opacity);
+                    quick_items_draw(bottom_view, draw_w, draw_h, display.opacity);
                 static const bool no_ui_made = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
-                if (!no_ui_made) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+                if (!no_ui_made) ui_frame(draw_w, draw_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
                 send_input();
                 present_pacing_before_present(true, perfstats_fps_cap());
                 SDL_RenderPresent(renderer);
@@ -1679,33 +1710,34 @@ int main(int argc, char* argv[]) {
                 top.y -= row;
                 top.h += row;
             }
-            if (!fsr1_draw(renderer, top_view, top, win_w, win_h) && !topfx_draw(renderer, top_view, top, win_w, win_h)) {
+            if (!fsr1_draw(renderer, top_view, top, draw_w, draw_h) && !topfx_draw(renderer, top_view, top, draw_w, draw_h)) {
                 // (1.3.16) the native-res fallback, on the upright machinery now: the view's
-                shared_screens_draw(top_view, top, win_w, win_h);  // (as before)
+                shared_screens_draw(top_view, top, draw_w, draw_h);  // (as before)
             }
         }
         vignette_draw(renderer, layout.top);  // (v11: [Colour] Vignette, vignette.h)
-        shared_screens_check(top_view, layout.top, win_w, win_h, ext.c_str());
+        shared_screens_check(top_view, layout.top, draw_w, draw_h, ext.c_str());
         if (layout.bottom_shown) {
             if (town_large) {  // (the top screen dimmed under the town's large touch screen)
                 SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, static_cast<u8>(160 * std::clamp(town_alpha, 0.0f, 1.0f)));
                 SDL_RenderFillRect(renderer, nullptr);
             }
-            shared_screens_draw(bottom_view, layout.bottom, win_w, win_h, layout.bottom_alpha);
+            shared_screens_draw(bottom_view, layout.bottom, draw_w, draw_h, layout.bottom_alpha);
         }
         if (g_items_picture.load(std::memory_order_relaxed))  // (1.0.1.1: the quick items' piece, under the UI)
-            quick_items_draw(bottom_view, win_w, win_h, display.opacity);
+            quick_items_draw(bottom_view, draw_w, draw_h, display.opacity);
         if (!problem.empty()) {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_SetRenderScale(renderer, 3, 3);
             SDL_RenderDebugText(renderer, 10, 10, problem.c_str());
-            SDL_SetRenderScale(renderer, 1, 1);
+            SDL_SetRenderScale(renderer, win_w > 0 && draw_w > 0 ? static_cast<float>(win_w) / draw_w : 1.0f,
+                               win_h > 0 && draw_h > 0 ? static_cast<float>(win_h) / draw_h : 1.0f);  // (2.6.1: the cap's scale back)
         }
         // MH4U_DEBUG_NO_UI=1 (a measurement aid): the screens alone, without the touch controls and the menus
         static const bool no_ui = [] { const char* v = std::getenv("MH4U_DEBUG_NO_UI"); return v != nullptr && *v == '1'; }();
         if (!no_ui && made_shown) ui_redraw();  // (FRAMEGEN: the same controls as over the made picture just presented)
-        else if (!no_ui) ui_frame(win_w, win_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
+        else if (!no_ui) ui_frame(draw_w, draw_h, UiScreens{layout.top, layout.bottom, layout.bottom_shown}, controls_real_pad());
         send_input();  // (the touch controls' input of this frame now: the present may wait for a buffer)
         // A test run (launch.txt's args with a scripted input) ignores the controls: say so on the screen, or a player who
         // picks the phone up thinks the game is broken
@@ -1717,7 +1749,7 @@ int main(int argc, char* argv[]) {
                                : settings_spanish() ? "PRUEBA AUTOMATICA: los controles no responden"
                                                     : "AUTOMATED TEST: the controls are ignored";
             const float s = 2.0f, w = static_cast<float>(std::strlen(text)) * 8 * s + 24, h = 8 * s + 16;
-            const SDL_FRect band{(win_w - w) / 2, win_h - h - 12.0f, w, h};
+            const SDL_FRect band{(draw_w - w) / 2, draw_h - h - 12.0f, w, h};
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(renderer, 60, 14, 10, 220);
             SDL_RenderFillRect(renderer, &band);
@@ -1725,7 +1757,8 @@ int main(int argc, char* argv[]) {
             SDL_RenderRect(renderer, &band);
             SDL_SetRenderScale(renderer, s, s);
             SDL_RenderDebugText(renderer, (band.x + 12) / s, (band.y + 8) / s, text);
-            SDL_SetRenderScale(renderer, 1, 1);
+            SDL_SetRenderScale(renderer, win_w > 0 && draw_w > 0 ? static_cast<float>(win_w) / draw_w : 1.0f,
+                               win_h > 0 && draw_h > 0 ? static_cast<float>(win_h) / draw_h : 1.0f);  // (2.6.1: the cap's scale back)
         }
         {
             const u64 start = SDL_GetTicksNS();
