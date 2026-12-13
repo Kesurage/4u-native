@@ -257,9 +257,15 @@ vec3 Filter(vec3 c, vec2 glow_at) {
         // 40%" - 0.18 read as a wash once the knee came down; 0.072 is the same lift at a whisper.
         vec3 glow = vec3(0.0);
         float wsum = 0.0;
-        for (int j = -1; j <= 1; j++) {
-            for (int i = -1; i <= 1; i++) {
-                float w = (i == 0 && j == 0) ? 4.0 : (i == 0 || j == 0) ? 2.0 : 1.0;
+        // (2.5.0) THE RING WIDENED TO 5x5 (the RTGI ask, the depthless half of it):
+        // a 3x3 ring is one texel - a sharpening halo, not a bounce. Two texels each
+        // way smear the bright parts of the picture onto their neighbourhoods like
+        // light bouncing off a near surface (RTGI's visible look, without the depth
+        // its real core needs - see the clarity row's help). 25 taps, one pass.
+        for (int j = -2; j <= 2; j++) {
+            for (int i = -2; i <= 2; i++) {
+                float ai = i < 0 ? -float(i) : float(i), aj = j < 0 ? -float(j) : float(j);
+                float w = (i == 0 && j == 0) ? 4.0 : (ai + aj == 1.0) ? 3.0 : (ai + aj == 2.0) ? 2.0 : 1.0;
                 vec3 s = texture2D(u_tex, glow_at + vec2(float(i), float(j)) * u_glow_step).rgb;
                 float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
                 float knee = 0.36;
@@ -279,8 +285,8 @@ vec3 Filter(vec3 c, vec2 glow_at) {
         // bright fields (spread < 0.06 of the bright band) - the HUD text stops
         // glowing, the real lights keep theirs. No new taps: the same nine.
         float lmax = 0.0, lmin = 1.0;
-        for (int j = -1; j <= 1; j++) {
-            for (int i = -1; i <= 1; i++) {
+        for (int j = -2; j <= 2; j++) {
+            for (int i = -2; i <= 2; i++) {
                 vec3 n = texture2D(u_tex, glow_at + vec2(u_glow_step.x * float(i), u_glow_step.y * float(j))).rgb;
                 float nl = dot(n, vec3(0.2126, 0.7152, 0.0722));
                 lmax = max(lmax, nl), lmin = min(lmin, nl);
