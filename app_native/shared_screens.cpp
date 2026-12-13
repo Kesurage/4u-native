@@ -39,21 +39,6 @@
 #include <memory>
 #include <string>
 
-// (2.2.0) the game clarity, set by the panel (file scope: the header's own declaration)
-float g_clarity = 0.0f;
-void clarity_gate_changed();  // (2.5.0: below, in the anonymous namespace - the filtered path's own gate)
-
-void shared_screens_set_clarity(float strength) {
-    // (2.5.0) the row moving must re-open (or close) the filtered draw path on its own:
-    // until now only a COLOUR row's move re-ran the gate, so turning clarity up mid-game
-    // with the colour rows neutral changed nothing until something else touched them -
-    // the other half of "clarity does not work". (The gate itself lives below, with the
-    // state it reads; declared just under this so the file scope stays honest.)
-    const float was = g_clarity;
-    g_clarity = std::clamp(strength, 0.0f, 1.0f);
-    if (was != g_clarity) clarity_gate_changed();
-}
-
 namespace {
 
 using mh4n::present::SharedPicture;
@@ -118,8 +103,6 @@ struct TargetProgram {
     GLint u_tex = -1, u_rect = -1, u_affine = -1, u_yfix = -1, u_size = -1, u_map = -1, u_flip = -1, u_alpha = -1;
     GLint u_inv = -1, u_cut = -1, u_in_shift = -1, u_in_inv = -1, u_in_low = -1, u_out_shift = -1, u_out_inv = -1, u_out_low = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;  // (the colour filter's variant)
-    GLint u_glow = -1, u_glow_step = -1;
-    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's, in the filter's variant)
     GLint u_ps1f = -1;  // (PS1 style's filter variant)
 };
 TargetProgram g_target_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
@@ -132,8 +115,12 @@ bool g_target_programs_tried = false;
 ColourAdjust g_colour{};
 bool g_colour_on = false;
 ColourMatrix g_colour_matrix{};
-float g_glow = 0.0f;   // (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, kFilterCode's u_glow:
-                       // 0 off, else the glow's strength (1.0 the default when the game's Bloom row is on)
+// (2.6.0) THE APP'S OWN GLOW LAYER, REMOVED: it was the bloom leak's source (the
+// engine's bloom holds the HUD out by its own masks; this layer could not - the white
+// HUD text glowed) and a fair share of the 18-20 FPS round (its 5x5 ring read 50
+// texture taps a fragment in the one colour pass). What the game's Bloom row drives
+// now is the ENGINE's own bloom alone, as on a 3DS. set_glow stays as a no-op so the
+// callers need no change this round.
 TargetProgram g_filter_target_programs[2];  // (the render target's, with the filter: made the first time it is on)
 bool g_filter_target_tried = false;
 // A screen SDL would draw, with the filter: its quad, its part of the texture, its alpha mod
@@ -141,8 +128,6 @@ struct TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
-    GLint u_glow = -1, u_glow_step = -1;
-    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's)
 };
 TextureProgram g_texture_programs[2];  // [0] GL_TEXTURE_2D, [1] GL_TEXTURE_EXTERNAL_OES
 bool g_texture_programs_tried = false;
@@ -167,8 +152,6 @@ struct Ps1TextureProgram {
     GLuint program = 0;
     GLint u_tex = -1, u_rect = -1, u_uv = -1, u_alpha = -1, u_ps1 = -1, u_ps1b = -1, u_ps1f = -1;
     GLint u_f0 = -1, u_f1 = -1, u_f2 = -1, u_fg = -1;
-    GLint u_glow = -1, u_glow_step = -1;
-    GLint u_clarity = -1;  // (1.3.2 the low-threshold glow's)
 };
 Ps1TextureProgram g_ps1_texture_programs[2][2][2];  // the same
 bool g_ps1_programs_tried = false;
@@ -235,118 +218,21 @@ void main() {
 // The old names still parse (GradeOf below maps them to hd) so nobody's saved ini breaks.
 constexpr const char* kFilterCode = R"(uniform vec4 u_f0, u_f1, u_f2;
 uniform float u_fg;
-uniform float u_glow;       // (1.3.2) the top screen's low-threshold glow: 0 off, else its strength
-uniform float u_clarity;    // (2.2.0) the game clarity: the unsharp push, 0 off
+// (2.6.0) u_glow and u_clarity are GONE with their features, at the owner's word
+// ("remove game clarity same doesn't work"; the glow was the bloom leak's source:
+// the engine's own bloom holds the HUD out by its own masks - the app's glow layer
+// could not, so the white HUD text glowed with it, and its 5x5 ring cost 50 texture
+// taps a fragment in the one colour pass - a fair share of the 18-20 FPS round).
 // (2.1.0) u_tex is NOT declared here: every compose site's outer template declares it
 // first (kTargetFragment/kTextureFragment/kPs1TextureFragment), and the r32p1 driver
 // rejects the second declaration with S0022 - the four 'u_tex redeclared' lines in the
 // player's 2.0.0 log, the colour filter's programs dead since the Dec 9 driver update.
-uniform vec2 u_glow_step;   // one upright texel of the top screen, in the texture's own coordinates
+
 vec3 Filter(vec3 c, vec2 glow_at) {
     vec4 p = vec4(pow(max(c, vec3(0.0)), vec3(u_fg)), 1.0);
     vec3 r = clamp(vec3(dot(u_f0, p), dot(u_f1, p), dot(u_f2, p)), 0.0, 1.0);
-    if (u_glow > 0.001) {
-        // (1.3.2) the player's ask: "decrease the threshold a bit like 40% less". The engine's own bright-pass
-        // knee lives inside the game's draw (addresses this project does not guess), so this glow is the app's
-        // own, in the SAME pass as the grade - no pass of its own, nine texture taps a fragment: a 3x3 ring of
-        // neighbours, each soft-thresholded at a knee 40% BELOW the engine's (~0.60 - 40% = 0.36), weighted
-        // gaussian-ish (centre 4, edge 2, corner 1), the brightness added back. The engine's own bloom still
-        // draws under it (the game's Bloom row); this lifts what the engine's knee left dark - the mid brights,
-        // a weapon's edge, a torch-lit wall.
-        // (1.3.3) the strength 40% of what it was: the player's "the bloom is too high, just tune it down to
-        // 40%" - 0.18 read as a wash once the knee came down; 0.072 is the same lift at a whisper.
-        vec3 glow = vec3(0.0);
-        float wsum = 0.0;
-        // (2.5.0) THE RING WIDENED TO 5x5 (the RTGI ask, the depthless half of it):
-        // a 3x3 ring is one texel - a sharpening halo, not a bounce. Two texels each
-        // way smear the bright parts of the picture onto their neighbourhoods like
-        // light bouncing off a near surface (RTGI's visible look, without the depth
-        // its real core needs - see the clarity row's help). 25 taps, one pass.
-        for (int j = -2; j <= 2; j++) {
-            for (int i = -2; i <= 2; i++) {
-                float ai = i < 0 ? -float(i) : float(i), aj = j < 0 ? -float(j) : float(j);
-                float w = (i == 0 && j == 0) ? 4.0 : (ai + aj == 1.0) ? 3.0 : (ai + aj == 2.0) ? 2.0 : 1.0;
-                vec3 s = texture2D(u_tex, glow_at + vec2(float(i), float(j)) * u_glow_step).rgb;
-                float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
-                float knee = 0.36;
-                float bp = max(l - knee, 0.0) / max(1.0 - knee, 0.001);  // (soft: no hard edge)
-                glow += s * bp * w;
-                wsum += w;
-            }
-        }
-        // (2.5.0) THE BLOOM LEAK, FIXED: the glow runs on the whole picture, and the
-        // game draws its HUD INTO the picture - so the white HUD text (the numbers,
-        // the timer, the quest text) got the glow too: "bloom leaking". The engine's
-        // own bloom holds its HUD out by its own masks; the app cannot know where the
-        // HUD is, but it can know what it IS - flat near-white ink on busy ground. The
-        // ring the glow already read says how FLAT the neighbourhood is: a letter's
-        // 3x3 ring is white-white-white (a flat bright field, spread ~0); a weapon's
-        // shine, a fire, a torch-lit edge all vary. The glow is held out of flat
-        // bright fields (spread < 0.06 of the bright band) - the HUD text stops
-        // glowing, the real lights keep theirs. No new taps: the same nine.
-        float lmax = 0.0, lmin = 1.0;
-        for (int j = -2; j <= 2; j++) {
-            for (int i = -2; i <= 2; i++) {
-                vec3 n = texture2D(u_tex, glow_at + vec2(u_glow_step.x * float(i), u_glow_step.y * float(j))).rgb;
-                float nl = dot(n, vec3(0.2126, 0.7152, 0.0722));
-                lmax = max(lmax, nl), lmin = min(lmin, nl);
-            }
-        }
-        float spread = lmax - lmin;
-        float flat_bright = (1.0 - smoothstep(0.02, 0.06, spread)) * smoothstep(0.55, 0.75, lmin);
-        r = clamp(r + glow * (u_glow * 0.072 / wsum) * (1.0 - flat_bright), 0.0, 1.0);
-    }
-    if (u_clarity > 0.001) {
-        // (2.4.0) GAME CLARITY, rebuilt on RTShade's look (github.com/DHYCIX/RTShade -
-        // free ray-tracing ReShade presets). The honest split: RTShade's core is RTGI
-        // bounce light and AO contact shadows, and BOTH read the depth buffer, which
-        // this renderer never hands the picture side - so no ray tracing is claimed and
-        // none is faked (the owner's own rule: "if ray tracing is not possible don't do
-        // it"). What its look does WITHOUT depth, all in the colour's own pass (no new
-        // pass - the Mali rule), is here:
-        //   1. BOUNCE LIGHT (RTGI's visible signature): the lights warmed, the shadows
-        //      cooled, gently, by luma - the warm/cool split every GI picture shows.
-        //   2. CREASE DEPTH (the AO half depth can give): a WIDE unsharp - two rings,
-        //      +/-1 and +/-3 texels, 8 taps - because the 2.3.0 one-tap ring at the
-        //      picture's own 240p was a hair the upscale erased (the owner's "game
-        //      clarity doesn't do shit" was the truth: at that radius nothing could).
-        //      The wide ring reads as creases and folds darkening, near AO on a flat
-        //      picture.
-        //   3. VIBRANCE: saturation pushed hardest where weakest (no clip, no plastic
-        //      skin), kept from 2.3.0.
-        // It sticks (applied at the app's start since 2.3.0) and it is VISIBLE (the
-        // rings are 3x wider, the bounce splits warm/cool, the strength x9).
-        vec3 n1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x, 0.0)).rgb;
-        vec3 n2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x, 0.0)).rgb;
-        vec3 n3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y)).rgb;
-        vec3 n4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y)).rgb;
-        // the WIDE ring (+/-3 texels): the crease depth the upscale leaves visible
-        vec3 w1 = texture2D(u_tex, glow_at + vec2(u_glow_step.x * 3.0, 0.0)).rgb;
-        vec3 w2 = texture2D(u_tex, glow_at - vec2(u_glow_step.x * 3.0, 0.0)).rgb;
-        vec3 w3 = texture2D(u_tex, glow_at + vec2(0.0, u_glow_step.y * 3.0)).rgb;
-        vec3 w4 = texture2D(u_tex, glow_at - vec2(0.0, u_glow_step.y * 3.0)).rgb;
-        vec3 near_mean = (n1 + n2 + n3 + n4) * 0.25;
-        vec3 wide_mean = (w1 + w2 + w3 + w4) * 0.25;
-        float l0 = dot(r, vec3(0.2126, 0.7152, 0.0722));
-        // 1. bounce light: warm in the light, cool in the shade, by luma
-        float warmth = u_clarity * 0.10 * (l0 - 0.5);
-        vec3 bounce = r + vec3(warmth, warmth * 0.6, -warmth * 0.8);
-        // 2. crease depth: the pixel against BOTH rings (the near ring for edge, the
-        //    wide one for fold), luma only, shadow-weighted
-        float ln = dot(near_mean, vec3(0.2126, 0.7152, 0.0722));
-        float lw = dot(wide_mean, vec3(0.2126, 0.7152, 0.0722));
-        float crease = (l0 - ln) * 0.6 + (l0 - lw) * 0.4;
-        float push = clamp(crease * u_clarity * 9.0, -0.32, 0.32);
-        bounce += vec3(push) * (0.35 + 0.65 * clamp(bounce, 0.0, 1.0));
-        // 3. vibrance: the saturation's distance from its own luma, pushed where low
-        float sat = length(bounce.rgb - vec3(dot(bounce, vec3(0.2126, 0.7152, 0.0722))));
-        float boost = u_clarity * (1.0 - clamp(sat * 1.4, 0.0, 1.0));
-        float lb = dot(bounce, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vib = mix(vec3(lb), bounce, 1.0 + boost * 0.9);
-        r = clamp(vib, 0.0, 1.0);
-    }
-    // (2.4.0) the HD grade's block is gone with its row ("barely changes anything -
-    // kill that too"); the depth people want from a grade lives in u_clarity now.
+    // (2.6.0) the glow and the clarity are gone with their rows; what is left is the
+    // colour matrix itself, the filter's own honest work.
     return r;
 }
 )";
@@ -647,9 +533,6 @@ TargetProgram MakeTargetProgram(bool external, bool filter = false, int ps1 = 0)
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
-        p.u_glow = glGetUniformLocation(p.program, "u_glow");
-        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
-        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
         p.u_ps1f = glGetUniformLocation(p.program, "u_ps1f");
     }
     return p;
@@ -691,9 +574,6 @@ TextureProgram MakeTextureProgram(bool external) {
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
-        p.u_glow = glGetUniformLocation(p.program, "u_glow");
-        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
-        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
     }
     return p;
 }
@@ -704,16 +584,11 @@ void SetFilterUniforms(GLint f0, GLint f1, GLint f2, GLint fg) {
     glUniform4fv(f1, 1, g_colour_matrix.row[1]);
     glUniform4fv(f2, 1, g_colour_matrix.row[2]);
     glUniform1f(fg, g_colour_matrix.gamma);
-    // (2.4.0) u_grade is gone with the HD grade; the glow's uniform stays. A few calls a
-    // frame: the location looked up once per program, cached
-    static GLint prog = 0, glow = -1;
+    // (2.6.0) the glow's upload is gone with the glow layer; the colour matrix's own
+    // uploads above are all the filter asks of this path now.
     GLint cur = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &cur);
-    if (cur != prog) {
-        prog = cur;
-        glow = prog != 0 ? glGetUniformLocation(prog, "u_glow") : -1;  // (1.3.2 the glow's strength)
-    }
-    if (glow >= 0) glUniform1f(glow, g_glow);
+    (void)cur;
 }
 
 bool HasExtension(const char* list, const char* name);
@@ -788,9 +663,6 @@ Ps1TextureProgram MakePs1TextureProgram(bool external, bool filter, int mode) {
         p.u_f1 = glGetUniformLocation(p.program, "u_f1");
         p.u_f2 = glGetUniformLocation(p.program, "u_f2");
         p.u_fg = glGetUniformLocation(p.program, "u_fg");
-        p.u_glow = glGetUniformLocation(p.program, "u_glow");
-        p.u_glow_step = glGetUniformLocation(p.program, "u_glow_step");
-        p.u_clarity = glGetUniformLocation(p.program, "u_clarity");
     }
     return p;
 }
@@ -1666,8 +1538,6 @@ void DrawTarget(const SharedScreenView& view, const SDL_FRect& dst, int out_w, i
         // The cut picture's texels ARE the upright ones: its u_inv is the step whole (scale 1).
         const float step_x = cut_picture ? inv_x : view.target_layout.scale * inv_x;
         const float step_y = cut_picture ? inv_y : view.target_layout.scale * inv_y;
-        if (g_glow > 0.001f && p.u_glow_step >= 0) glUniform2f(p.u_glow_step, step_x, step_y);
-        if (p.u_clarity >= 0) glUniform1f(p.u_clarity, g_clarity);
     }
     if (ps1 == 2) glUniform1f(p.u_ps1f, phase);
     // (SDL keeps its colour and texture coordinate arrays enabled: off for this draw, the colour one on again after)
@@ -1728,13 +1598,6 @@ bool DrawTextureFiltered(const SharedScreenView& view, const SDL_FRect& dst, int
                 (view.source.y + view.source.h) / th);
     glUniform1f(p.u_alpha, alpha / 255.0f);
     SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
-    if (g_glow > 0.001f && p.u_glow_step >= 0) {
-        // (1.3.2) the glow's step: one upright texel in the texture's uv - the screen's texels of the
-        // texture (source.w of its width), then one of them (1/width, 1/height in uv)
-        const float kx = view.source.w / std::max(1.0f, static_cast<float>(view.width));
-        const float ky = view.source.h / std::max(1.0f, static_cast<float>(view.height));
-        glUniform2f(p.u_glow_step, kx / tw, ky / th);
-    }
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(2);
     glBindBuffer(GL_ARRAY_BUFFER, g_corners);
@@ -1792,11 +1655,6 @@ bool DrawTexturePs1(const SharedScreenView& view, const SDL_FRect& dst, int out_
     if (mode == 2) glUniform1f(p.u_ps1f, phase);
     if (colour) {
         SetFilterUniforms(p.u_f0, p.u_f1, p.u_f2, p.u_fg);
-        if (g_glow > 0.001f && p.u_glow_step >= 0) {  // (1.3.2 the glow's step, as DrawTextureFiltered's)
-            const float kx = view.source.w / std::max(1.0f, static_cast<float>(view.width));
-            const float ky = view.source.h / std::max(1.0f, static_cast<float>(view.height));
-            glUniform2f(p.u_glow_step, kx / tw, ky / th);
-        }
     }
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(2);
@@ -1856,13 +1714,6 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
     g_ps1_mode = mode;
 }
 
-void clarity_gate_changed() {
-    // (2.5.0) the filtered draw path's gate, in one place: the colour rows, the glow,
-    // and - since this round - THE CLARITY, whose absence here was why "clarity does
-    // not work" was true at the honest settings (colour neutral, glow off).
-    g_colour_on = !colour_neutral(&g_colour) || g_glow > 0.001f || g_clarity > 0.001f;
-}
-
 void shared_screens_set_colour(const ColourAdjust& colour) {
     // (2.4.0) the HD grade is gone with its row; the colour rows ride the colour
     // filter's programs as before, and the glow still turns the filter's programs on.
@@ -1877,20 +1728,15 @@ void shared_screens_set_colour(const ColourAdjust& colour) {
     // clarity is the filter's own reason to draw now, beside the colour and the glow.
     if (!std::memcmp(&colour, &g_colour, sizeof colour)) return;
     g_colour = colour;
-    clarity_gate_changed();
-    if (!colour_neutral(&colour)) colour_matrix(&colour, &g_colour_matrix);
+    g_colour_on = !colour_neutral(&colour);  // (the colour rows are the filter's one reason now)
+    if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
 }
 
-// (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, the player's "decrease the threshold
-// a bit like 40% less": the strength of the app's own glow pass (kFilterCode's u_glow), 0 off. Called when
-// the game's Bloom row changes (the glow rides the row: on with it, off without it) and from the settings
-// panel's own row when one exists. The engine's own bloom keeps drawing under it whatever this says.
-void shared_screens_set_glow(float strength) {
-    const float want = std::clamp(strength, 0.0f, 2.0f);
-    if (want == g_glow) return;
-    g_glow = want;
-    std::fprintf(stderr, "[Info] App: the low-threshold glow %s\n", want > 0.001f ? "on (the knee 40% below the engine's own)" : "off");
-}
+// (2.6.0) shared_screens_set_glow is a NO-OP: the app's own glow layer was the bloom
+// leak's source (no HUD mask of its own - the engine's bloom has proper ones) and a
+// fair share of the 18-20 FPS round (50 texture taps a fragment in the colour pass).
+// The callers keep calling (the game's Bloom row watchers); nothing reads the value.
+void shared_screens_set_glow(float strength) { (void)strength; }
 
 void shared_screens_draw_upright(SharedScreenView& view, int w, int h) {
     const SDL_FRect all{0, 0, static_cast<float>(w), static_cast<float>(h)};

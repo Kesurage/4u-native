@@ -588,13 +588,12 @@ void ApplyFsr1() {
     const std::string upscale = app_setting("Graphics", "Upscale", "smooth");
     fsr1_set(ps1 ? UPSCALE_OFF : fsr1_mode_of(upscale.c_str()),
              std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100) / 100.0f);
-    // The fork's chain at the start, kept: the sharp-bilinear kernel, FXAA, and THE
-    // CLARITY STARTUP FIX (2.3.0) - the row is applied at the start or every start
-    // began with it 0 ("it doesn't stick").
+    // The fork's chain at the start, kept: the sharp-bilinear kernel alone now
+    // (2.6.0: FXAA and clarity are gone with their rows, at the owner's word; a saved
+    // ini's Fxaa/Clarity keys are read as off and break nothing).
     { int kernel = 0;
       if (!ps1 && upscale == "sharp") kernel = 1;
-      fsr1_picture_chain(kernel, app_setting_bool("Graphics", "Fxaa", false)); }
-    shared_screens_set_clarity(std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100) / 100.0f);
+      fsr1_picture_chain(kernel); }
     topfx_set();  // (the bloom's rows alone now - SGSR 1 moved to fsr1.cpp in the merge)
 }
 
@@ -888,10 +887,9 @@ int main(int argc, char* argv[]) {
         ColourAdjust colour;
         app_colour(&colour);
         shared_screens_set_colour(colour);
-        // (1.3.2) the low-threshold glow rides the game's own Bloom row: on when the row is on (the player's
-        // "decrease the threshold a bit like 40% less" - the app's own glow at a knee 40% below the engine's),
-        // off when the row is off. mh4u.ini's row is the port's own; the settings panel writes it live.
-        shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);
+        // (2.6.0) the app's own glow layer is gone (the bloom leak's source - the engine's
+        // bloom holds the HUD out by its own masks); nothing to set here any more. The
+        // game's Bloom row drives the ENGINE's bloom alone, as on a 3DS.
         shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style, 1.0.1.1: off as it comes)
                                app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
                                    app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)
@@ -1442,7 +1440,7 @@ int main(int argc, char* argv[]) {
             ColourAdjust colour;  // (and the colour: as saved, a change not saved goes with the menu)
             app_colour(&colour);
             shared_screens_set_colour(colour);
-            shared_screens_set_glow(game_option_get("bloom", "on") == "on" ? 1.0f : 0.0f);  // (the glow: the Bloom row's)
+            // (2.6.0) the glow watcher is gone with the glow layer (a no-op call removed)
             shared_screens_set_ps1(app_setting_bool("Graphics", "Ps1Filter", false),  // (PS1 style's: the same)
                                    app_low_end_level(app_setting("Graphics", "LowEnd", "off")) == LOW_END_BRICK ||
                                        app_setting("Graphics", "Upscale", "smooth") == "sharp");  // (v11: Sharp pixels)

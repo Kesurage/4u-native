@@ -209,8 +209,6 @@ struct Draft {
     // mh4u.ini (game_options.h), as the file has them
     std::string fps, steady, widescreen, hud_edges, bloom, motion_blur, depth_of_field, radial_blur, haze, dither, antialiasing, fov;
     // (2.3.0) DofStrength / DofFocus gone with the DoF itself ("it does nothing" - and it never could)
-    bool fxaa = false;                      // (2.2.0) [Graphics] Fxaa: the app's own anti-aliasing pass
-    int clarity = 0;   // (2.2.0) [Graphics] Clarity
     std::string hud_size;  // (1.0.2: mh4u.ini hud_size, the HUD's size in percent, 60 to 100)
     std::string kick, target, skip, skip_end, skip_end_hold;
     std::string gather_all;  // (Gameplay, Gathering: a gather gives all the point had left, mh4n gather.cpp, 1.0.1)
@@ -988,8 +986,6 @@ Draft load() {
 #endif
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100);
     d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
-    d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
-    d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
     d.upscale = app_setting("Graphics", "Upscale", "smooth");
     d.text_outline = app_setting_bool("Graphics", "TextOutline", false);
     d.fast_top = app_setting_bool("Graphics", "FastTopScreen", false);
@@ -1239,8 +1235,6 @@ bool save() {
         app_setting_set("Graphics", "Upscale", d.sharp_px ? "sharp" : d.fsr1 == UPSCALE_FSR1 ? "fsr1" : d.fsr1 == UPSCALE_SGSR1 ? "sgsr1" : "smooth");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
     if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
-    if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
-    if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
     if (d.anisotropy != o.anisotropy) app_setting_set_int("Graphics", "Anisotropy", d.anisotropy);
     if (d.fast_top != o.fast_top) app_setting_set("Graphics", "FastTopScreen", d.fast_top ? "on" : "off");
@@ -3997,14 +3991,15 @@ void rows_graphics_35(std::vector<Row>& r) {
         return;
     }
     add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
-    r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
-                          "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
+    r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none (and since 2.6.0 the whole sharpening pass is skipped at 0 - one full-screen pass saved on the GPU), 100 % the most. 80 % as it comes. About the newer kinds (FSR 2 and up, SGSR 2): they are TEMPORAL - they need motion vectors, the depth buffer and camera jitter handed by the game's own renderer, and the 3DS hands this app one colour picture per screen, so what can honestly run here is the spatial kind (FSR 1, SGSR 1) - the real improvement this round is in their cost.",
+                          "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada (y desde 2.6.0 la pasada de afilado entera se salta en 0 - una pasada completa menos en la GPU), 100 % lo más. 80 % de fábrica. Sobre las versiones más nuevas (FSR 2 en adelante, SGSR 2): son TEMPORALES - necesitan los vectores de movimiento, el buffer de profundidad y el jitter de cámara que da el renderizador del propio juego, y la 3DS le entrega a esta app una imagen a color por pantalla, así que lo que puede correr con honestidad aquí es la clase espacial (FSR 1, SGSR 1) - la mejora real de esta ronda está en su costo.");
 
     // (2.4.0) THE HD GRADE, REMOVED at the owner's word ("color grade hd barely changes
     // anything - kill that as well"): a 0.42 S-curve on the luma is a whisper by design,
-    // and the whisper read as nothing. The depth people want from a grade now lives in
-    // Game clarity (the RTShade-inspired look); a saved ini's grade key (off, hd, or the
-    // old names aces/vibrant/punch/realism/hdr) is read as off and breaks nothing.
+    // and the whisper read as nothing. (2.6.0: Game clarity, which inherited the depth
+    // talk, is gone with its row too - the owner's word again.) A saved ini's grade key
+    // (off, hd, or the old names aces/vibrant/punch/realism/hdr) is read as off and
+    // breaks nothing.
 
 }
 void reset_graphics_35() {
@@ -4086,20 +4081,13 @@ MENU_ENTRY("graphics/screen", 85, rows_graphics_screen_85, reset_graphics_screen
 // Graphics & Audio > Picture and sound
 void rows_graphics_picture_10(std::vector<Row>& r) {
     add_switch(r, "aa", "Anti-aliasing", &s.draft.antialiasing, "antialiasing");
-    // (2.2.0) the app's own FXAA: one pass on the scaled picture. The row above is the
-    // game's own AA (drawn by the engine); this one smooths what the upscaler leaves.
-    add_bool(r, "fxaa", en_es("Smooth edges (FXAA)", "Bordes suaves (FXAA)"), &s.draft.fxaa, "Fxaa");
-    add_number(r, "clarity", en_es("Game clarity", "Claridad del juego"), &s.draft.clarity, 0, 100, 5, "%d%%", "Clarity");
-    r.back().help = en_es("Rebuilt in 2.4.0 on the look of RTShade (the free ray-tracing ReShade presets you sent). Honest words first: RTShade's core - RTGI bounce light and AO contact shadows - reads the game's depth buffer, and this renderer never hands the depth to the picture side, so true ray tracing cannot run here and this row does not claim it. What it DOES, from RTShade's look, without depth: bounce light (lights warmed, shadows cooled, gently), crease depth (a wide two-ring unsharp - the old one-tap ring at the picture's own 240p was erased by the upscale, which is why 2.3.0's 'didn't do shit' was true), and vibrance (colours pushed hardest where weakest). All in the colour pass the screen already runs - near-free on the GPU. It sticks (the start applies it) and it is visible. 0 off, 50 a clear step, 100 the full look.",
-                          "Reconstruido en 2.4.0 sobre el aspecto de RTShade (los presets gratis de ray tracing para ReShade que enviaste). Primero las palabras honestas: el nucleo de RTShade - la luz rebotada RTGI y las sombras de contacto AO - lee el buffer de profundidad del juego, y este renderizador nunca entrega la profundidad al lado de la imagen, asi que un ray tracing real no puede correr aqui y esta fila no lo promete. Lo que SI hace, del aspecto de RTShade, sin profundidad: luz rebotada (las luces calientes, las sombras frias, suave), profundidad de pliegues (un enfoque ancho de dos anillos - el anillo de un texel de 2.3.0 al 240p propio de la imagen lo borraba el escalado, por eso el 'no hace nada' era verdad) y vibracion (los colores empujados mas donde mas flojos). Todo en la pasada de color que la pantalla ya corre - casi gratis en la GPU. Se queda (el arranque la aplica) y se ve. 0 apagado, 50 un paso claro, 100 el aspecto completo.");
-    // (2.4.0) THE RAY TRACING ROW, GONE at the owner's word ("if ray tracing is not
-    // possible don't do it"): the refusal was honest, but the owner's rule is better -
-    // a row that only says "no" is a row nobody needs. The truth stays in the Game
-    // clarity help: the renderer exposes no depth buffer, so RTGI/AO (RTShade's own
-    // core) cannot run; the depthless half of that look is what clarity does.
-
-    r.back().help = en_es("The app's own anti-aliasing: one FXAA pass on the picture - the jaggies at the edges of what moves, smoothed on the pixels you see. Not the game's own Anti-aliasing above (that one is drawn by the engine, inside the picture). 2.3.0 fixed the two reasons it did nothing for you: the pass was hung behind the FSR 1 upscaler (it now runs at any upscale setting, at the picture's own size when no scaler runs), and a colour bug in its flat-area shortcut would have greyed the calm parts of the picture. It costs one pass: on a weak phone, leave it off.",
-                          "El antialiasing propio de la app: una pasada FXAA sobre la imagen - los serruchos en los bordes de lo que se mueve, suavizados en los pixeles que ves. No es el Antialiasing del juego de arriba (ese lo dibuja el motor, dentro de la imagen). 2.3.0 arreglo las dos razones por las que no hacia nada: la pasada colgaba del escalador FSR 1 (ahora corre con cualquier filtro de escalado, al tamano propio de la imagen cuando no hay escalador), y un fallo de color en su atajo de zonas planas habria puesto grises las partes tranquilas de la imagen. Cuesta una pasada: en un telefono debil, dejalo apagado.");
+    // (2.6.0) THE APP'S OWN FXAA AND GAME CLARITY, REMOVED at the owner's word
+    // ("remove fssa or whatever it's not working", "remove game clarity same doesn't
+    // work"). Both were real code that ran - but the honest account is that their look
+    // never convinced the one player whose word counts, and clarity's history (a gate
+    // that kept it dead at honest settings until 2.5.0) earned the distrust. The game's
+    // own Anti-aliasing row above stays (the engine's, inside the picture). A saved
+    // ini's Fxaa/Clarity keys are read as off and break nothing.
 }
 void reset_graphics_picture_10() { s.draft.antialiasing = defaults().antialiasing; }
 MENU_ENTRY("graphics/picture", 10, rows_graphics_picture_10, reset_graphics_picture_10);
@@ -5661,8 +5649,8 @@ const Help HELP[] = {
      "El antialiasing del propio juego, que suaviza los bordes. Apagado se ahorra su pasada: con mucha resolución 3D los bordes siguen finos, y un teléfono débil gana cuadros."},
     {"HdPackSize", "Full: each texture of the pack as it comes, the pack's own look. Half: half its width and height, a quarter of the memory, for a phone that runs short of it with a whole pack (only textures four times the game's or more, so they stay at least twice as sharp as the game's own). It applies at the next start.",
      "Completo: cada textura del pack como viene, el aspecto propio del pack. Mitad: la mitad de ancho y de alto, un cuarto de la memoria, para un teléfono al que no le alcanza con un pack entero (solo las texturas de cuatro veces la del juego o más, así siguen siendo al menos el doble de nítidas que las del juego). Se aplica al volver a abrir el juego."},
-    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only when the FPS limit is half the screen's refresh rate or less (30 FPS on a 60 Hz screen) and not in the game's menus, and the screen's rate is only asked for twice the limit while pictures are really being made. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself, and after the third time it turns off for the rest of the hunt, the screen going back to the FPS limit's rate. The HUD is never warped. Off by default.",
-     "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo cuando el límite de FPS es la mitad de la frecuencia de la pantalla o menos (30 FPS en una pantalla de 60 Hz) y fuera de los menús del juego. Agrega un poco de retraso a los controles (más o menos un refresco de la pantalla), en los movimientos rápidos pueden verse defectos (manchas en los bordes de lo que se mueve) y le cuesta trabajo a la GPU: si con ella el juego baja de su límite de FPS unos segundos (un teléfono débil), se pausa sola. El HUD nunca se deforma. Apagado por defecto."},
+    {"FrameGen", "Doubles the frames you see: a picture made between each two of the game's, so 30 FPS look like 60. It works only with a 30 or 40 FPS limit on a screen at twice that or more (60 on a 120 Hz screen) - with the limit over 40 it refuses, honestly: at 60 the made pictures cost more GPU than they are worth, and that cost is why it is off by default. Not in the game's menus. The screen's rate is only asked for twice the limit while pictures are really being made, and only when a pause or a resume lasts. It adds a little input delay (about one refresh of the screen), fast movement can show artifacts (smears at the edges of what moves), and it costs GPU work: if the game falls below its FPS limit with it for a few seconds (a weak phone), it pauses itself, and after the third time it turns off for the rest of the hunt, the screen going back to the FPS limit's rate. The HUD is never warped. Off by default.",
+     "Duplica los cuadros que ves: una imagen hecha entre cada dos del juego, así 30 FPS se ven como 60. Funciona solo con un límite de 30 o 40 FPS en una pantalla al doble de eso o más (60 en una de 120 Hz) - con el límite sobre 40 se rehúsa, con honestidad: a 60 las imágenes hechas cuestan más GPU de lo que valen, y ese costo es por lo que viene apagada. No en los menús del juego. La tasa de la pantalla solo se pide al doble del límite mientras las imágenes se hacen de verdad, y solo cuando una pausa o una reanudación dura. Agrega un poco de retardo de entrada (una refrescada de la pantalla), el movimiento rápido puede mostrar artefactos (manchas en los bordes de lo que se mueve), y cuesta trabajo de GPU: si el juego queda por debajo de su límite con ella por unos segundos (un teléfono débil), se pausa sola, y a la tercera vez se apaga por el resto de la cacería, volviendo la pantalla a la tasa del límite. El HUD nunca se deforma. Apagada de fábrica."},
     {"Shadows", "The shadows of the hunters, the monsters and the scenery. Off: none are drawn, faster on a weak phone. It applies at once.",
      "Las sombras de los cazadores, los monstruos y el escenario. Apagado: no se dibujan, más rápido en un teléfono débil. Se aplica al momento."},
     {"Anisotropy", "The host's anisotropic filtering over the game's textures. The ground and the floors shimmer at a grazing angle (the 3D resolution at 3x and more, a Mali-G57's Helio G100 among them): off, the console's exact look; 2x to 16x, the samples taken along the angle. It builds with the game's shaders: at once at the next start.",
@@ -7975,19 +7963,19 @@ void settings_panel(bool* open) {
     {  // (1.3.2) the low-threshold glow follows the Bloom row at once (the draft's while the panel is open,
         // the saved one after): the glow rides the row - on with it, off without it
         const Draft& now = *open ? s.draft : s.saved;
-        shared_screens_set_glow(is_on(now.bloom) ? 1.0f : 0.0f);
+        // (2.6.0) the app's glow is gone with its layer; the Bloom row drives the engine's own alone
     }
     {  // (PS1 style on the top screen: the PS1 filter and Brick's sharp pixels, the same)
         const Draft& now = *open ? s.draft : s.saved;
         shared_screens_set_ps1(now.ps1_filter, now.low_end == LOW_END_BRICK || now.sharp_px);  // (v11: Sharp pixels)
         // (2.5.0, the merge) FSR 1 BACK (the owner's ask) on upstream's v11 machinery,
-        // and the sharpness with it - plus our chain: the kernel, FXAA, the clarity.
+        // the sharpness with it - and the chain's kernel. (2.6.0: FXAA and clarity are
+        // gone with their rows, at the owner's word.)
         fsr1_set(!now.ps1_filter && now.low_end != LOW_END_BRICK ? now.fsr1 : UPSCALE_OFF, now.fsr1_sharpness / 100.0f);
         frame_gen_set_enabled(now.frame_gen);   // (2.5.0: the row back with the engine)
         { int kernel = 0;
           if (!now.ps1_filter && now.low_end != LOW_END_BRICK && now.upscale == "sharp") kernel = 1;
-          fsr1_picture_chain(kernel, now.fxaa); }
-        shared_screens_set_clarity(now.clarity / 100.0f);
+          fsr1_picture_chain(kernel); }  // (2.6.0: the fxaa term gone with its row)
         shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
         vignette_set(now.vignette);                 // (v11: [Colour] Vignette, the same)
 #ifdef __ANDROID__

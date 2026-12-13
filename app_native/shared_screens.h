@@ -72,15 +72,15 @@ void shared_screens_draw_part(SharedScreenView& view, const SDL_FRect& part, con
 // (1.2.4) `grade`: the panel's Colour grade row while the panel is open (applies at once, as its help says); nullptr:
 // the saved one ([Graphics] ColourGrade).
 struct ColourAdjust;
-void shared_screens_set_colour(const ColourAdjust& colour);   // (2.4.0: the grade param went with the HD row)
-void shared_screens_set_clarity(float strength);   // (2.2.0) the game clarity, 0..1
+void shared_screens_set_colour(const ColourAdjust& colour);   // (2.4.0: the grade param went with the HD row; 2.6.0: the clarity with its row)
 // PS1 style on the top screen (a view with `top`), the settings panel's draft while it is open: `filter` ([Graphics]
 // Ps1Filter) its pixels sharp, cut to 5 bits a channel after an ordered dither by 3DS pixel, with faint scanlines and the
 // PS1's shimmer, after the colour filter; `sharp` alone (Low-end mode's Brick) its pixels sharp. Both false: the screens are
 // drawn as before.
 void shared_screens_set_ps1(bool filter, bool sharp);
-// (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow (0 off, 1 the strength the Bloom row
-// gives it): kFilterCode's u_glow - a 3x3 bright-pass ring added in the screens' own draw, no pass of its own
+// (2.6.0) a NO-OP kept for the Bloom row's watchers: the app's own glow layer was the
+// bloom leak's source and a share of the 18-20 FPS round, and it is gone - the game's
+// Bloom row drives the ENGINE's own bloom alone now (its own HUD masks, a 3DS's look).
 void shared_screens_set_glow(float strength);
 // FastTopScreen ([Graphics], off as the app comes): a top screen the window shows at another size than its picture's is
 // scaled by the GPU's own filter from a picture cut once (shared_screens.cpp kPrecutLinearFragment): much lighter on a

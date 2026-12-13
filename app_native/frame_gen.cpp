@@ -595,23 +595,38 @@ void Tell(int making, const char* why) {
     g.told_state = making, g.told_why = making ? nullptr : why, g.told_at = now, ++g.told_lines;
     std::fprintf(stderr, "[Info] App: frame generation: %s%s\n", making ? "making pictures" : "not making pictures: ",
                  making ? "" : why);
-    // (2.5.0) THE FPS-DROP FIX: the verdict reaches the display too. Until now the
-    // engine's own 20-second pause (and the session's off) left the panel at twice
-    // the FPS limit - the Java picker's frameGen field still said on - so the pacer
-    // waited on a 120 Hz grid the made frames had stopped filling: the "huge fps
-    // drops". Each state change tells setFrameGen what is really being made; the
-    // picker goes to the limit's rate for the pause and back to twice it when
-    // pictures are made again. Android only, guarded as the rest of the JNI here.
+    // (2.5.0->2.6.0) THE VERDICT REACHES THE DISPLAY - but only when it HOLDS. The
+    // 2.5.0 cut fired the Java call on every state change, and the state flips
+    // constantly (every menu opened, every skip reason): each call re-picked the
+    // display mode, and a mode change is a hitch of its own on these panels - a
+    // share of the 18-20 FPS round. Now the panel only moves when the change lasts
+    // (15 s held) and never more than once a 15 s window; the log line above still
+    // tells every state. The pause/resume that matters - the engine's own 20-second
+    // pause - still reaches the panel, just once, after it settles.
 #ifdef __ANDROID__
     {
-        auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-        auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-        if (env != nullptr && activity != nullptr) {
-            jclass cls = env->GetObjectClass(activity);
-            jmethodID id = env->GetStaticMethodID(cls, "setFrameGen", "(Z)V");
-            if (id != nullptr) env->CallStaticVoidMethod(cls, id, static_cast<jboolean>(making ? JNI_TRUE : JNI_FALSE));
-            env->DeleteLocalRef(cls);
-            env->DeleteLocalRef(activity);
+        static int shown = -1;             // the last state the panel was told (-1 none)
+        static std::chrono::steady_clock::time_point held_from{}, told_at{};
+        if (shown != making) {
+            if (held_from.time_since_epoch().count() == 0) held_from = now;
+            const bool held = std::chrono::duration<double>(now - held_from).count() >= 15.0;
+            const bool due = told_at.time_since_epoch().count() == 0 ||
+                             std::chrono::duration<double>(now - told_at).count() >= 15.0;
+            if (held && due) {
+                auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+                auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+                if (env != nullptr && activity != nullptr) {
+                    jclass cls = env->GetObjectClass(activity);
+                    jmethodID id = env->GetStaticMethodID(cls, "setFrameGen", "(Z)V");
+                    if (id != nullptr)
+                        env->CallStaticVoidMethod(cls, id, static_cast<jboolean>(making ? JNI_TRUE : JNI_FALSE));
+                    env->DeleteLocalRef(cls);
+                    env->DeleteLocalRef(activity);
+                }
+                shown = making, told_at = now, held_from = {};
+            }
+        } else {
+            held_from = {};  // (the state fell back before it held: the panel never moved)
         }
     }
 #endif
@@ -743,6 +758,8 @@ SDL_Texture* frame_gen_make(SDL_Renderer* renderer, SharedScreenView& view, int 
     const int h = view.target ? view.target_layout.UprightHeight() : view.height;
     const char* why = skip;
     if (why != nullptr) ++g.n_skip;
+    else if (!eval && perfstats_fps_cap() > 40.0f)
+        why = "the FPS limit is over 40: frame generation is for a 30 or 40 limit (at 60 the made pictures cost more GPU than they are worth - this is the honest refusal, not a failure)", ++g.n_cadence;
     else if (!eval && n < 2) why = "the FPS limit is not half the screen's refresh rate or less", ++g.n_cadence;
     else if (w < 64 || h < 64 || (!view.target && view.texture == nullptr)) why = "no picture of the top screen yet", ++g.n_skip;
     else if (!eval && g.pauses >= 3) why = "the game can't keep its frame rate with it: off until the game starts again", ++g.n_slow;

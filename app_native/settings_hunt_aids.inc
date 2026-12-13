@@ -35,9 +35,16 @@ void hunt_aids_rows(std::vector<Row>& r) {
     // classifies it by this port's own baselines. A saved "wilds" is read as mh4sd, so nobody's setting breaks.
     static const char* const STYLE_KEYS[] = {"classic", "outline", "compact", "burst", "mh4sd"};
     const bool mh4sd = s.draft.number_style == "mh4sd" || s.draft.number_style == "wilds";
-    // (1.3.6) the size row is back for mh4sd too ("I didn't say to make it big": the player picks the
-    // size, not the mod) - only the colour row stays hidden with it (the hits' own kinds colour it)
-    add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
+    // (2.6.0) THE SIZE ROW, HIDDEN under mh4sd at the owner's word ("improve damage
+    // numbers size not working because it's locked to it - remove the size option when
+    // selecting the mh4u damage number"): the row's ladder (5.5/7/9 of the screen's
+    // 240) is real code, but under mh4sd every number's size is the HIT'S OWN DAMAGE
+    // first (the 0.9-1.9 scale, this port's reading of MH4U's booking) - the ladder's
+    // 20-30 % steps vanish inside that 2x spread, and the row read as "locked". It
+    // now shows only for the styles whose size IS the row's (classic, outlined,
+    // compact, burst); with mh4sd the damage sizes the numbers, as on the game's own
+    // sheet. A saved ini's DamageNumberSize key breaks nothing (read as medium).
+    if (!mh4sd) add_choice(r, "hunt.numbers.size", en_es("Damage number size", "Tamaño de los números de daño"),
                index_of(SIZE_KEYS, 3, s.draft.number_size),
                {en_es("Small", "Chico"), en_es("Medium", "Mediano"), en_es("Large", "Grande")},
                [](int v) { s.draft.number_size = SIZE_KEYS[v];
@@ -85,8 +92,9 @@ void hunt_aids_rows(std::vector<Row>& r) {
         "own booking of each hit (never recomputed), gold digits for a weak part, white for a hard one, amber with a "
         "shell burst for fixed damage (shells, Wyvern's Fire, bombs), grey struck through for zero, a red line drawing "
         "itself over a positive critical and a blue line with a notch under a negative one - every mark animated on "
-        "the hit's own clock. The size row above works with it; the colour row does not (the hit's own kind colours "
-        "each number).",
+        "the hit's own clock. The size and colour rows are hidden with it: the hit's own damage sizes each number "
+        "(the 0.9-1.9 scale) and the hit's own kind colours it - the size row read as locked while it was real, so "
+        "it is gone from under this style (the other styles keep it).",
         "Cómo se ven los números de daño. Se aplica al momento. Clásico: como venían, suben y se desvanecen. Con "
         "contorno: un borde más grueso, y cada número aparece con un salto. Compacto: más chicos y cortos. Ráfaga: una "
         "seguidilla de golpes a un monstruo se suma en un solo número que crece con cada golpe, con cuántos golpes "
@@ -95,8 +103,9 @@ void hunt_aids_rows(std::vector<Row>& r) {
         "recalculados), dígitos dorados para una parte blanda, blancos para una dura, ámbar con un estallido de "
         "cartucho para el daño fijo (cartuchos, Fuego de Wyvern, bombas), gris tachado para el cero, una línea roja "
         "que se dibuja sobre un crítico positivo y una línea azul con muesca bajo uno negativo - cada marca "
-        "animada con el propio reloj del golpe. La fila del tamaño de arriba funciona con él; la del color no (el "
-        "tipo de cada golpe colorea cada número).");
+        "animada con el propio reloj del golpe. Las filas de tamaño y color se esconden con él: el daño del propio "
+        "golpe da el tamaño de cada número (la escala 0.9-1.9) y el tipo de golpe lo colorea - la fila del tamaño se "
+        "leía como trabada siendo real, así que se fue de bajo de este estilo (los otros estilos la conservan).");
     // the monsters' health bars (mh4u.ini monster_health_bar: mh4n's HuntAids::Healths(), drawn by hunt_bars.cpp)
     add_switch(r, "hunt.bar", en_es("Monster health bars", "Barra de vida de los monstruos"),
                &s.draft.monster_health_bar, "monster_health_bar");

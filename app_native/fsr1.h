@@ -25,9 +25,9 @@ struct SharedScreenView;
 enum { UPSCALE_OFF, UPSCALE_FSR1, UPSCALE_SGSR1 };
 // The settings (the panel's draft while it is open, the saved ones otherwise: settings_panel.cpp): UPSCALE_*, 0..1
 void fsr1_set(int mode, float sharpness);
-// (2.5.0, the fork's chain, kept over the merge) the kernel (0 smooth, 1 sharp bilinear)
-// and FXAA, which run at any upscale setting.
-void fsr1_picture_chain(int filter, bool fxaa);
+// (2.6.0, the fork's chain) the kernel alone (0 smooth, 1 sharp bilinear), at any
+// upscale setting; FXAA is gone with its row.
+void fsr1_picture_chain(int filter);
 // [Graphics] Upscale's text as UPSCALE_* (fsr1, sgsr; else UPSCALE_OFF)
 int fsr1_mode_of(const char* text);
 // Draws `view` into `dst` of the window with FSR 1 and true, or false (nothing drawn: draw it as before)
