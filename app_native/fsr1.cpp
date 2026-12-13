@@ -12,6 +12,8 @@
 
 #include "shared_screens.h"
 
+#include "picture_fx.h"  // (the fork's 2.3.0-2.5.0 chain: the sharp-bilinear kernel + FXAA)
+
 namespace {
 
 // AMD FidelityFX Super Resolution 1.0's ffx_fsr1.h (MIT), its 32-bit paths in GLSL ES 3.00, as the MHGU port's
@@ -233,6 +235,10 @@ struct State {
     Tex up, mid, out;
     unsigned drawn = 0;
     bool drawn_sgsr = false;  // (the log's line again when the other one draws)
+    // (2.5.0, the fork's chain on upstream's scaler) the kernel (1 sharp bilinear) and
+    // FXAA, which run at ANY upscale setting - the 2.3.0 gate, kept over the merge.
+    int filter = 0;
+    float fxaa_on = 0.0f;
 } g;
 
 GLuint Compile(GLenum kind, const char* text) {
@@ -327,6 +333,12 @@ void Pass(GLuint program, GLint sampler, const Tex& src, const Tex& dst) {
 
 }  // namespace
 
+void fsr1_picture_chain(int filter, bool fxaa) {
+    // (2.5.0, the merge) the fork's chain: the kernel and FXAA, on upstream's scaler.
+    g.filter = filter == 1 ? 1 : 0;
+    g.fxaa_on = fxaa ? 1.0f : 0.0f;
+}
+
 void fsr1_set(int mode, float sharpness) {
     mode = mode == UPSCALE_FSR1 || mode == UPSCALE_SGSR1 ? mode : UPSCALE_OFF;
     if (mode != g.mode)
@@ -338,10 +350,39 @@ void fsr1_set(int mode, float sharpness) {
 }
 
 bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& dst, int win_w, int win_h) {
-    if (g.mode == UPSCALE_OFF || g.tried < 0 || (view.texture == nullptr && !view.target)) return false;
+    // (2.5.0, the merge) THE GATE, WIDENED - the 2.3.0 lesson held over the merge: the
+    // chain runs when ANY part of it is asked for, not only when a scaler row is on.
+    // Upstream's two scalers (FSR 1, SGSR 1), the fork's sharp-bilinear kernel, or FXAA
+    // alone (which then works at the picture's own size - the no-scale path below).
+    const bool chain_only = g.mode == UPSCALE_OFF && (g.filter != 0 || g.fxaa_on > 0.5f);
+    if ((g.mode == UPSCALE_OFF && !chain_only) || g.tried < 0 || (view.texture == nullptr && !view.target)) return false;
     const bool sgsr = g.mode == UPSCALE_SGSR1;
     const int pw = view.width, ph = view.height;
     const int dw = static_cast<int>(std::lround(dst.w)), dh = static_cast<int>(std::lround(dst.h));
+    const bool scaled = dw > pw || dh > ph;
+    if (g.mode == UPSCALE_OFF && !scaled) {
+        // (2.3.0->2.5.0) FXAA alone at the picture's own size: no render targets but
+        // the upright one, one pass, drawn straight back.
+        if (!g.fxaa_on) return false;
+        SDL_FlushRenderer(renderer);
+        if (!Setup()) return false;
+        if (!Sized(renderer, g.up, pw, ph)) return false;
+        SDL_Texture* before = SDL_GetRenderTarget(renderer);
+        SDL_SetRenderTarget(renderer, g.up.sdl);
+        shared_screens_draw_upright(view, pw, ph);
+        SDL_SetRenderTarget(renderer, before);
+        SDL_FlushRenderer(renderer);
+        SharedScreenView shown = view;
+        if (picture_fx_fxaa(renderer, g.up.name, pw, ph)) {
+            shown.texture = picture_fx_fxaa_texture();
+            shown.source = SDL_FRect{0, 0, static_cast<float>(pw), static_cast<float>(ph)};
+            shown.width = pw, shown.height = ph;
+        }
+        shared_screens_draw(shown, dst, win_w, win_h);
+        if (g.drawn++ == 0)
+            std::fprintf(stderr, "[Info] App: the chain: the top screen %dx%d at its own size (FXAA on)\n", pw, ph);
+        return true;
+    }
     // (only scaled up: shown at its size or smaller, or a size no GPU target takes, it is drawn as before)
     if (pw <= 0 || ph <= 0 || (dw <= pw && dh <= ph) || dw > 8192 || dh > 8192) return false;
     SDL_FlushRenderer(renderer);
@@ -378,6 +419,20 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
         glUniform2f(g.sgsr_out, 1.0f / dw, 1.0f / dh);
         glUniform1f(g.sgsr_sharp, 1.0f + g.sharpness);
         Pass(g.sgsr, g.sgsr_t, g.up, g.out);
+    } else if (g.mode == UPSCALE_OFF && g.filter != 0) {
+        // (2.5.0) the fork's SHARP BILINEAR kernel, the only other scaler: the blend
+        // snapped to the picture's texel grid (the pixel-break fix), one pass.
+        const GLuint kernel = picture_fx_filter_program(g.filter);
+        if (kernel != 0) {
+            glUseProgram(kernel);
+            glUniform1i(glGetUniformLocation(kernel, "t"), 0);
+            Pass(kernel, -1, g.up, g.out);
+        } else {  // (the kernel's program could not be made: FSR 1's own pass, the honest fallback)
+            glUseProgram(g.easu);
+            glUniform4f(g.easu_con0, static_cast<float>(pw) / dw, static_cast<float>(ph) / dh, 0.5f * pw / dw - 0.5f,
+                        0.5f * ph / dh - 0.5f);
+            Pass(g.easu, g.easu_t, g.up, g.out);
+        }
     } else {
         // 1. EASU: the picture scaled up to the size it is shown at; 2. RCAS: that sharpened
         glUseProgram(g.easu);
@@ -388,6 +443,11 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
         glUniform1f(g.rcas_sharp, std::exp2(-(2.0f - 2.0f * g.sharpness)));
         Pass(g.rcas, g.rcas_t, g.mid, g.out);
     }
+    // (2.3.0->2.5.0) FXAA on the scaled result, into the chain's own texture: the window's
+    // shown picture becomes that one. Off: the out texture as before.
+    SDL_Texture* shown_tex = nullptr;
+    if (g.fxaa_on && picture_fx_fxaa(renderer, g.out.name, dw, dh))
+        shown_tex = picture_fx_fxaa_texture();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex0);
     glActiveTexture(active);
@@ -400,7 +460,7 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
     scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
     // 3. drawn as a screen SDL would draw, at its size: the colour filter goes on it as on the game's own
     SharedScreenView shown;
-    shown.texture = g.out.sdl;
+    shown.texture = shown_tex ? shown_tex : g.out.sdl;
     shown.top = true;
     shown.source = SDL_FRect{0, 0, static_cast<float>(dw), static_cast<float>(dh)};
     shown.width = dw, shown.height = dh;

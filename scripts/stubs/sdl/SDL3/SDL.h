@@ -336,3 +336,11 @@ void* SDL_memcpy(void*, const void*, size_t);
 void* SDL_memset(void*, int, size_t);
 }
 #endif
+
+// (2.5.0) frame_gen's debug-dump surface trio (the NDK's real SDL3 has them)
+extern "C" SDL_Surface* SDL_CreateSurface(int, int, unsigned);
+extern "C" int SDL_SaveBMP(SDL_Surface*, const char*);
+extern "C" void SDL_DestroySurface(SDL_Surface*);
+
+extern "C" SDL_Surface* SDL_LoadBMP(const char*);
+extern "C" SDL_Surface* SDL_ConvertSurface(SDL_Surface*, unsigned);  // (SDL3: pixel format)

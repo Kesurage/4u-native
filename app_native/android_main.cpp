@@ -56,7 +56,7 @@
 #include "diag.h"
 #include "display_vsync.h"
 #include "first_run.h"
-// (2.4.0) frame generation removed at the owner's word ("the new game gen does not work - remove it")
+#include "frame_gen.h"   // (2.5.0: frame generation back, upstream's, at the owner's word)
 #include "fsr1.h"
 #include "vignette.h"
 #include "game_options.h"
@@ -845,7 +845,10 @@ int main(int argc, char* argv[]) {
         g_publish_event = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         if (g_publish_event >= 0) SDL_AddEventWatch(WakeMainLoop, nullptr);
         Logf("screens: %s", g_want_shared ? "straight from the renderer's buffers" : "pixels read back and uploaded");
-        // (2.4.0) frame generation's enable is gone with it ([Graphics] FrameGen read as off)
+        // (2.5.0) FRAME GENERATION RESTORED (upstream's engine, the owner's ask) - the
+        // row is back in the settings too, and the enable follows it as before.
+        const bool frame_gen = app_setting_bool("Graphics", "FrameGen", false);
+        frame_gen_set_enabled(frame_gen);   // ([Graphics] FrameGen: frame_gen.h)
         std::fprintf(stderr, "[Info] App: screens: %s\n",
                      g_want_shared ? "straight from the renderer's buffers" : "pixels read back and uploaded");
     }

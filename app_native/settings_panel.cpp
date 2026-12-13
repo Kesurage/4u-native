@@ -59,6 +59,7 @@
 #include "controls.h"
 #include "first_run.h"
 #include "fsr1.h"
+#include "frame_gen.h"   // (2.5.0: frame generation back with the merge)
 #include "vignette.h"
 #include "game_options.h"
 #include "gpu_driver.h"
@@ -255,9 +256,7 @@ struct Draft {
     int fsr1 = UPSCALE_OFF;  // (v11, B1: UPSCALE_FSR1 or UPSCALE_SGSR1, [Graphics] Upscale = fsr1|sgsr: fsr1.h)
     int fsr1_sharpness = 80;
     bool sharp_px = false;  // (v11, a phone's: [Graphics] Upscale = sharp, Sharp pixels, as the PC's and the MHGU port's Sharp)
-    bool fxaa = false;     // (the fork's 2.3.0: [Graphics] Fxaa, the Smooth edges row)
-    int clarity = 0;       // (the fork's 2.3.0: [Graphics] Clarity, the RTShade-inspired look)
-    std::string upscale = "smooth";  // (the fork's chain's own key: the row text, fsr1_mode_of parses it)
+    bool frame_gen = false;  // (2.5.0: BACK with the merge) [Graphics] FrameGen: a made-up picture between each two of the game's (frame_gen.h)
     bool text_outline = false;  // (1.0.2, GU#243) [Graphics] TextOutline: a dark outline round the game's letters (app_live)
     // (1.0.3, 4u-native #55 and #104) [Graphics] Anisotropy = 0 (off) or 2, 4, 8, 16 (the strength, 16 as it comes):
     // the host's anisotropic filtering over the game's textures (app_live_anisotropy)
@@ -988,6 +987,7 @@ Draft load() {
     d.sharp_px = app_setting("Graphics", "Upscale", "smooth") == "sharp";
 #endif
     d.fsr1_sharpness = std::clamp(app_setting_int("Graphics", "Fsr1Sharpness", 80), 0, 100);
+    d.frame_gen = app_setting_bool("Graphics", "FrameGen", false);
     d.fxaa = app_setting_bool("Graphics", "Fxaa", false);
     d.clarity = std::clamp(app_setting_int("Graphics", "Clarity", 0), 0, 100);
     d.upscale = app_setting("Graphics", "Upscale", "smooth");
@@ -1155,7 +1155,28 @@ void frame_cap(float fps) {
 
 // [Graphics] FrameGen on or off to GameActivity.setFrameGen: the screen's refresh rate picked again (twice the FPS limit
 // or more with it on, where the screen has such a rate)
-// (2.4.0) frame_gen_to_activity is gone with frame generation itself
+// [Graphics] FrameGen on or off to GameActivity.setFrameGen: the screen's refresh rate picked again (twice the FPS
+// limit while pictures are really made - the panel's modes may hold one) - as the row's own words say it does.
+void frame_gen_to_activity(bool on) {
+#ifndef __ANDROID__
+    (void)on;
+#else
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID id = env->GetStaticMethodID(cls, "setFrameGen", "(Z)V");
+    if (id) env->CallStaticVoidMethod(cls, id, static_cast<jboolean>(on ? JNI_TRUE : JNI_FALSE));
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+#endif
+}
+
+
 
 void remember_typed(Draft& d, const Draft& before);  // (the lobbies typed and saved: with the Lobby row, further down)
 bool save() {
@@ -1217,6 +1238,7 @@ bool save() {
     if (d.fsr1 != o.fsr1 || d.sharp_px != o.sharp_px)
         app_setting_set("Graphics", "Upscale", d.sharp_px ? "sharp" : d.fsr1 == UPSCALE_FSR1 ? "fsr1" : d.fsr1 == UPSCALE_SGSR1 ? "sgsr1" : "smooth");
     if (d.fsr1_sharpness != o.fsr1_sharpness) app_setting_set_int("Graphics", "Fsr1Sharpness", d.fsr1_sharpness);
+    if (d.frame_gen != o.frame_gen) app_setting_set("Graphics", "FrameGen", d.frame_gen ? "on" : "off");
     if (d.fxaa != o.fxaa) app_setting_set("Graphics", "Fxaa", d.fxaa ? "on" : "off");
     if (d.clarity != o.clarity) app_setting_set_int("Graphics", "Clarity", d.clarity);
     if (d.text_outline != o.text_outline) app_setting_set("Graphics", "TextOutline", d.text_outline ? "on" : "off");
@@ -3977,9 +3999,6 @@ void rows_graphics_35(std::vector<Row>& r) {
     add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
     r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
                           "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
-}
-void reset_graphics_35() {
-    s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness, s.draft.sharp_px = false;
     // (1.1.9) THE ENGINE'S BLOOM, through the original port, as the player asked this round: "remove
     // the bloom tuned and fix the bloom itself... fix the bloom through the original port". The game's
     // own bloom pass runs again (1.1.6 had forced it off for our tuned chain, which never showed on
@@ -4006,9 +4025,10 @@ void reset_graphics_35() {
     // and the whisper read as nothing. The depth people want from a grade now lives in
     // Game clarity (the RTShade-inspired look); a saved ini's grade key (off, hd, or the
     // old names aces/vibrant/punch/realism/hdr) is read as off and breaks nothing.
+
 }
 void reset_graphics_35() {
-    s.draft.upscale = defaults().upscale;   // (2.4.0) fsr1 / fsr1_sharpness / colour_grade gone with their rows
+    s.draft.fsr1 = defaults().fsr1, s.draft.fsr1_sharpness = defaults().fsr1_sharpness, s.draft.sharp_px = false;
 #ifndef __ANDROID__
     s.draft.pc.upscale = 0;  // (the PC's Smooth)
 #endif
@@ -4422,12 +4442,10 @@ MENU_ENTRY("graphics/advanced", 20, rows_graphics_advanced_20, reset_graphics_ad
 void reset_graphics_advanced_60() { s.draft.driver = defaults().driver; }
 // (1.0.2: the GPU driver's section last, as the MHGU port's GPU driver row: no other row under its title)
 MENU_ENTRY("graphics/advanced", 80, driver_rows, reset_graphics_advanced_60);
-void rows_graphics_advanced_70(std::vector<Row>& r) {  // (2.4.0) [Graphics] FrameGen rows REMOVED
-    (void)r;  // at the owner's word ("the new game gen does not work - remove it"): the app's own
-              // frame generation and the add-in slot are gone whole, their rows with them. A saved
-              // ini's FrameGen/FrameGenMult keys are read as off and break nothing.
+void rows_graphics_advanced_70(std::vector<Row>& r) {  // (2.5.0: [Graphics] FrameGen BACK, upstream's engine restored)
+    add_bool(r, "framegen", "Frame generation", &s.draft.frame_gen, "FrameGen");
 }
-void reset_graphics_advanced_70() {}  // (2.4.0) the frame generation rows are gone; nothing to reset
+void reset_graphics_advanced_70() { s.draft.frame_gen = defaults().frame_gen; }
 // (1.0.2: after Clear shader cache, as the MHGU port's)
 MENU_ENTRY("graphics/advanced", 55, rows_graphics_advanced_70, reset_graphics_advanced_70);
 #ifndef __ANDROID__
@@ -7985,6 +8003,7 @@ void settings_panel(bool* open) {
         // (2.5.0, the merge) FSR 1 BACK (the owner's ask) on upstream's v11 machinery,
         // and the sharpness with it - plus our chain: the kernel, FXAA, the clarity.
         fsr1_set(!now.ps1_filter && now.low_end != LOW_END_BRICK ? now.fsr1 : UPSCALE_OFF, now.fsr1_sharpness / 100.0f);
+        frame_gen_set_enabled(now.frame_gen);   // (2.5.0: the row back with the engine)
         { int kernel = 0;
           if (!now.ps1_filter && now.low_end != LOW_END_BRICK && now.upscale == "sharp") kernel = 1;
           fsr1_picture_chain(kernel, now.fxaa); }
