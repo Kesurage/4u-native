@@ -3999,27 +3999,7 @@ void rows_graphics_35(std::vector<Row>& r) {
     add_number(r, "fsr1.sharp", en_es("FSR 1 sharpness", "Nitidez de FSR 1"), &c.fsr1_sharpness, 0, 100, 5, "%d%%", "Fsr1Sharpness");
     r.back().help = en_es("How much FSR 1 sharpens the picture after scaling it up: 0 % none, 100 % the most. 80 % as it comes.",
                           "Cuánto afila FSR 1 la imagen después de agrandarla: 0 % nada, 100 % lo más. 80 % de fábrica.");
-    // (1.1.9) THE ENGINE'S BLOOM, through the original port, as the player asked this round: "remove
-    // the bloom tuned and fix the bloom itself... fix the bloom through the original port". The game's
-    // own bloom pass runs again (1.1.6 had forced it off for our tuned chain, which never showed on
-    // their phone and left the game's Bloom row changing nothing: "the tune does not work"), and the
-    // tuned chain, its strength and threshold rows, are gone for good. (1.2.4) the tone and the
-    // drawn-by rows are gone too: the tone never reached what the picture showed (the composite reads
-    // the glow through the scene texture's own rows), and the app's own chain of 1.2.3 never drew on
-    // their phone. What stays is the engine's bloom, the row that turns it off, and the renderer
-    // paying the engine's chain at the 3DS's own resolution (the narrow buffers a 1x of the internal
-    // scale): a fraction of the pixels, the glow of a real 3DS.
-    add_switch(r, "bloom", "Bloom", &c.bloom, "bloom");
-    r.back().help = en_es(
-        "The game's own bloom, as on a 3DS: the glow on the weapons' shine, the fires, the sky and the "
-        "monsters' glowing parts, drawn by the game itself. It applies at once. The renderer draws the "
-        "engine's chain at the 3DS's own resolution - the glow buffers one internal scale up from a "
-        "console's - so its cost is a fraction of what it was; off is still sharper and faster.",
-        "El bloom propio del juego, como en una 3DS: el resplandor sobre el brillo de las armas, los "
-        "fuegos, el cielo y las partes brillantes de los monstruos, dibujado por el propio juego. Se "
-        "aplica al momento. El renderizador dibuja la cadena del motor a la resolución propia de la "
-        "3DS - los búferes del resplandor una escala interna arriba de la de la consola - así que su "
-        "costo es una fracción del que era; apagado sigue siendo más nítido y más rápido.");
+
     // (2.4.0) THE HD GRADE, REMOVED at the owner's word ("color grade hd barely changes
     // anything - kill that as well"): a 0.42 S-curve on the luma is a whisper by design,
     // and the whisper read as nothing. The depth people want from a grade now lives in
@@ -8007,7 +7987,8 @@ void settings_panel(bool* open) {
         { int kernel = 0;
           if (!now.ps1_filter && now.low_end != LOW_END_BRICK && now.upscale == "sharp") kernel = 1;
           fsr1_picture_chain(kernel, now.fxaa); }
-        shared_screens_set_clarity(now.clarity / 100.0f);        shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
+        shared_screens_set_clarity(now.clarity / 100.0f);
+        shared_screens_set_fast_top(now.fast_top);  // (FastTopScreen: the same)
         vignette_set(now.vignette);                 // (v11: [Colour] Vignette, the same)
 #ifdef __ANDROID__
         perf_hint_set_high_heat(now.heat_high);     // (v11: the Heat limit, the same)

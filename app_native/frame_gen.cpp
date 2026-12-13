@@ -39,6 +39,11 @@
 //   MH4U_FRAMEGEN_EDGE=0       (tests) the field's blend at every pixel, as before 1.0.2.7 (step 5)
 #include "frame_gen.h"
 
+#ifdef __ANDROID__
+#include <jni.h>   // (2.5.0: Tell's verdict reaches GameActivity.setFrameGen)
+#include <SDL3/SDL.h>
+#endif
+
 #include <EGL/egl.h>
 #include <GLES3/gl31.h>
 #include <GLES2/gl2ext.h>
@@ -590,6 +595,26 @@ void Tell(int making, const char* why) {
     g.told_state = making, g.told_why = making ? nullptr : why, g.told_at = now, ++g.told_lines;
     std::fprintf(stderr, "[Info] App: frame generation: %s%s\n", making ? "making pictures" : "not making pictures: ",
                  making ? "" : why);
+    // (2.5.0) THE FPS-DROP FIX: the verdict reaches the display too. Until now the
+    // engine's own 20-second pause (and the session's off) left the panel at twice
+    // the FPS limit - the Java picker's frameGen field still said on - so the pacer
+    // waited on a 120 Hz grid the made frames had stopped filling: the "huge fps
+    // drops". Each state change tells setFrameGen what is really being made; the
+    // picker goes to the limit's rate for the pause and back to twice it when
+    // pictures are made again. Android only, guarded as the rest of the JNI here.
+#ifdef __ANDROID__
+    {
+        auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (env != nullptr && activity != nullptr) {
+            jclass cls = env->GetObjectClass(activity);
+            jmethodID id = env->GetStaticMethodID(cls, "setFrameGen", "(Z)V");
+            if (id != nullptr) env->CallStaticVoidMethod(cls, id, static_cast<jboolean>(making ? JNI_TRUE : JNI_FALSE));
+            env->DeleteLocalRef(cls);
+            env->DeleteLocalRef(activity);
+        }
+    }
+#endif
 }
 
 }  // namespace

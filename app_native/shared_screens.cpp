@@ -41,7 +41,18 @@
 
 // (2.2.0) the game clarity, set by the panel (file scope: the header's own declaration)
 float g_clarity = 0.0f;
-void shared_screens_set_clarity(float strength) { g_clarity = std::clamp(strength, 0.0f, 1.0f); }
+void clarity_gate_changed();  // (2.5.0: below, in the anonymous namespace - the filtered path's own gate)
+
+void shared_screens_set_clarity(float strength) {
+    // (2.5.0) the row moving must re-open (or close) the filtered draw path on its own:
+    // until now only a COLOUR row's move re-ran the gate, so turning clarity up mid-game
+    // with the colour rows neutral changed nothing until something else touched them -
+    // the other half of "clarity does not work". (The gate itself lives below, with the
+    // state it reads; declared just under this so the file scope stays honest.)
+    const float was = g_clarity;
+    g_clarity = std::clamp(strength, 0.0f, 1.0f);
+    if (was != g_clarity) clarity_gate_changed();
+}
 
 namespace {
 
@@ -257,7 +268,27 @@ vec3 Filter(vec3 c, vec2 glow_at) {
                 wsum += w;
             }
         }
-        r = clamp(r + glow * (u_glow * 0.072 / wsum), 0.0, 1.0);
+        // (2.5.0) THE BLOOM LEAK, FIXED: the glow runs on the whole picture, and the
+        // game draws its HUD INTO the picture - so the white HUD text (the numbers,
+        // the timer, the quest text) got the glow too: "bloom leaking". The engine's
+        // own bloom holds its HUD out by its own masks; the app cannot know where the
+        // HUD is, but it can know what it IS - flat near-white ink on busy ground. The
+        // ring the glow already read says how FLAT the neighbourhood is: a letter's
+        // 3x3 ring is white-white-white (a flat bright field, spread ~0); a weapon's
+        // shine, a fire, a torch-lit edge all vary. The glow is held out of flat
+        // bright fields (spread < 0.06 of the bright band) - the HUD text stops
+        // glowing, the real lights keep theirs. No new taps: the same nine.
+        float lmax = 0.0, lmin = 1.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                vec3 n = texture2D(u_tex, glow_at + vec2(u_glow_step.x * float(i), u_glow_step.y * float(j))).rgb;
+                float nl = dot(n, vec3(0.2126, 0.7152, 0.0722));
+                lmax = max(lmax, nl), lmin = min(lmin, nl);
+            }
+        }
+        float spread = lmax - lmin;
+        float flat_bright = (1.0 - smoothstep(0.02, 0.06, spread)) * smoothstep(0.55, 0.75, lmin);
+        r = clamp(r + glow * (u_glow * 0.072 / wsum) * (1.0 - flat_bright), 0.0, 1.0);
     }
     if (u_clarity > 0.001) {
         // (2.4.0) GAME CLARITY, rebuilt on RTShade's look (github.com/DHYCIX/RTShade -
@@ -1819,14 +1850,29 @@ void shared_screens_set_ps1(bool filter, bool sharp) {
     g_ps1_mode = mode;
 }
 
+void clarity_gate_changed() {
+    // (2.5.0) the filtered draw path's gate, in one place: the colour rows, the glow,
+    // and - since this round - THE CLARITY, whose absence here was why "clarity does
+    // not work" was true at the honest settings (colour neutral, glow off).
+    g_colour_on = !colour_neutral(&g_colour) || g_glow > 0.001f || g_clarity > 0.001f;
+}
+
 void shared_screens_set_colour(const ColourAdjust& colour) {
-    // (2.4.0) the HD grade is gone with its row ("barely changes anything - kill that
-    // too"); the colour rows ride the colour filter's programs as before, and the glow
-    // still turns the filter's programs on (a glow with a neutral matrix needs them).
+    // (2.4.0) the HD grade is gone with its row; the colour rows ride the colour
+    // filter's programs as before, and the glow still turns the filter's programs on.
+    // (2.5.0) THE CLARITY BUG, FOUND AND FIXED - the owner's report was the literal
+    // truth ("game clarity does not work, it's useless"): the filtered draw path -
+    // the ONLY path whose program carries u_clarity - opened only when a COLOUR row
+    // was non-neutral or the glow was on. A player with the colour rows at their
+    // defaults and no glow (exactly the honest way to run) had g_colour_on false, so
+    // the screen took the plain SDL texture path and u_clarity never executed once -
+    // through 2.2.0's first cut, 2.3.0's rework and 2.4.0's RTShade rebuild alike:
+    // three rounds of tuning a shader that never ran at the honest settings. The
+    // clarity is the filter's own reason to draw now, beside the colour and the glow.
     if (!std::memcmp(&colour, &g_colour, sizeof colour)) return;
     g_colour = colour;
-    g_colour_on = !colour_neutral(&colour) || g_glow > 0.001f;
-    if (g_colour_on) colour_matrix(&colour, &g_colour_matrix);
+    clarity_gate_changed();
+    if (!colour_neutral(&colour)) colour_matrix(&colour, &g_colour_matrix);
 }
 
 // (1.3.2 [Graphics] BloomGlow) the top screen's low-threshold glow, the player's "decrease the threshold

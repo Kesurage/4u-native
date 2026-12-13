@@ -419,20 +419,43 @@ bool fsr1_draw(SDL_Renderer* renderer, SharedScreenView& view, const SDL_FRect& 
         glUniform2f(g.sgsr_out, 1.0f / dw, 1.0f / dh);
         glUniform1f(g.sgsr_sharp, 1.0f + g.sharpness);
         Pass(g.sgsr, g.sgsr_t, g.up, g.out);
-    } else if (g.mode == UPSCALE_OFF && g.filter != 0) {
-        // (2.5.0) the fork's SHARP BILINEAR kernel, the only other scaler: the blend
-        // snapped to the picture's texel grid (the pixel-break fix), one pass.
-        const GLuint kernel = picture_fx_filter_program(g.filter);
-        if (kernel != 0) {
-            glUseProgram(kernel);
-            glUniform1i(glGetUniformLocation(kernel, "t"), 0);
-            Pass(kernel, -1, g.up, g.out);
-        } else {  // (the kernel's program could not be made: FSR 1's own pass, the honest fallback)
-            glUseProgram(g.easu);
-            glUniform4f(g.easu_con0, static_cast<float>(pw) / dw, static_cast<float>(ph) / dh, 0.5f * pw / dw - 0.5f,
-                        0.5f * ph / dh - 0.5f);
-            Pass(g.easu, g.easu_t, g.up, g.out);
+    } else if (g.mode == UPSCALE_OFF) {
+        // (2.5.0) Smooth with a scale asked: only the fork's own kernel draws here (1
+        // sharp bilinear, the pixel-break fix). With no kernel and no scaler row on,
+        // the chain declines BEFORE any pass - android_main draws the screen plainly,
+        // as 2.4.0 did; a Smooth row must never quietly run EASU under the merge.
+        const GLuint kernel = g.filter != 0 ? picture_fx_filter_program(g.filter) : 0;
+        if (kernel == 0) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, tex0);
+            glActiveTexture(active);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glUseProgram(prog);
+            glViewport(vp[0], vp[1], vp[2], vp[3]);
+            glBindBuffer(GL_ARRAY_BUFFER, buf);
+            for (int i = 0; i < 3; ++i) attr[i] ? glEnableVertexAttribArray(i) : glDisableVertexAttribArray(i);
+            blend ? glEnable(GL_BLEND) : glDisable(GL_BLEND);
+            scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
+            // (2.5.0) no scaler and no kernel - but FXAA alone can still run, on the
+            // upright copy at the PICTURE'S own size; the caller then scales the
+            // FILTERED texture plainly. This is what keeps "Smooth + FXAA" alive at
+            // any 3D resolution - the 2.3.0 no-scale rule, extended to a scale.
+            if (g.fxaa_on && picture_fx_fxaa(renderer, g.up.name, pw, ph)) {
+                SharedScreenView shown;
+                shown.texture = picture_fx_fxaa_texture();
+                shown.top = true;
+                shown.source = SDL_FRect{0, 0, static_cast<float>(pw), static_cast<float>(ph)};
+                shown.width = pw, shown.height = ph;
+                shared_screens_draw(shown, dst, win_w, win_h);
+                if (g.drawn++ == 0)
+                    std::fprintf(stderr, "[Info] App: the chain: FXAA on the %dx%d picture, scaled by the plain draw\n", pw, ph);
+                return true;
+            }
+            return false;  // (nothing drawn: the caller draws the screen plainly)
         }
+        glUseProgram(kernel);
+        glUniform1i(glGetUniformLocation(kernel, "t"), 0);
+        Pass(kernel, -1, g.up, g.out);
     } else {
         // 1. EASU: the picture scaled up to the size it is shown at; 2. RCAS: that sharpened
         glUseProgram(g.easu);
